@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#062415" />
+      <stop offset="55%" stop-color="#0a3b25" />
+      <stop offset="100%" stop-color="#045b3e" />
+    </linearGradient>
+    <linearGradient id="shieldGrad" x1="256" y1="78" x2="256" y2="438" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10b981" />
+      <stop offset="100%" stop-color="#047857" />
+    </linearGradient>
+    <linearGradient id="dropGrad" x1="256" y1="158" x2="256" y2="338" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#d1fae5" />
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)" />
+  <circle cx="256" cy="256" r="204" stroke="#34d399" stroke-opacity="0.18" stroke-width="6" />
+
+  <!-- Outer Shield -->
+  <path
+    d="M256 84 L394 136 V246 C394 338 334 404 256 432 C178 404 118 338 118 246 V136 L256 84 Z"
+    fill="url(#shieldGrad)"
+    stroke="#6ee7b7"
+    stroke-width="10"
+    stroke-linejoin="round"
+  />
+
+  <!-- Water Droplet Emblem (Perumda Air Minum) -->
+  <path
+    d="M256 154 C256 154 318 228 318 272 C318 306 290 334 256 334 C222 334 194 306 194 272 C194 228 256 154 256 154 Z"
+    fill="url(#dropGrad)"
+  />
+
+  <!-- Gold Integrity Checkmark Inside Droplet -->
+  <path
+    d="M229 275 L248 294 L286 252"
+    stroke="#065f46"
+    stroke-width="16"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle cx="348" cy="158" r="14" fill="#fbbf24" />
+</svg>

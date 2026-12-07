@@ -5,6 +5,7 @@ import { useAppBranding } from '../../context/AppBrandingContext';
 import { UserRole } from '../../types/audit';
 import { INITIAL_UNITS } from '../../data/initialData';
 import { WBSPublicPortal } from '../wbs/WBSPublicPortal';
+import { PWAInstallCard } from '../pwa/PWAInstallCard';
 
 export const LoginPage: React.FC = () => {
   const { login, loginWithGoogle, register } = useAuth();
@@ -367,6 +368,9 @@ export const LoginPage: React.FC = () => {
                 : 'Pengguna baru? Ajukan pendaftaran akun di sini'}
             </button>
           </div>
+
+          {/* Android / Mobile PWA Download Banner */}
+          <PWAInstallCard variant="login" appName={branding.appName || 'SPI SMART'} />
         </div>
         )}
 

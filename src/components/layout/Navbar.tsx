@@ -18,6 +18,7 @@ import { ActiveTab } from './Sidebar';
 import { ProfileModal } from '../profile/ProfileModal';
 import { useAppBranding } from '../../context/AppBrandingContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
+import { PWAInstallCard } from '../pwa/PWAInstallCard';
 
 interface NavbarProps {
   activeTab: ActiveTab;
@@ -250,6 +251,9 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span className="hidden sm:inline">Identitas & Fitur</span>
             </button>
           )}
+
+          {/* In-App PWA Install Button */}
+          <PWAInstallCard variant="navbar" appName={branding.appName || 'SPI SMART'} />
 
           {/* Manual Book (PDF) Quick Trigger for All Users */}
           {onOpenManualBook && (

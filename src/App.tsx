@@ -45,6 +45,7 @@ import { RKAItem, AuditUniverseItem } from './types/audit';
 import { AiAssistantModal } from './components/ai/AiAssistantModal';
 import { AppManualBookModal } from './components/common/AppManualBookModal';
 import { DatabaseBackupModal } from './components/admin/DatabaseBackupModal';
+import { OfflineIndicator } from './components/pwa/OfflineIndicator';
 import { Shield, Loader2 } from 'lucide-react';
 
 const AppContent: React.FC = () => {
@@ -509,6 +510,7 @@ export default function App() {
       <AppBrandingProvider>
         <FiscalYearProvider>
           <AppContent />
+          <OfflineIndicator />
         </FiscalYearProvider>
       </AppBrandingProvider>
     </AuthProvider>
