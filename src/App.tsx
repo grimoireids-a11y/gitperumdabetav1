@@ -29,7 +29,9 @@ import { AuditReportModule } from './components/audit/AuditReportModule';
 import { SPIPeriodicReportModule } from './components/audit/SPIPeriodicReportModule';
 import { FinancialPerformanceAuditModule } from './components/audit/FinancialPerformanceAuditModule';
 import { FindingsModule } from './components/findings/FindingsModule';
+import { MyEmployeeFindingsModule } from './components/findings/MyEmployeeFindingsModule';
 import { FollowUpModule } from './components/findings/FollowUpModule';
+import { EmployeeAttendanceModule } from './components/hr/EmployeeAttendanceModule';
 import { InvestigationModule } from './components/investigation/InvestigationModule';
 import { WBSModule } from './components/wbs/WBSModule';
 import { RegulationModule } from './components/compliance/RegulationModule';
@@ -87,6 +89,7 @@ const AppContent: React.FC = () => {
   const isViewer = userProfile?.role === 'VIEWER';
   const isExternalAuditor = userProfile?.role === 'AUDITOR_EKSTERNAL';
   const isBidangKeuangan = userProfile?.role === 'BIDANG_KEUANGAN';
+  const isEmployeeOnly = userProfile?.role === 'KARYAWAN';
   const canViewFinance =
     isFullAccess ||
     isViewer ||
@@ -98,7 +101,8 @@ const AppContent: React.FC = () => {
   const canAccessTab = React.useCallback(
     (tab: ActiveTab) => {
       if (isFullAccess) return true;
-      if (isViewer) return tab !== 'user_management' && tab !== 'app_branding';
+      if (isEmployeeOnly) return tab === 'employee_attendance' || tab === 'my_findings';
+      if (isViewer) return tab !== 'user_management' && tab !== 'app_branding' && tab !== 'my_findings';
       if (isExternalAuditor) return tab === 'findings' || tab === 'follow_ups';
       if (isBidangKeuangan) {
         return (
@@ -106,6 +110,7 @@ const AppContent: React.FC = () => {
           tab === 'rka' ||
           tab === 'finance' ||
           tab === 'stock_opname' ||
+          tab === 'employee_attendance' ||
           tab === 'risk_register' ||
           tab === 'bpkp_assessment' ||
           tab === 'kpi_management' ||
@@ -115,6 +120,9 @@ const AppContent: React.FC = () => {
       if (tab === 'finance') return canViewFinance;
       if (tab === 'stock_opname') {
         return canViewFinance || userProfile?.role === 'AUDITEE';
+      }
+      if (tab === 'employee_attendance') {
+        return true;
       }
       if (tab === 'bpkp_assessment') {
         return (
@@ -137,15 +145,21 @@ const AppContent: React.FC = () => {
         tab === 'follow_ups'
       );
     },
-    [isFullAccess, isViewer, isExternalAuditor, isBidangKeuangan, canViewFinance, userProfile?.role]
+    [isFullAccess, isEmployeeOnly, isViewer, isExternalAuditor, isBidangKeuangan, canViewFinance, userProfile?.role]
   );
 
   // Guard routes per role
   React.useEffect(() => {
     if (!loading && userProfile && !canAccessTab(activeTab)) {
-      setActiveTab(isExternalAuditor ? 'findings' : 'dashboard');
+      setActiveTab(
+        isEmployeeOnly
+          ? 'employee_attendance'
+          : isExternalAuditor
+          ? 'findings'
+          : 'dashboard'
+      );
     }
-  }, [loading, userProfile, canAccessTab, activeTab, isExternalAuditor]);
+  }, [loading, userProfile, canAccessTab, activeTab, isEmployeeOnly, isExternalAuditor]);
 
   if (loading) {
     return (
@@ -180,6 +194,9 @@ const AppContent: React.FC = () => {
 
   const renderActiveTab = () => {
     if (!canAccessTab(activeTab)) {
+      if (isEmployeeOnly) {
+        return <EmployeeAttendanceModule />;
+      }
       return (
         <DashboardOverview
           onNavigateTo={(tab) => {
@@ -270,6 +287,8 @@ const AppContent: React.FC = () => {
         return <FinanceModule />;
       case 'stock_opname':
         return <FinanceStockOpnameModule />;
+      case 'employee_attendance':
+        return <EmployeeAttendanceModule />;
       case 'pkpt':
         return (
           <PKPTModule
@@ -352,6 +371,8 @@ const AppContent: React.FC = () => {
             }}
           />
         );
+      case 'my_findings':
+        return <MyEmployeeFindingsModule />;
       case 'follow_ups':
         return <FollowUpModule initialFindingId={selectedFindingForFollowUp} />;
       case 'wbs_management':

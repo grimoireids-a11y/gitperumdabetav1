@@ -6,6 +6,7 @@ export type UserRole =
   | 'DIREKTUR'
   | 'DEWAN_PENGAWAS'
   | 'AUDITEE'
+  | 'KARYAWAN'
   | 'ADMIN_SISTEM'
   | 'VIEWER';
 
@@ -18,6 +19,8 @@ export interface UserProfile {
   role: UserRole;
   unitId?: string;
   unitName?: string;
+  employeeId?: string;
+  position?: string;
   nip?: string;
   phone?: string;
   isActive: boolean;
@@ -376,6 +379,9 @@ export interface Finding {
   wbsReportId?: string;
   wbsTicketNumber?: string;
   wbsResultId?: string;
+  targetEmployeeIds?: string[];
+  targetEmployeeUserIds?: string[];
+  targetEmployeeNames?: string[];
   createdAt: string;
 }
 
@@ -395,6 +401,9 @@ export interface Recommendation {
   unitName?: string;
   sourceType?: 'AUDIT_REGULER' | 'WBS' | 'LHA' | 'AUDITOR_EKSTERNAL';
   createdByUid?: string;
+  targetEmployeeId?: string;
+  targetEmployeeUserId?: string;
+  targetEmployeeName?: string;
   recNumber: string;
   description: string;
   pic: string;

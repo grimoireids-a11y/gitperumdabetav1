@@ -38,8 +38,8 @@ export const LoginPage: React.FC = () => {
           password,
           displayName,
           role,
-          role === 'AUDITEE' ? selectedUnitId : undefined,
-          role === 'AUDITEE' ? selectedUnitName : undefined
+          role === 'AUDITEE' || role === 'KARYAWAN' ? selectedUnitId : undefined,
+          role === 'AUDITEE' || role === 'KARYAWAN' ? selectedUnitName : undefined
         );
         if (res.pendingApproval) {
           setSuccessMsg(
@@ -241,6 +241,7 @@ export const LoginPage: React.FC = () => {
                     <option value="DIREKTUR">Direktur Perumda Tirta Saiyo</option>
                     <option value="DEWAN_PENGAWAS">Dewan Pengawas</option>
                     <option value="AUDITEE">Unit Kerja / Auditee</option>
+                    <option value="KARYAWAN">Karyawan / Pegawai (Absen &amp; Temuan)</option>
                     <option value="VIEWER">Viewer (Hanya Lihat &amp; Cetak)</option>
                     <option value="ADMIN_SISTEM">Administrator Sistem</option>
                   </select>
@@ -249,11 +250,11 @@ export const LoginPage: React.FC = () => {
                   </p>
                 </div>
 
-                {role === 'AUDITEE' && (
+                {(role === 'AUDITEE' || role === 'KARYAWAN') && (
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1.5">
                       <Building2 className="w-3.5 h-3.5 text-emerald-700" />
-                      <span>Unit Kerja yang Anda Wakili</span>
+                      <span>Unit Kerja / Penempatan</span>
                     </label>
                     <select
                       value={selectedUnitName}
@@ -270,7 +271,9 @@ export const LoginPage: React.FC = () => {
                       ))}
                     </select>
                     <p className="text-[10px] text-emerald-800 mt-1">
-                      * Sesuai mandat tata kelola, akun Auditee dibatasi khusus untuk menyusun dan menginput Register Risiko unit kerja ini.
+                      {role === 'KARYAWAN'
+                        ? '* Akun Karyawan hanya memiliki akses mengambil absen berbasis koordinat dan melihat temuan yang diarahkan ke akunnya.'
+                        : '* Sesuai mandat tata kelola, akun Auditee dibatasi khusus untuk menyusun dan menginput Register Risiko unit kerja ini.'}
                     </p>
                   </div>
                 )}

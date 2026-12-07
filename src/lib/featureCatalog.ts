@@ -11,6 +11,7 @@ export type AppFeatureId =
   | 'rka'
   | 'finance'
   | 'stock_opname'
+  | 'employee_attendance'
   | 'pkpt'
   | 'spi_programs'
   | 'audit_assignments'
@@ -20,6 +21,7 @@ export type AppFeatureId =
   | 'spi_periodic_reports'
   | 'financial_performance_audit'
   | 'findings'
+  | 'my_findings'
   | 'follow_ups'
   | 'wbs_management'
   | 'investigations'
@@ -46,6 +48,7 @@ export const APP_SECTIONS: AppSectionCatalogItem[] = [
   { key: 'pusat_komando', defaultTitle: 'Pusat Komando' },
   { key: 'perencanaan_risiko', defaultTitle: 'Perencanaan Berbasis Risiko' },
   { key: 'manajemen_keuangan', defaultTitle: 'Manajemen Keuangan' },
+  { key: 'sdm_absensi', defaultTitle: 'SDM & Absensi GPS' },
   { key: 'pelaksanaan_audit', defaultTitle: 'Pelaksanaan Audit' },
   { key: 'temuan_tl', defaultTitle: 'Temuan & Tindak Lanjut' },
   { key: 'investigasi_regulasi', defaultTitle: 'Investigasi & Regulasi' },
@@ -131,6 +134,13 @@ export const APP_FEATURES: AppFeatureCatalogItem[] = [
     description: 'Penghitungan fisik persediaan gudang, blind/cycle count, analisis selisih & dead stock, sinkronisasi jurnal penyesuaian serta cetak BASO resmi.',
   },
   {
+    id: 'employee_attendance',
+    sectionKey: 'sdm_absensi',
+    defaultLabel: 'Karyawan & Absensi GPS',
+    defaultNavbarTitle: 'Absensi Karyawan GPS, Master Pegawai & Laporan Bulanan',
+    description: 'Absensi karyawan berbasis koordinat radius 30m, import Excel karyawan, konfigurasi titik koordinat & toleransi waktu, serta laporan absensi bulanan.',
+  },
+  {
     id: 'audit_universe',
     sectionKey: 'perencanaan_risiko',
     defaultLabel: 'Audit Universe (Peta Objek)',
@@ -199,6 +209,13 @@ export const APP_FEATURES: AppFeatureCatalogItem[] = [
     defaultLabel: 'Temuan Audit (5C)',
     defaultNavbarTitle: 'Matriks Temuan Audit 5C & Potensi Kerugian',
     description: 'Inventarisasi temuan kondisi, kriteria, sebab, akibat & rekomendasi perbaikan.',
+  },
+  {
+    id: 'my_findings',
+    sectionKey: 'temuan_tl',
+    defaultLabel: 'Temuan untuk Saya',
+    defaultNavbarTitle: 'Temuan & Rekomendasi yang Diarahkan ke Akun Saya',
+    description: 'Portal khusus karyawan untuk melihat temuan yang diarahkan ke akunnya dan menyampaikan tindak lanjut.',
   },
   {
     id: 'follow_ups',

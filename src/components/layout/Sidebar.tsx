@@ -28,6 +28,7 @@ import {
   X,
   Landmark,
   Scale,
+  MapPin,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useAppBranding } from '../../context/AppBrandingContext';
@@ -46,6 +47,7 @@ export type ActiveTab =
   | 'rka'
   | 'finance'
   | 'stock_opname'
+  | 'employee_attendance'
   | 'pkpt'
   | 'spi_programs'
   | 'audit_assignments'
@@ -55,6 +57,7 @@ export type ActiveTab =
   | 'spi_periodic_reports'
   | 'financial_performance_audit'
   | 'findings'
+  | 'my_findings'
   | 'follow_ups'
   | 'wbs_management'
   | 'investigations'
@@ -104,6 +107,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         return 'Dewan Pengawas';
       case 'AUDITEE':
         return 'Unit Kerja / Auditee';
+      case 'KARYAWAN':
+        return 'Karyawan';
       case 'ADMIN_SISTEM':
         return 'Admin Sistem';
       case 'VIEWER':
@@ -131,6 +136,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const isViewer = userProfile?.role === 'VIEWER';
   const isExternalAuditor = userProfile?.role === 'AUDITOR_EKSTERNAL';
   const isBidangKeuangan = userProfile?.role === 'BIDANG_KEUANGAN';
+  const isEmployeeOnly = userProfile?.role === 'KARYAWAN';
   const canViewAllModules = isFullAccess || isViewer;
 
   const navSections: NavSection[] = canViewAllModules
@@ -180,6 +186,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
           items: [
             { id: 'finance', label: 'Manajemen Keuangan', icon: Landmark },
             { id: 'stock_opname', label: 'Stock Opname Gudang', icon: ClipboardCheck },
+          ],
+        },
+        {
+          sectionKey: 'sdm_absensi',
+          title: 'SDM & Absensi GPS',
+          items: [
+            { id: 'employee_attendance', label: 'Karyawan & Absensi GPS', icon: MapPin },
           ],
         },
         {
@@ -251,6 +264,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
           ],
         },
       ]
+    : isEmployeeOnly
+    ? [
+        {
+          sectionKey: 'sdm_absensi',
+          title: 'Portal Karyawan',
+          items: [
+            { id: 'employee_attendance', label: 'Absensi Karyawan GPS', icon: MapPin },
+            { id: 'my_findings', label: 'Temuan untuk Saya', icon: AlertTriangle },
+          ],
+        },
+      ]
     : isExternalAuditor
     ? [
         {
@@ -287,6 +311,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
           items: [
             { id: 'finance', label: 'Manajemen Keuangan', icon: Landmark },
             { id: 'stock_opname', label: 'Stock Opname Gudang', icon: ClipboardCheck },
+          ],
+        },
+        {
+          sectionKey: 'sdm_absensi',
+          title: 'SDM & Absensi GPS',
+          items: [
+            { id: 'employee_attendance', label: 'Karyawan & Absensi GPS', icon: MapPin },
           ],
         },
         {
@@ -335,6 +366,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
               icon: ClipboardCheck,
               roles: ['DIREKTUR', 'DEWAN_PENGAWAS', 'AUDITOR', 'AUDITEE'],
             },
+          ],
+        },
+        {
+          sectionKey: 'sdm_absensi',
+          title: 'SDM & Absensi GPS',
+          items: [
+            { id: 'employee_attendance', label: 'Karyawan & Absensi GPS', icon: MapPin },
           ],
         },
         {

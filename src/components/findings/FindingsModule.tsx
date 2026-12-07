@@ -23,10 +23,12 @@ import {
   Printer,
   Clock,
   ShieldCheck,
+  UserCheck,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { db } from '../../lib/firebase';
 import { Finding, Unit, AuditAssignment, FindingRiskLevel, FindingStatus, Recommendation } from '../../types/audit';
+import { Employee } from '../../types/hr';
 import { INITIAL_UNITS } from '../../data/initialData';
 import { useAuth } from '../../context/AuthContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
@@ -54,6 +56,7 @@ export const FindingsModule: React.FC<FindingsModuleProps> = ({
   const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);
   const [assignments, setAssignments] = useState<AuditAssignment[]>([]);
+  const [employees, setEmployees] = useState<Employee[]>([]);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedYear, setSelectedYear] = useState<number>(activeYear);
@@ -96,6 +99,7 @@ export const FindingsModule: React.FC<FindingsModuleProps> = ({
   const [formInitialRecDesc, setFormInitialRecDesc] = useState('');
   const [formInitialRecTargetDate, setFormInitialRecTargetDate] = useState('');
   const [formInitialRecIndicator, setFormInitialRecIndicator] = useState('');
+  const [formTargetEmployeeIds, setFormTargetEmployeeIds] = useState<string[]>([]);
 
   // Form Recommendation states
   const [formRecNumber, setFormRecNumber] = useState('');
@@ -103,6 +107,7 @@ export const FindingsModule: React.FC<FindingsModuleProps> = ({
   const [formRecPic, setFormRecPic] = useState('');
   const [formRecTargetDate, setFormRecTargetDate] = useState('');
   const [formRecSuccessIndicator, setFormRecSuccessIndicator] = useState('');
+  const [formRecTargetEmployeeId, setFormRecTargetEmployeeId] = useState('');
 
   const isExternalAuditor = userProfile?.role === 'AUDITOR_EKSTERNAL';
   const isInternalStaff = hasRole(['KEPALA_SPI', 'AUDITOR', 'ADMIN_SISTEM']);
@@ -151,11 +156,18 @@ export const FindingsModule: React.FC<FindingsModuleProps> = ({
       setAssignments(snap.docs.map((d) => ({ id: d.id, ...d.data() } as AuditAssignment)));
     });
 
+    const unsubEmployees = onSnapshot(collection(db, 'hr_employees'), (snap) => {
+      const emps = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Employee));
+      emps.sort((a, b) => a.fullName.localeCompare(b.fullName, 'id'));
+      setEmployees(emps.filter((e) => e.isActive));
+    });
+
     return () => {
       unsubFindings();
       unsubRecs();
       unsubUnits();
       unsubAssignments();
+      unsubEmployees();
     };
   }, []);
 
@@ -241,6 +253,7 @@ export const FindingsModule: React.FC<FindingsModuleProps> = ({
       setFormInitialRecTargetDate(defaultTargetDate);
       setFormInitialRecIndicator('');
     }
+    setFormTargetEmployeeIds([]);
     setIsModalOpen(true);
   };
 
@@ -263,6 +276,7 @@ export const FindingsModule: React.FC<FindingsModuleProps> = ({
     setFormStatus(f.status);
     setFormExternalAgency(f.externalAuditorAgency || 'BPK / BPKP / KAP');
     setFormIncludeInitialRec(false);
+    setFormTargetEmployeeIds(f.targetEmployeeIds || []);
     setIsModalOpen(true);
   };
 
@@ -282,6 +296,15 @@ export const FindingsModule: React.FC<FindingsModuleProps> = ({
 
     const validYear = isNaN(formYear) ? activeYear : formYear;
     addCustomYear(validYear);
+
+    const selectedTargetedEmployees = employees.filter((emp) =>
+      formTargetEmployeeIds.includes(emp.id)
+    );
+    const targetEmployeeIds = selectedTargetedEmployees.map((emp) => emp.id);
+    const targetEmployeeUserIds = selectedTargetedEmployees
+      .map((emp) => emp.linkedUserUid)
+      .filter((uid): uid is string => Boolean(uid));
+    const targetEmployeeNames = selectedTargetedEmployees.map((emp) => emp.fullName);
 
     const findingData: Omit<Finding, 'id'> = {
       findingNumber: formFindingNumber,
@@ -303,6 +326,9 @@ export const FindingsModule: React.FC<FindingsModuleProps> = ({
       status: formStatus,
       sourceType: editingFinding?.sourceType || (isExternalAuditor ? 'AUDITOR_EKSTERNAL' : 'AUDIT_REGULER'),
       ...(isExtSource ? { externalAuditorAgency: formExternalAgency.trim() || 'Auditor Eksternal' } : {}),
+      targetEmployeeIds,
+      targetEmployeeUserIds,
+      targetEmployeeNames,
       createdBy: editingFinding?.createdBy || userProfile?.displayName || userProfile?.username || 'Auditor',
       createdByUid: editingFinding?.createdByUid || userProfile?.uid || '',
       createdByRole: editingFinding?.createdByRole || userProfile?.role,
@@ -318,6 +344,7 @@ export const FindingsModule: React.FC<FindingsModuleProps> = ({
 
         if (formIncludeInitialRec && formInitialRecDesc.trim()) {
           const recId = 'rec-' + (Date.now() + 1);
+          const firstEmp = selectedTargetedEmployees[0];
           const recData: Recommendation = {
             id: recId,
             findingId: id,
@@ -327,9 +354,16 @@ export const FindingsModule: React.FC<FindingsModuleProps> = ({
             unitName,
             sourceType: findingData.sourceType,
             createdByUid: userProfile?.uid || '',
+            ...(firstEmp
+              ? {
+                  targetEmployeeId: firstEmp.id,
+                  targetEmployeeUserId: firstEmp.linkedUserUid || '',
+                  targetEmployeeName: firstEmp.fullName,
+                }
+              : {}),
             recNumber: `REC-${formFindingNumber.replace(/^TMN-/, '')}.1`,
             description: formInitialRecDesc.trim(),
-            pic: unitName,
+            pic: firstEmp ? `${firstEmp.fullName} (${unitName})` : unitName,
             targetDate: formInitialRecTargetDate || new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
             successIndicator:
               formInitialRecIndicator.trim() ||
@@ -362,6 +396,7 @@ export const FindingsModule: React.FC<FindingsModuleProps> = ({
     setFormRecPic(f.unitName);
     setFormRecTargetDate(new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10));
     setFormRecSuccessIndicator('Penurunan angka NRW menjadi maksimal 22% dan tersedianya buffer stock material pipa.');
+    setFormRecTargetEmployeeId(f.targetEmployeeIds?.[0] || '');
     setIsRecModalOpen(true);
   };
 
@@ -369,6 +404,7 @@ export const FindingsModule: React.FC<FindingsModuleProps> = ({
     e.preventDefault();
     if (!targetFindingForRec) return;
 
+    const targetEmp = employees.find((emp) => emp.id === formRecTargetEmployeeId);
     const id = 'rec-' + Date.now();
     const recData: Recommendation = {
       id,
@@ -379,6 +415,13 @@ export const FindingsModule: React.FC<FindingsModuleProps> = ({
       unitName: targetFindingForRec.unitName,
       sourceType: targetFindingForRec.sourceType || (isExternalAuditor ? 'AUDITOR_EKSTERNAL' : 'AUDIT_REGULER'),
       createdByUid: userProfile?.uid || '',
+      ...(targetEmp
+        ? {
+            targetEmployeeId: targetEmp.id,
+            targetEmployeeUserId: targetEmp.linkedUserUid || '',
+            targetEmployeeName: targetEmp.fullName,
+          }
+        : {}),
       recNumber: formRecNumber,
       description: formRecDescription,
       pic: formRecPic,
@@ -629,6 +672,12 @@ export const FindingsModule: React.FC<FindingsModuleProps> = ({
                         </span>
                       )}
                     </p>
+                    {f.targetEmployeeNames && f.targetEmployeeNames.length > 0 && (
+                      <p className="text-[11px] text-emerald-800 font-semibold flex items-center gap-1 pt-0.5">
+                        <UserCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                        <span>Diarahkan ke Karyawan: {f.targetEmployeeNames.join(', ')}</span>
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -909,6 +958,57 @@ export const FindingsModule: React.FC<FindingsModuleProps> = ({
                 </div>
               </div>
 
+              {/* Arahkan ke Akun Karyawan Tertentu */}
+              <div className="p-3 bg-emerald-50/60 border border-emerald-200 rounded-xl space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="font-bold text-emerald-950 flex items-center gap-1.5">
+                    <UserCheck className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>Arahkan Temuan ke Akun Karyawan Tertentu (Opsional)</span>
+                  </label>
+                  <span className="text-[10px] text-emerald-800 font-semibold">
+                    {formTargetEmployeeIds.length} dipilih
+                  </span>
+                </div>
+                {employees.length === 0 ? (
+                  <p className="text-[11px] text-slate-500">
+                    Belum ada data karyawan terdaftar di modul Absensi &amp; Karyawan.
+                  </p>
+                ) : (
+                  <div className="max-h-28 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-white p-2 rounded-lg border border-emerald-200">
+                    {employees.map((emp) => {
+                      const checked = formTargetEmployeeIds.includes(emp.id);
+                      return (
+                        <label
+                          key={emp.id}
+                          className="flex items-center gap-2 text-[11px] text-slate-800 px-1.5 py-1 rounded hover:bg-emerald-50 cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(ev) => {
+                              if (ev.target.checked) {
+                                setFormTargetEmployeeIds((prev) => [...prev, emp.id]);
+                              } else {
+                                setFormTargetEmployeeIds((prev) =>
+                                  prev.filter((id) => id !== emp.id)
+                                );
+                              }
+                            }}
+                            className="rounded text-emerald-700"
+                          />
+                          <span className="truncate">
+                            <strong>{emp.fullName}</strong> ({emp.unitName})
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+                <p className="text-[10px] text-emerald-900/80">
+                  Karyawan yang dipilih hanya dapat melihat temuan ini saat login dengan akun masing-masing.
+                </p>
+              </div>
+
               {/* 5C Fields */}
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
                 <span className="font-bold text-slate-900 block">Formulasi Lengkap 5C:</span>
@@ -1109,6 +1209,28 @@ export const FindingsModule: React.FC<FindingsModuleProps> = ({
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Arahkan ke Akun Karyawan Tertentu (Opsional)
+                </label>
+                <select
+                  value={formRecTargetEmployeeId}
+                  onChange={(e) => {
+                    setFormRecTargetEmployeeId(e.target.value);
+                    const emp = employees.find((item) => item.id === e.target.value);
+                    if (emp) setFormRecPic(`${emp.fullName} (${emp.unitName})`);
+                  }}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
+                >
+                  <option value="">-- Tidak diarahkan ke individu tertentu --</option>
+                  {employees.map((emp) => (
+                    <option key={emp.id} value={emp.id}>
+                      {emp.fullName} — {emp.unitName}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div>

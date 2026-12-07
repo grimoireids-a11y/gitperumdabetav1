@@ -551,6 +551,7 @@ export const UserManagementModule: React.FC = () => {
                       <option value="DIREKTUR">Direktur</option>
                       <option value="DEWAN_PENGAWAS">Dewan Pengawas</option>
                       <option value="AUDITEE">Unit Kerja / Auditee</option>
+                      <option value="KARYAWAN">Karyawan / Pegawai (Absen &amp; Temuan)</option>
                       <option value="VIEWER">Viewer (Hanya Lihat &amp; Cetak)</option>
                       <option value="ADMIN_SISTEM">Administrator Sistem</option>
                     </select>
@@ -674,6 +675,7 @@ export const UserManagementModule: React.FC = () => {
             <option value="DIREKTUR">Direktur</option>
             <option value="DEWAN_PENGAWAS">Dewan Pengawas</option>
             <option value="AUDITEE">Auditee</option>
+            <option value="KARYAWAN">Karyawan / Pegawai</option>
             <option value="VIEWER">Viewer (Lihat &amp; Cetak)</option>
             <option value="ADMIN_SISTEM">Admin Sistem</option>
           </select>
@@ -854,6 +856,7 @@ export const UserManagementModule: React.FC = () => {
                     <option value="DIREKTUR">Direktur</option>
                     <option value="DEWAN_PENGAWAS">Dewan Pengawas</option>
                     <option value="AUDITEE">Unit Kerja / Auditee</option>
+                    <option value="KARYAWAN">Karyawan / Pegawai (Absen &amp; Temuan)</option>
                     <option value="VIEWER">Viewer (Hanya Lihat &amp; Cetak)</option>
                     <option value="ADMIN_SISTEM">Administrator Sistem</option>
                   </select>
@@ -1068,6 +1071,7 @@ export const UserManagementModule: React.FC = () => {
                     <option value="AUDITOR_EKSTERNAL">Auditor Eksternal (BPK / BPKP / KAP)</option>
                     <option value="BIDANG_KEUANGAN">Bidang Keuangan (Input &amp; Verifikasi RKA)</option>
                     <option value="AUDITEE">Unit Kerja / Auditee</option>
+                    <option value="KARYAWAN">Karyawan / Pegawai (Absen &amp; Temuan)</option>
                     <option value="KEPALA_SPI">Kepala SPI</option>
                     <option value="DIREKTUR">Direktur</option>
                     <option value="DEWAN_PENGAWAS">Dewan Pengawas</option>

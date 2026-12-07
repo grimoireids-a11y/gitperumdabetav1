@@ -213,6 +213,22 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
+    match /hr_employees/{employeeId} {
+      allow read, write: if true;
+    }
+
+    match /hr_attendance_locations/{locationId} {
+      allow read, write: if true;
+    }
+
+    match /hr_attendance_settings/{settingId} {
+      allow read, write: if true;
+    }
+
+    match /hr_attendance_records/{recordId} {
+      allow read, write: if true;
+    }
+
     // Catch-all
     match /{document=**} {
       allow read, write: if true;

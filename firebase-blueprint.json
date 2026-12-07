@@ -8,9 +8,10 @@
         "uid": { "type": "string", "maxLength": 128 },
         "email": { "type": "string", "maxLength": 128 },
         "displayName": { "type": "string", "maxLength": 128 },
-        "role": { "type": "string", "enum": ["KEPALA_SPI", "AUDITOR", "AUDITOR_EKSTERNAL", "BIDANG_KEUANGAN", "DIREKTUR", "DEWAN_PENGAWAS", "AUDITEE", "ADMIN_SISTEM", "VIEWER"] },
+        "role": { "type": "string", "enum": ["KEPALA_SPI", "AUDITOR", "AUDITOR_EKSTERNAL", "BIDANG_KEUANGAN", "DIREKTUR", "DEWAN_PENGAWAS", "AUDITEE", "KARYAWAN", "ADMIN_SISTEM", "VIEWER"] },
         "unitId": { "type": "string", "maxLength": 64 },
         "unitName": { "type": "string", "maxLength": 128 },
+        "employeeId": { "type": "string", "maxLength": 64 },
         "nip": { "type": "string", "maxLength": 64 },
         "phone": { "type": "string", "maxLength": 32 },
         "isActive": { "type": "boolean" },
@@ -1008,6 +1009,80 @@
         }
       },
       "required": ["id", "sessionId", "coaCode", "itemCode", "itemName", "varianceStatus"]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "Master employee directory imported via Excel or added manually, linked to units and login accounts",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "nip": { "type": "string", "maxLength": 64 },
+        "fullName": { "type": "string", "maxLength": 128 },
+        "position": { "type": "string", "maxLength": 128 },
+        "unitId": { "type": "string", "maxLength": 64 },
+        "unitName": { "type": "string", "maxLength": 128 },
+        "employmentStatus": { "type": "string", "enum": ["Pegawai Tetap", "Kontrak / Honorer", "Capeg", "Magang"] },
+        "email": { "type": "string", "maxLength": 128 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "linkedUserUid": { "type": "string", "maxLength": 64 },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["id", "nip", "fullName", "position", "unitId", "isActive"]
+    },
+    "AttendanceLocation": {
+      "title": "AttendanceLocation",
+      "description": "Geofence coordinate pins for Head Office and 12 Service Units configured by Super User with default 30m tolerance",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "unitId": { "type": "string", "maxLength": 64 },
+        "code": { "type": "string", "maxLength": 32 },
+        "name": { "type": "string", "maxLength": 128 },
+        "locationType": { "type": "string", "enum": ["KANTOR_PUSAT", "UNIT_PELAYANAN", "INSTALASI_LAIN"] },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "radiusMeters": { "type": "number" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["id", "code", "name", "locationType", "latitude", "longitude", "radiusMeters", "isActive"]
+    },
+    "AttendanceSettings": {
+      "title": "AttendanceSettings",
+      "description": "Global work schedule, time tolerance minutes, and GPS geofence rules managed by Super User",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "checkInTime": { "type": "string", "maxLength": 16 },
+        "lateToleranceMinutes": { "type": "number" },
+        "checkOutTime": { "type": "string", "maxLength": 16 },
+        "earlyLeaveToleranceMinutes": { "type": "number" },
+        "defaultRadiusMeters": { "type": "number" },
+        "strictGeofence": { "type": "boolean" }
+      },
+      "required": ["id", "checkInTime", "lateToleranceMinutes", "checkOutTime", "defaultRadiusMeters"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Daily coordinate-verified employee check-in and check-out record with distance and time tolerance status",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 96 },
+        "employeeId": { "type": "string", "maxLength": 64 },
+        "employeeNip": { "type": "string", "maxLength": 64 },
+        "employeeName": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 32 },
+        "year": { "type": "number" },
+        "month": { "type": "number" },
+        "locationId": { "type": "string", "maxLength": 64 },
+        "checkInDistanceMeters": { "type": "number" },
+        "checkOutDistanceMeters": { "type": "number" },
+        "lateMinutes": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["HADIR", "TERLAMBAT", "PULANG_CEPAT", "TERLAMBAT_PULANG_CEPAT", "IZIN", "SAKIT", "CUTI", "DINAS_LUAR", "ALFA"]
+        }
+      },
+      "required": ["id", "employeeId", "employeeName", "date", "year", "month", "status"]
     }
   },
   "firestore": {
@@ -1161,7 +1236,7 @@
     },
     "/fin_assets/{assetId}": {
       "schema": "FinanceAsset",
-      "description": "Fixed assets registry, depreciation, and unit mutations"
+      "description": "Fixed assets registry, depreciation, and unit mutation history"
     },
     "/fin_taxes/{taxId}": {
       "schema": "FinanceTaxRecord",
@@ -1202,6 +1277,22 @@
     "/fin_stock_opname_items/{itemId}": {
       "schema": "StockOpnameItem",
       "description": "Warehouse stock opname physical count line items and condition assessments"
+    },
+    "/hr_employees/{employeeId}": {
+      "schema": "Employee",
+      "description": "Master employee directory imported via Excel or added manually"
+    },
+    "/hr_attendance_locations/{locationId}": {
+      "schema": "AttendanceLocation",
+      "description": "Pinned geofence coordinates for Head Office and Service Units"
+    },
+    "/hr_attendance_settings/{settingId}": {
+      "schema": "AttendanceSettings",
+      "description": "Global work schedule, late/early tolerance minutes, and radius threshold"
+    },
+    "/hr_attendance_records/{recordId}": {
+      "schema": "AttendanceRecord",
+      "description": "Coordinate-verified daily employee attendance check-in/out logs"
     }
   }
 }

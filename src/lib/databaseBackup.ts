@@ -265,6 +265,26 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'Kertas kerja 12 indikator 3E/BPKP dan laporan hasil audit kinerja keuangan lintas lini',
   },
   {
+    key: 'hr_employees',
+    label: 'SDM: Master Data Karyawan',
+    description: 'Daftar pegawai, NIP, jabatan, unit penempatan, dan tautan akun login',
+  },
+  {
+    key: 'hr_attendance_locations',
+    label: 'SDM: Titik Koordinat Kantor & Unit Pelayanan',
+    description: 'Pin koordinat GPS Kantor Pusat & 12 Unit Pelayanan beserta radius toleransi',
+  },
+  {
+    key: 'hr_attendance_settings',
+    label: 'SDM: Pengaturan Jam Kerja & Toleransi Absensi',
+    description: 'Jadwal jam masuk/pulang, toleransi keterlambatan (menit), dan radius geofence',
+  },
+  {
+    key: 'hr_attendance_records',
+    label: 'SDM: Rekaman Absensi Harian Karyawan',
+    description: 'Log check-in/out berbasis GPS, jarak radius, keterlambatan & laporan bulanan',
+  },
+  {
     key: 'app_settings',
     label: 'Logo, Identitas & Pengaturan Aplikasi',
     description: 'Konfigurasi nama aplikasi, nama instansi, alamat, dan logo kantor',

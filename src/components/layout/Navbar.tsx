@@ -80,6 +80,8 @@ export const Navbar: React.FC<NavbarProps> = ({
         return getFeatureTitle('finance', 'Modul Manajemen Keuangan Terpadu (Integrasi RKA & Akuntansi)');
       case 'stock_opname':
         return getFeatureTitle('stock_opname', 'Stock Opname Gudang, Analisis Selisih & Berita Acara Resmi (BASO)');
+      case 'employee_attendance':
+        return getFeatureTitle('employee_attendance', 'Absensi Karyawan GPS, Master Pegawai & Laporan Bulanan');
       case 'pkpt':
         return getFeatureTitle('pkpt', 'Penyusunan Program Kerja Pengawasan Tahunan (PKPT)');
       case 'spi_programs':
@@ -98,6 +100,8 @@ export const Navbar: React.FC<NavbarProps> = ({
         return getFeatureTitle('financial_performance_audit', 'Audit Kinerja Keuangan Terpadu (3E, BPKP & Lintas Lini)');
       case 'findings':
         return getFeatureTitle('findings', 'Matriks Temuan Audit 5C & Potensi Kerugian');
+      case 'my_findings':
+        return getFeatureTitle('my_findings', 'Temuan & Rekomendasi yang Diarahkan ke Akun Saya');
       case 'follow_ups':
         return getFeatureTitle('follow_ups', 'Pemantauan & Verifikasi Tindak Lanjut Rekomendasi');
       case 'wbs_management':
