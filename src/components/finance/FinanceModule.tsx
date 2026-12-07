@@ -20,6 +20,7 @@ import {
   AlertTriangle,
   X,
   UploadCloud,
+  ClipboardCheck,
 } from 'lucide-react';
 import { collection, doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
@@ -63,6 +64,7 @@ import { FinanceAccountingTab } from './FinanceAccountingTab';
 import { FinanceReceivablesPayablesTab } from './FinanceReceivablesPayablesTab';
 import { FinanceAssetsTaxTab } from './FinanceAssetsTaxTab';
 import { FinanceInventoryPurchaseTab } from './FinanceInventoryPurchaseTab';
+import { FinanceStockOpnameModule } from './FinanceStockOpnameModule';
 import { FinanceOperationsBillingTab } from './FinanceOperationsBillingTab';
 import { FinanceReportsAnalysisTab } from './FinanceReportsAnalysisTab';
 import { FinanceAuditTrailTab } from './FinanceAuditTrailTab';
@@ -83,6 +85,7 @@ const FINANCE_TABS: {
   { id: 'aset', label: 'Aset', icon: Building2 },
   { id: 'pajak', label: 'Pajak', icon: Receipt },
   { id: 'persediaan_pembelian', label: 'Persediaan & Pembelian', icon: Package },
+  { id: 'stock_opname', label: 'Stock Opname Gudang', icon: ClipboardCheck },
   { id: 'operasional_pdam', label: 'Operasional & Penagihan PDAM', icon: Droplets },
   { id: 'laporan', label: 'Laporan', icon: FileText },
   { id: 'analisis', label: 'Analisis & Warning', icon: Activity },
@@ -754,6 +757,19 @@ export const FinanceModule: React.FC = () => {
           actor={actor}
           permissions={permissions}
           onLogAudit={logFinanceAudit}
+          onOpenStockOpname={() => setActiveSubTab('stock_opname')}
+        />
+      )}
+
+      {activeSubTab === 'stock_opname' && (
+        <FinanceStockOpnameModule
+          externalFilter={filter}
+          externalInventory={inventory}
+          externalAccounts={accounts}
+          externalPeriodCloses={periodCloses}
+          externalUnits={units}
+          externalActor={actor}
+          externalPermissions={permissions}
         />
       )}
 

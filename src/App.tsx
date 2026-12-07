@@ -19,6 +19,7 @@ import { SelfAssessmentBPKPModule } from './components/assessment/SelfAssessment
 import { KPIModule } from './components/kpi/KPIModule';
 import { RKAModule } from './components/pkpt/RKAModule';
 import { FinanceModule } from './components/finance/FinanceModule';
+import { FinanceStockOpnameModule } from './components/finance/FinanceStockOpnameModule';
 import { PKPTModule } from './components/pkpt/PKPTModule';
 import { SPIProgramsModule } from './components/pkpt/SPIProgramsModule';
 import { AuditAssignmentModule } from './components/audit/AuditAssignmentModule';
@@ -104,6 +105,7 @@ const AppContent: React.FC = () => {
           tab === 'dashboard' ||
           tab === 'rka' ||
           tab === 'finance' ||
+          tab === 'stock_opname' ||
           tab === 'risk_register' ||
           tab === 'bpkp_assessment' ||
           tab === 'kpi_management' ||
@@ -111,6 +113,9 @@ const AppContent: React.FC = () => {
         );
       }
       if (tab === 'finance') return canViewFinance;
+      if (tab === 'stock_opname') {
+        return canViewFinance || userProfile?.role === 'AUDITEE';
+      }
       if (tab === 'bpkp_assessment') {
         return (
           userProfile?.role === 'AUDITOR' ||
@@ -263,6 +268,8 @@ const AppContent: React.FC = () => {
         );
       case 'finance':
         return <FinanceModule />;
+      case 'stock_opname':
+        return <FinanceStockOpnameModule />;
       case 'pkpt':
         return (
           <PKPTModule

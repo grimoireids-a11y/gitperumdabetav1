@@ -638,4 +638,118 @@ export interface FinanceMonthlyUploadRecord {
   status: 'Diterapkan';
 }
 
+// =========================================================================
+// WAREHOUSE PHYSICAL STOCK OPNAME & REPORTING SCHEMAS
+// =========================================================================
+
+export type StockOpnameStatus =
+  | 'Draft'
+  | 'Proses Hitung'
+  | 'Menunggu Verifikasi'
+  | 'Disetujui & Disesuaikan'
+  | 'Dibatalkan';
+
+export type StockOpnameScope =
+  | 'SEMUA_KATEGORI'
+  | 'BAHAN_KIMIA'
+  | 'INSTALASI_BERGERAK'
+  | 'DEAD_STOCK'
+  | 'ATK_UMUM'
+  | 'PILIHAN_KHUSUS';
+
+export type StockOpnameMethod = 'Full Count' | 'Cycle Count' | 'Blind Count';
+
+export type StockOpnameVarianceStatus =
+  | 'BELUM_DIHITUNG'
+  | 'SESUAI'
+  | 'SELISIH_LEBIH'
+  | 'SELISIH_KURANG'
+  | 'KONDISI_BERMASALAH';
+
+export interface StockOpnameSession {
+  id: string;
+  opnameNumber: string; // e.g., SO/2026/02/001
+  title: string;
+  opnameDate: string; // YYYY-MM-DD
+  cutoffDate: string; // YYYY-MM-DD
+  year: number;
+  month: string;
+  warehouseUnitId: string;
+  warehouseUnitName: string;
+  warehouseLocation: string;
+  scope: StockOpnameScope;
+  method: StockOpnameMethod;
+  blindMode: boolean;
+  teamLeader: string;
+  teamMembers: string;
+  warehouseCustodian: string;
+  spiSupervisor: string;
+  status: StockOpnameStatus;
+  notes?: string;
+  conclusionAndRecommendation?: string;
+  totalSkuCount: number;
+  countedSkuCount: number;
+  matchedCount: number;
+  surplusCount: number;
+  shortageCount: number;
+  damagedOrExpiredCount: number;
+  totalSystemQty: number;
+  totalPhysicalQty: number;
+  totalSystemValue: number;
+  totalPhysicalValue: number;
+  totalVarianceValue: number;
+  problematicValue: number;
+  accuracyPct: number;
+  inventoryAdjusted: boolean;
+  adjustedAt?: string;
+  adjustedBy?: string;
+  linkedJournalId?: string;
+  linkedJournalNumber?: string;
+  verifiedBy?: string;
+  verifiedAt?: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  createdBy: string;
+  createdByUid: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StockOpnameItem {
+  id: string;
+  sessionId: string;
+  year: number;
+  month: string;
+  inventoryItemId?: string;
+  coaCode: string;
+  itemCode: string;
+  itemName: string;
+  category: FinanceInventoryItem['category'];
+  unitMeasure: string;
+  unitCost: number;
+  systemQty: number;
+  systemValue: number;
+  physicalQty: number;
+  physicalValue: number;
+  qtyBaik: number;
+  qtyRusak: number;
+  qtyKadaluarsa: number;
+  qtyUsang: number;
+  varianceQty: number;
+  varianceValue: number;
+  varianceStatus: StockOpnameVarianceStatus;
+  binLocation?: string;
+  batchOrExpiry?: string;
+  varianceReason?: string;
+  conditionNote?: string;
+  correctiveAction?: string;
+  countedBy?: string;
+  countedAt?: string;
+  recounted?: boolean;
+  recountQty?: number;
+  isAdjusted: boolean;
+  isNewPhysicalFinding?: boolean;
+  updatedAt: string;
+}
+
 

@@ -46,6 +46,8 @@ export const FINANCE_COLLECTIONS_TO_CLEAR = [
   'fin_accounts',
   'fin_audit_trails',
   'fin_monthly_report_uploads',
+  'fin_stock_opnames',
+  'fin_stock_opname_items',
 ] as const;
 
 const BATCH_LIMIT = 400;

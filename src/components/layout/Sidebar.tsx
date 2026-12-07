@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   CalendarCheck,
   ClipboardList,
+  ClipboardCheck,
   FileCheck2,
   Lock,
   BookOpen,
@@ -44,6 +45,7 @@ export type ActiveTab =
   | 'kpi_management'
   | 'rka'
   | 'finance'
+  | 'stock_opname'
   | 'pkpt'
   | 'spi_programs'
   | 'audit_assignments'
@@ -177,6 +179,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           title: 'Manajemen Keuangan',
           items: [
             { id: 'finance', label: 'Manajemen Keuangan', icon: Landmark },
+            { id: 'stock_opname', label: 'Stock Opname Gudang', icon: ClipboardCheck },
           ],
         },
         {
@@ -283,6 +286,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           title: 'Manajemen Keuangan',
           items: [
             { id: 'finance', label: 'Manajemen Keuangan', icon: Landmark },
+            { id: 'stock_opname', label: 'Stock Opname Gudang', icon: ClipboardCheck },
           ],
         },
         {
@@ -324,6 +328,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
               label: 'Manajemen Keuangan',
               icon: Landmark,
               roles: ['DIREKTUR', 'DEWAN_PENGAWAS', 'AUDITOR'],
+            },
+            {
+              id: 'stock_opname',
+              label: 'Stock Opname Gudang',
+              icon: ClipboardCheck,
+              roles: ['DIREKTUR', 'DEWAN_PENGAWAS', 'AUDITOR', 'AUDITEE'],
             },
           ],
         },

@@ -960,6 +960,54 @@
         "status": { "type": "string", "enum": ["Diterapkan"] }
       },
       "required": ["id", "targetYear", "targetMonth", "fileName", "uploadedByUid", "appliedAt", "status"]
+    },
+    "StockOpnameSession": {
+      "title": "StockOpnameSession",
+      "description": "Warehouse physical stock opname session header, team metadata, accuracy metrics, and inventory adjustment status",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "opnameNumber": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 256 },
+        "opnameDate": { "type": "string", "maxLength": 32 },
+        "cutoffDate": { "type": "string", "maxLength": 32 },
+        "year": { "type": "number" },
+        "month": { "type": "string", "maxLength": 32 },
+        "warehouseUnitName": { "type": "string", "maxLength": 128 },
+        "status": {
+          "type": "string",
+          "enum": ["Draft", "Proses Hitung", "Menunggu Verifikasi", "Disetujui & Disesuaikan", "Dibatalkan"]
+        },
+        "totalSystemValue": { "type": "number" },
+        "totalPhysicalValue": { "type": "number" },
+        "totalVarianceValue": { "type": "number" },
+        "accuracyPct": { "type": "number" },
+        "inventoryAdjusted": { "type": "boolean" }
+      },
+      "required": ["id", "opnameNumber", "title", "opnameDate", "year", "month", "status"]
+    },
+    "StockOpnameItem": {
+      "title": "StockOpnameItem",
+      "description": "Per-SKU physical count line item, condition breakdown, and variance calculation linked to StockOpnameSession",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 96 },
+        "sessionId": { "type": "string", "maxLength": 64 },
+        "year": { "type": "number" },
+        "month": { "type": "string", "maxLength": 32 },
+        "coaCode": { "type": "string", "maxLength": 32 },
+        "itemCode": { "type": "string", "maxLength": 64 },
+        "itemName": { "type": "string", "maxLength": 256 },
+        "systemQty": { "type": "number" },
+        "physicalQty": { "type": "number" },
+        "varianceQty": { "type": "number" },
+        "varianceValue": { "type": "number" },
+        "varianceStatus": {
+          "type": "string",
+          "enum": ["BELUM_DIHITUNG", "SESUAI", "SELISIH_LEBIH", "SELISIH_KURANG", "KONDISI_BERMASALAH"]
+        }
+      },
+      "required": ["id", "sessionId", "coaCode", "itemCode", "itemName", "varianceStatus"]
     }
   },
   "firestore": {
@@ -1146,6 +1194,14 @@
     "/fin_monthly_report_uploads/{uploadId}": {
       "schema": "FinanceMonthlyUploadRecord",
       "description": "Super-User monthly financial report upload history isolated by target year and month"
+    },
+    "/fin_stock_opnames/{opnameId}": {
+      "schema": "StockOpnameSession",
+      "description": "Warehouse physical stock opname session headers and accuracy summaries"
+    },
+    "/fin_stock_opname_items/{itemId}": {
+      "schema": "StockOpnameItem",
+      "description": "Warehouse stock opname physical count line items and condition assessments"
     }
   }
 }

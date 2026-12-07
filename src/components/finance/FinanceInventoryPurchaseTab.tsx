@@ -10,6 +10,7 @@ import {
   Database,
   ArrowRight,
   X,
+  ClipboardCheck,
 } from 'lucide-react';
 import { deleteDoc, doc, setDoc, writeBatch } from 'firebase/firestore';
 import * as XLSX from 'xlsx';
@@ -47,6 +48,7 @@ interface FinanceInventoryPurchaseTabProps {
   actor: FinanceActor;
   permissions: FinancePermissions;
   onLogAudit: LogFinanceAuditFn;
+  onOpenStockOpname?: () => void;
 }
 
 type InvPurView = 'PERSEDIAAN' | 'PEMBELIAN';
@@ -60,6 +62,7 @@ export const FinanceInventoryPurchaseTab: React.FC<FinanceInventoryPurchaseTabPr
   actor,
   permissions,
   onLogAudit,
+  onOpenStockOpname,
 }) => {
   const [subView, setSubView] = useState<InvPurView>('PERSEDIAAN');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
@@ -631,6 +634,17 @@ export const FinanceInventoryPurchaseTab: React.FC<FinanceInventoryPurchaseTabPr
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {onOpenStockOpname && (
+            <button
+              type="button"
+              onClick={onOpenStockOpname}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <ClipboardCheck className="w-3.5 h-3.5 text-emerald-700" />
+              <span>Stock Opname Gudang</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleExportExcel}

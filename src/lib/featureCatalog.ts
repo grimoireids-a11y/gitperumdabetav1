@@ -10,6 +10,7 @@ export type AppFeatureId =
   | 'kpi_management'
   | 'rka'
   | 'finance'
+  | 'stock_opname'
   | 'pkpt'
   | 'spi_programs'
   | 'audit_assignments'
@@ -121,6 +122,13 @@ export const APP_FEATURES: AppFeatureCatalogItem[] = [
     defaultLabel: 'Manajemen Keuangan',
     defaultNavbarTitle: 'Modul Manajemen Keuangan Terpadu (Integrasi RKA & Akuntansi)',
     description: 'Penerimaan, pengeluaran RKA, kas/bank, akuntansi COA/jurnal, utang/piutang, aset, pajak, laporan, rasio & audit trail.',
+  },
+  {
+    id: 'stock_opname',
+    sectionKey: 'manajemen_keuangan',
+    defaultLabel: 'Stock Opname Gudang',
+    defaultNavbarTitle: 'Stock Opname Gudang, Analisis Selisih & Berita Acara Resmi (BASO)',
+    description: 'Penghitungan fisik persediaan gudang, blind/cycle count, analisis selisih & dead stock, sinkronisasi jurnal penyesuaian serta cetak BASO resmi.',
   },
   {
     id: 'audit_universe',

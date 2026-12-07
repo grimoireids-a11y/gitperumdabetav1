@@ -46,6 +46,7 @@ export type FinanceSubTabId =
   | 'aset'
   | 'pajak'
   | 'persediaan_pembelian'
+  | 'stock_opname'
   | 'operasional_pdam'
   | 'laporan'
   | 'analisis'

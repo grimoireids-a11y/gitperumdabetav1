@@ -78,6 +78,8 @@ export const Navbar: React.FC<NavbarProps> = ({
         return getFeatureTitle('rka', 'Rencana Kerja dan Anggaran (Input Manual RKA)');
       case 'finance':
         return getFeatureTitle('finance', 'Modul Manajemen Keuangan Terpadu (Integrasi RKA & Akuntansi)');
+      case 'stock_opname':
+        return getFeatureTitle('stock_opname', 'Stock Opname Gudang, Analisis Selisih & Berita Acara Resmi (BASO)');
       case 'pkpt':
         return getFeatureTitle('pkpt', 'Penyusunan Program Kerja Pengawasan Tahunan (PKPT)');
       case 'spi_programs':

@@ -240,6 +240,16 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'Realisasi pembelian ATK, pipa/aksesoris, dan bahan kimia terhubung RKA',
   },
   {
+    key: 'fin_stock_opnames',
+    label: 'Gudang: Sesi Stock Opname Fisik',
+    description: 'Header pelaksanaan stock opname gudang, tim pemeriksa, status & ringkasan akurasi',
+  },
+  {
+    key: 'fin_stock_opname_items',
+    label: 'Gudang: Rincian Hitung Fisik & Selisih Opname',
+    description: 'Kartu hitung fisik per SKU/COA, kondisi baik/rusak/kadaluarsa/dead stock & penyesuaian',
+  },
+  {
     key: 'fin_pdam_reports',
     label: 'Keuangan: Snapshot Operasional & Penagihan PDAM',
     description: 'Data bulanan Permendagri 118/2018 (efisiensi penagihan, DRD, produksi NRW, SR, SDM)',

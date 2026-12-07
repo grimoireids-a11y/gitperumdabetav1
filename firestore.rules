@@ -205,6 +205,14 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
+    match /fin_stock_opnames/{opnameId} {
+      allow read, write: if true;
+    }
+
+    match /fin_stock_opname_items/{itemId} {
+      allow read, write: if true;
+    }
+
     // Catch-all
     match /{document=**} {
       allow read, write: if true;
