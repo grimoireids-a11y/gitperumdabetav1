@@ -109,6 +109,8 @@ export const Navbar: React.FC<NavbarProps> = ({
         return getFeatureTitle('wbs_management', 'Manajemen Whistleblowing System (WBS) & Konversi Temuan 5C');
       case 'investigations':
         return getFeatureTitle('investigations', 'Audit Investigatif & Penanganan Indikasi Fraud');
+      case 'sop_management':
+        return getFeatureTitle('sop_management', 'Standar Operasional Prosedur (PermenPAN-RB Nomor 35 Tahun 2012)');
       case 'regulations':
         return getFeatureTitle('regulations', 'Basis Data Peraturan & Review Kepatuhan Hukum');
       case 'user_management':

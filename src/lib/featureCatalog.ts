@@ -25,6 +25,7 @@ export type AppFeatureId =
   | 'follow_ups'
   | 'wbs_management'
   | 'investigations'
+  | 'sop_management'
   | 'regulations'
   | 'user_management'
   | 'master_units'
@@ -237,6 +238,14 @@ export const APP_FEATURES: AppFeatureCatalogItem[] = [
     defaultLabel: 'Audit Investigatif & Fraud',
     defaultNavbarTitle: 'Audit Investigatif & Penanganan Indikasi Fraud',
     description: 'Penanganan khusus kasus indikasi kecurangan dan audit tujuan tertentu.',
+  },
+  {
+    id: 'sop_management',
+    sectionKey: 'investigasi_regulasi',
+    defaultLabel: 'SOP PermenPAN-RB 35/2012',
+    defaultNavbarTitle: 'Standar Operasional Prosedur (PermenPAN-RB Nomor 35 Tahun 2012)',
+    description:
+      'Penyusunan SOP standar PermenPAN-RB 35/2012 (Kepala SPI & Superadmin) serta direktori 6 kelompok SOP untuk seluruh pengguna.',
   },
   {
     id: 'regulations',

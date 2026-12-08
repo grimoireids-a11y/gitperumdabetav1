@@ -1083,6 +1083,49 @@
         }
       },
       "required": ["id", "employeeId", "employeeName", "date", "year", "month", "status"]
+    },
+    "SOPDocument": {
+      "title": "SOPDocument",
+      "description": "Standar Operasional Prosedur sesuai PermenPAN-RB Nomor 35 Tahun 2012 dengan 6 kelompok, 6 unsur kualifikasi, pelaksana swimlane, dan mutu baku",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 96 },
+        "sopNumber": { "type": "string", "maxLength": 96 },
+        "title": { "type": "string", "maxLength": 256 },
+        "group": {
+          "type": "string",
+          "enum": [
+            "SOP SATUAN PENGAWAS INTERN",
+            "SOP BIDANG TEKNIK",
+            "SOP BIDANG UMUM dan KEUANGAN",
+            "SOP BIDANG HUBUNGAN LANGGANAN",
+            "SOP SEKRETARIS BUMDAM",
+            "SOP LAINNYA"
+          ]
+        },
+        "ownerUnit": { "type": "string", "maxLength": 160 },
+        "institutionName": { "type": "string", "maxLength": 200 },
+        "createdDate": { "type": "string", "maxLength": 32 },
+        "revisionDate": { "type": "string", "maxLength": 32 },
+        "effectiveDate": { "type": "string", "maxLength": 32 },
+        "revisionNumber": { "type": "string", "maxLength": 16 },
+        "approvedByPosition": { "type": "string", "maxLength": 160 },
+        "approvedByName": { "type": "string", "maxLength": 128 },
+        "approvedByNip": { "type": "string", "maxLength": 64 },
+        "status": {
+          "type": "string",
+          "enum": ["Draft", "Review Kepala SPI", "Berlaku / Disahkan", "Diarsipkan"]
+        },
+        "legalBasis": { "type": "array", "items": { "type": "string" } },
+        "executorQualifications": { "type": "array", "items": { "type": "string" } },
+        "relatedSops": { "type": "array", "items": { "type": "string" } },
+        "equipmentAndTools": { "type": "array", "items": { "type": "string" } },
+        "warnings": { "type": "string" },
+        "recordingAndFiling": { "type": "string" },
+        "actors": { "type": "array" },
+        "steps": { "type": "array" }
+      },
+      "required": ["id", "sopNumber", "title", "group", "status", "actors", "steps"]
     }
   },
   "firestore": {
@@ -1293,6 +1336,10 @@
     "/hr_attendance_records/{recordId}": {
       "schema": "AttendanceRecord",
       "description": "Coordinate-verified daily employee attendance check-in/out logs"
+    },
+    "/sop_documents/{sopId}": {
+      "schema": "SOPDocument",
+      "description": "PermenPAN-RB Nomor 35 Tahun 2012 compliant SOP documents organized into 6 mandatory groups"
     }
   }
 }

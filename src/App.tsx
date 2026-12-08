@@ -34,6 +34,7 @@ import { FollowUpModule } from './components/findings/FollowUpModule';
 import { EmployeeAttendanceModule } from './components/hr/EmployeeAttendanceModule';
 import { InvestigationModule } from './components/investigation/InvestigationModule';
 import { WBSModule } from './components/wbs/WBSModule';
+import { SOPManagementModule } from './components/sop/SOPManagementModule';
 import { RegulationModule } from './components/compliance/RegulationModule';
 import { UserManagementModule } from './components/admin/UserManagementModule';
 import { MasterUnitsModule } from './components/admin/MasterUnitsModule';
@@ -102,6 +103,7 @@ const AppContent: React.FC = () => {
   const canAccessTab = React.useCallback(
     (tab: ActiveTab) => {
       if (isFullAccess) return true;
+      if (tab === 'sop_management') return true;
       if (isEmployeeOnly) return tab === 'employee_attendance' || tab === 'my_findings';
       if (isViewer) return tab !== 'user_management' && tab !== 'app_branding' && tab !== 'my_findings';
       if (isExternalAuditor) return tab === 'findings' || tab === 'follow_ups';
@@ -388,6 +390,8 @@ const AppContent: React.FC = () => {
             onOpenAiAssistantWithContext={isFullAccess ? handleOpenAiWithContext : undefined}
           />
         );
+      case 'sop_management':
+        return <SOPManagementModule />;
       case 'regulations':
         return <RegulationModule />;
       case 'user_management':

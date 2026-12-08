@@ -61,6 +61,7 @@ export type ActiveTab =
   | 'follow_ups'
   | 'wbs_management'
   | 'investigations'
+  | 'sop_management'
   | 'regulations'
   | 'user_management'
   | 'master_units'
@@ -231,6 +232,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               icon: Lock,
               roles: ['KEPALA_SPI', 'AUDITOR', 'ADMIN_SISTEM', 'DIREKTUR', 'VIEWER'],
             },
+            { id: 'sop_management', label: 'SOP PermenPAN-RB 35/2012', icon: FileText },
             { id: 'regulations', label: 'Review Produk Hukum', icon: BookOpen },
           ],
         },
@@ -272,6 +274,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           items: [
             { id: 'employee_attendance', label: 'Absensi Karyawan GPS', icon: MapPin },
             { id: 'my_findings', label: 'Temuan untuk Saya', icon: AlertTriangle },
+            { id: 'sop_management', label: 'SOP Perusahaan (6 Kelompok)', icon: FileText },
           ],
         },
       ]
@@ -283,6 +286,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           items: [
             { id: 'findings', label: 'Input & Matriks Temuan 5C', icon: AlertTriangle },
             { id: 'follow_ups', label: 'Verifikasi Tindak Lanjut Unit', icon: FileCheck2 },
+            { id: 'sop_management', label: 'SOP Perusahaan (6 Kelompok)', icon: FileText },
           ],
         },
       ]
@@ -325,6 +329,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
           title: 'Pemantauan & Tindak Lanjut',
           items: [
             { id: 'follow_ups', label: 'Tindak Lanjut Rekomendasi (Unit Kerja)', icon: FileCheck2 },
+          ],
+        },
+        {
+          sectionKey: 'investigasi_regulasi',
+          title: 'Standar Operasional Prosedur',
+          items: [
+            { id: 'sop_management', label: 'SOP PermenPAN-RB 35/2012', icon: FileText },
           ],
         },
       ]
@@ -392,6 +403,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
           title: 'Pemantauan & Tindak Lanjut',
           items: [
             { id: 'follow_ups', label: 'Tindak Lanjut Rekomendasi (Unit Kerja)', icon: FileCheck2 },
+          ],
+        },
+        {
+          sectionKey: 'investigasi_regulasi',
+          title: 'Standar Operasional Prosedur',
+          items: [
+            { id: 'sop_management', label: 'SOP PermenPAN-RB 35/2012', icon: FileText },
           ],
         },
       ];
