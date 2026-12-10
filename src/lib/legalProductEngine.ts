@@ -13,6 +13,10 @@ import {
   LegalProductDocument,
   LegalProductStatus,
 } from '../types/legalProduct';
+import {
+  formatLegalTablesAsPlainText,
+  unwrapLegalParagraphText,
+} from './legalTableParser';
 
 export interface LegalProductCategoryMeta {
   id: LegalProductCategory;
@@ -701,11 +705,21 @@ export function buildOfficialLegalProductPresets(
 }
 
 export function formatLegalProductAsPlainText(docData: LegalProductDocument): string {
-  if (docData.convertedPlainText && docData.convertedPlainText.trim().length > 0) {
+  if (
+    docData.structureMode === 'TEKS_ASLI' &&
+    docData.convertedPlainText &&
+    docData.convertedPlainText.trim().length > 0
+  ) {
     return docData.convertedPlainText.replace(/\s+$/, '');
   }
   if (docData.structureMode === 'TEKS_ASLI') {
     return docData.summaryNote || '';
+  }
+
+  const hasStructuredContent =
+    (docData.chapters?.length || 0) > 0 || (docData.dictums?.length || 0) > 0;
+  if (!hasStructuredContent && docData.convertedPlainText?.trim()) {
+    return docData.convertedPlainText.replace(/\s+$/, '');
   }
 
   const lines: string[] = [];
@@ -728,7 +742,7 @@ export function formatLegalProductAsPlainText(docData: LegalProductDocument): st
   if (docData.menimbang?.length) {
     lines.push('Menimbang :');
     docData.menimbang.forEach((m, idx) => {
-      lines.push(`  ${String.fromCharCode(97 + idx)}. ${m}`);
+      lines.push(`  ${String.fromCharCode(97 + idx)}. ${unwrapLegalParagraphText(m)}`);
     });
     lines.push('');
   }
@@ -736,7 +750,7 @@ export function formatLegalProductAsPlainText(docData: LegalProductDocument): st
   if (docData.mengingat?.length) {
     lines.push('Mengingat :');
     docData.mengingat.forEach((m, idx) => {
-      lines.push(`  ${idx + 1}. ${m}`);
+      lines.push(`  ${idx + 1}. ${unwrapLegalParagraphText(m)}`);
     });
     lines.push('');
   }
@@ -744,7 +758,7 @@ export function formatLegalProductAsPlainText(docData: LegalProductDocument): st
   if (docData.memperhatikan?.length) {
     lines.push('Memperhatikan :');
     docData.memperhatikan.forEach((m, idx) => {
-      lines.push(`  ${idx + 1}. ${m}`);
+      lines.push(`  ${idx + 1}. ${unwrapLegalParagraphText(m)}`);
     });
     lines.push('');
   }
@@ -761,13 +775,21 @@ export function formatLegalProductAsPlainText(docData: LegalProductDocument): st
       lines.push('');
       (bab.pasals || []).forEach((p) => {
         lines.push(`Pasal ${p.pasalNumber}${p.pasalTitle ? ` — ${p.pasalTitle}` : ''}`);
-        lines.push(p.bodyText);
+        lines.push(unwrapLegalParagraphText(p.bodyText));
+        if (Array.isArray(p.tables) && p.tables.length > 0) {
+          lines.push(...formatLegalTablesAsPlainText(p.tables));
+        }
         lines.push('');
       });
     });
   } else {
     (docData.dictums || []).forEach((d) => {
-      lines.push(`${d.label.toUpperCase()} : ${d.title ? `${d.title}\n` : ''}${d.bodyText}`);
+      lines.push(
+        `${d.label.toUpperCase()} : ${d.title ? `${d.title}\n` : ''}${unwrapLegalParagraphText(d.bodyText)}`
+      );
+      if (Array.isArray(d.tables) && d.tables.length > 0) {
+        lines.push(...formatLegalTablesAsPlainText(d.tables));
+      }
       lines.push('');
     });
   }
@@ -785,11 +807,11 @@ export function formatLegalProductAsPlainText(docData: LegalProductDocument): st
       `LAMPIRAN${(docData.attachments || []).length > 1 ? ` ${idx + 1}` : ''} ${docData.documentHeading} ${docData.institutionTitleLine}`
     );
     lines.push(att.headingTitle.toUpperCase());
-    if (att.introNote) lines.push(att.introNote);
+    if (att.introNote) lines.push(unwrapLegalParagraphText(att.introNote));
     (att.rows || []).forEach((r) => {
       lines.push(`  ${r.label} : ${r.value}`);
     });
-    if (att.freeBodyText) lines.push(att.freeBodyText);
+    if (att.freeBodyText) lines.push(unwrapLegalParagraphText(att.freeBodyText));
   });
 
   return lines.join('\n').trim();

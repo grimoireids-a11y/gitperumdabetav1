@@ -27,6 +27,8 @@ import {
   LEGAL_PRODUCT_CATEGORIES,
 } from '../../lib/legalProductEngine';
 import { LegalProductDocumentView } from './LegalProductDocumentView';
+import { LegalPasalTablesEditor } from './LegalPasalTablesEditor';
+import { parseClipboardTableData } from '../../lib/legalTableParser';
 
 interface LegalProductBuilderModalProps {
   initialDoc: LegalProductDocument;
@@ -79,9 +81,31 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
     memperhatikan: [...(initialDoc.memperhatikan || [])],
     chapters: (initialDoc.chapters || []).map((c) => ({
       ...c,
-      pasals: [...(c.pasals || [])],
+      pasals: (c.pasals || []).map((p) => ({
+        ...p,
+        ...(Array.isArray(p.tables)
+          ? {
+              tables: p.tables.map((t) => ({
+                ...t,
+                headers: [...(t.headers || [])],
+                rows: (t.rows || []).map((r) => ({ cells: [...(r.cells || [])] })),
+              })),
+            }
+          : {}),
+      })),
     })),
-    dictums: [...(initialDoc.dictums || [])],
+    dictums: (initialDoc.dictums || []).map((d) => ({
+      ...d,
+      ...(Array.isArray(d.tables)
+        ? {
+            tables: d.tables.map((t) => ({
+              ...t,
+              headers: [...(t.headers || [])],
+              rows: (t.rows || []).map((r) => ({ cells: [...(r.cells || [])] })),
+            })),
+          }
+        : {}),
+    })),
     attachments: (initialDoc.attachments || []).map((a) => ({
       ...a,
       rows: [...(a.rows || [])],
@@ -902,128 +926,180 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
                     <div className="font-bold text-slate-900">
                       Susunan BAB & Pasal (Format Peraturan Direktur)
                     </div>
-                    <div className="text-[11px] text-slate-500">
-                      Gunakan awalan baris "(1)", "a.", atau "1." agar indentasi naskah otomatis rapi seperti PDF resmi.
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={addChapter}
-                    className="px-3.5 py-2 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
-                  >
-                    <Plus className="w-4 h-4" /> Tambah BAB
-                  </button>
-                </div>
-
-                {draft.chapters.map((bab) => (
-                  <div
-                    key={bab.id}
-                    className="border border-slate-300 rounded-xl overflow-hidden bg-white"
-                  >
-                    <div className="p-3.5 bg-slate-50 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
-                      <div className="sm:col-span-2">
-                        <label className="block text-[10px] font-bold text-slate-500">
-                          BAB Ke-
-                        </label>
-                        <input
-                          type="text"
-                          value={bab.babNumber}
-                          onChange={(e) =>
-                            updateChapter(bab.id, { babNumber: e.target.value })
-                          }
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white font-bold uppercase"
-                        />
-                      </div>
-                      <div className="sm:col-span-5">
-                        <label className="block text-[10px] font-bold text-slate-500">
-                          Judul BAB
-                        </label>
-                        <input
-                          type="text"
-                          value={bab.babTitle}
-                          onChange={(e) =>
-                            updateChapter(bab.id, { babTitle: e.target.value })
-                          }
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white font-bold uppercase"
-                        />
-                      </div>
-                      <div className="sm:col-span-4">
-                        <label className="block text-[10px] font-bold text-slate-500">
-                          Bagian (Opsional)
-                        </label>
-                        <input
-                          type="text"
-                          value={bab.bagianLabel || ''}
-                          onChange={(e) =>
-                            updateChapter(bab.id, { bagianLabel: e.target.value })
-                          }
-                          placeholder="Bagian Kesatu - ..."
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white"
-                        />
-                      </div>
-                      <div className="sm:col-span-1 flex justify-end pt-3">
+                          <div className="text-[11px] text-slate-500">
+                            Gunakan awalan baris "(1)", "a.", atau "1." agar indentasi naskah otomatis rapi seperti PDF resmi. Anda juga bisa menambah tabel atau langsung tempel (Ctrl+V) tabel dari MS Word/Excel.
+                          </div>
+                        </div>
                         <button
                           type="button"
-                          onClick={() => removeChapter(bab.id)}
-                          className="p-1.5 text-slate-400 hover:text-rose-600"
-                          title="Hapus BAB"
+                          onClick={addChapter}
+                          className="px-3.5 py-2 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <Plus className="w-4 h-4" /> Tambah BAB
                         </button>
                       </div>
-                    </div>
 
-                    <div className="p-3.5 space-y-3">
-                      {bab.pasals.map((pasal) => (
+                      {draft.chapters.map((bab) => (
                         <div
-                          key={pasal.id}
-                          className="border border-slate-200 rounded-lg p-3 bg-slate-50/40 space-y-2"
+                          key={bab.id}
+                          className="border border-slate-300 rounded-xl overflow-hidden bg-white"
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                              <span className="font-bold text-slate-700">Pasal</span>
+                          <div className="p-3.5 bg-slate-50 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
+                            <div className="sm:col-span-2">
+                              <label className="block text-[10px] font-bold text-slate-500">
+                                BAB Ke-
+                              </label>
                               <input
                                 type="text"
-                                value={pasal.pasalNumber}
+                                value={bab.babNumber}
                                 onChange={(e) =>
-                                  updatePasal(bab.id, pasal.id, {
-                                    pasalNumber: e.target.value,
-                                  })
+                                  updateChapter(bab.id, { babNumber: e.target.value })
                                 }
-                                className="w-16 px-2 py-1 border border-slate-300 rounded bg-white font-bold text-center"
-                              />
-                              <input
-                                type="text"
-                                value={pasal.pasalTitle || ''}
-                                onChange={(e) =>
-                                  updatePasal(bab.id, pasal.id, {
-                                    pasalTitle: e.target.value,
-                                  })
-                                }
-                                placeholder="Subjudul Pasal (opsional)..."
-                                className="px-2 py-1 border border-slate-200 rounded bg-white text-xs w-56"
+                                className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white font-bold uppercase"
                               />
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => removePasal(bab.id, pasal.id)}
-                              className="p-1 text-slate-400 hover:text-rose-600"
-                              title="Hapus Pasal"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            <div className="sm:col-span-5">
+                              <label className="block text-[10px] font-bold text-slate-500">
+                                Judul BAB
+                              </label>
+                              <input
+                                type="text"
+                                value={bab.babTitle}
+                                onChange={(e) =>
+                                  updateChapter(bab.id, { babTitle: e.target.value })
+                                }
+                                className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white font-bold uppercase"
+                              />
+                            </div>
+                            <div className="sm:col-span-4">
+                              <label className="block text-[10px] font-bold text-slate-500">
+                                Bagian (Opsional)
+                              </label>
+                              <input
+                                type="text"
+                                value={bab.bagianLabel || ''}
+                                onChange={(e) =>
+                                  updateChapter(bab.id, { bagianLabel: e.target.value })
+                                }
+                                placeholder="Bagian Kesatu - ..."
+                                className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white"
+                              />
+                            </div>
+                            <div className="sm:col-span-1 flex justify-end pt-3">
+                              <button
+                                type="button"
+                                onClick={() => removeChapter(bab.id)}
+                                className="p-1.5 text-slate-400 hover:text-rose-600"
+                                title="Hapus BAB"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
                           </div>
-                          <textarea
-                            rows={4}
-                            value={pasal.bodyText}
-                            onChange={(e) =>
-                              updatePasal(bab.id, pasal.id, { bodyText: e.target.value })
-                            }
-                            placeholder="(1) Ketentuan ayat pertama...&#10;a. poin huruf a...&#10;b. poin huruf b..."
-                            className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs leading-relaxed"
-                          />
-                        </div>
-                      ))}
+
+                          <div className="p-3.5 space-y-3">
+                            {bab.pasals.map((pasal) => (
+                              <div
+                                key={pasal.id}
+                                className="border border-slate-200 rounded-lg p-3 bg-slate-50/40 space-y-2"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-bold text-slate-700">Pasal</span>
+                                    <input
+                                      type="text"
+                                      value={pasal.pasalNumber}
+                                      onChange={(e) =>
+                                        updatePasal(bab.id, pasal.id, {
+                                          pasalNumber: e.target.value,
+                                        })
+                                      }
+                                      className="w-16 px-2 py-1 border border-slate-300 rounded bg-white font-bold text-center"
+                                    />
+                                    <input
+                                      type="text"
+                                      value={pasal.pasalTitle || ''}
+                                      onChange={(e) =>
+                                        updatePasal(bab.id, pasal.id, {
+                                          pasalTitle: e.target.value,
+                                        })
+                                      }
+                                      placeholder="Subjudul Pasal (opsional)..."
+                                      className="px-2 py-1 border border-slate-200 rounded bg-white text-xs w-56"
+                                    />
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => removePasal(bab.id, pasal.id)}
+                                    className="p-1 text-slate-400 hover:text-rose-600"
+                                    title="Hapus Pasal"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                                <textarea
+                                  rows={4}
+                                  value={pasal.bodyText}
+                                  onChange={(e) =>
+                                    updatePasal(bab.id, pasal.id, { bodyText: e.target.value })
+                                  }
+                                  onPaste={(e) => {
+                                    const html = e.clipboardData?.getData('text/html') || '';
+                                    const plain = e.clipboardData?.getData('text/plain') || '';
+                                    if (
+                                      html.includes('<table') ||
+                                      (plain.includes('\n') && plain.includes('\t'))
+                                    ) {
+                                      const parsedTbl = parseClipboardTableData(html, plain);
+                                      if (parsedTbl) {
+                                        e.preventDefault();
+                                        const currentTables = pasal.tables || [];
+                                        const token = `[[TABEL_${currentTables.length + 1}]]`;
+                                        const el = e.currentTarget;
+                                        const start = el.selectionStart ?? pasal.bodyText.length;
+                                        const end = el.selectionEnd ?? pasal.bodyText.length;
+                                        const prefix = pasal.bodyText.slice(0, start).trimEnd();
+                                        const suffix = pasal.bodyText.slice(end).trimStart();
+                                        const nextBody = [prefix, token, suffix]
+                                          .filter(Boolean)
+                                          .join('\n');
+                                        updatePasal(bab.id, pasal.id, {
+                                          bodyText: nextBody,
+                                          tables: [
+                                            ...currentTables,
+                                            {
+                                              id: `tbl-${Date.now()}-${Math.random()
+                                                .toString(36)
+                                                .slice(2, 6)}`,
+                                              caption: '',
+                                              placement: 'after_text',
+                                              headers: parsedTbl.headers,
+                                              rows: parsedTbl.rows,
+                                            },
+                                          ],
+                                        });
+                                      }
+                                    }
+                                  }}
+                                  placeholder="(1) Ketentuan ayat pertama...&#10;a. poin huruf a...&#10;b. poin huruf b..."
+                                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs leading-relaxed"
+                                />
+                                <LegalPasalTablesEditor
+                                  tables={pasal.tables || []}
+                                  contextLabel={`Pasal ${pasal.pasalNumber}`}
+                                  onChange={(nextTables) =>
+                                    updatePasal(bab.id, pasal.id, { tables: nextTables })
+                                  }
+                                  onInsertTokenInText={(token) => {
+                                    if (pasal.bodyText.includes(token)) return;
+                                    const trimmed = pasal.bodyText.trimEnd();
+                                    updatePasal(bab.id, pasal.id, {
+                                      bodyText: trimmed ? `${trimmed}\n${token}` : token,
+                                    });
+                                  }}
+                                />
+                              </div>
+                            ))}
 
                       <button
                         type="button"
@@ -1116,6 +1192,20 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
                         updateDictum(dik.id, { bodyText: e.target.value })
                       }
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                    />
+                    <LegalPasalTablesEditor
+                      tables={dik.tables || []}
+                      contextLabel={dik.label}
+                      onChange={(nextTables) =>
+                        updateDictum(dik.id, { tables: nextTables })
+                      }
+                      onInsertTokenInText={(token) => {
+                        if (dik.bodyText.includes(token)) return;
+                        const trimmed = dik.bodyText.trimEnd();
+                        updateDictum(dik.id, {
+                          bodyText: trimmed ? `${trimmed}\n${token}` : token,
+                        });
+                      }}
                     />
                   </div>
                 ))}

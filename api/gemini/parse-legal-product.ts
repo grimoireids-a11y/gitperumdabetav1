@@ -4,6 +4,7 @@ import { pathToFileURL } from 'url';
 import mammoth from 'mammoth';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { unwrapLegalParagraphText } from '../../src/lib/legalTableParser';
 
 try {
   const workerPath = path.resolve(
@@ -348,9 +349,9 @@ function convertMammothHtmlToPreservedText(html: string): string {
     .replace(/<h[1-6][^>]*>/gi, '')
     .replace(/<\/p>/gi, '\n')
     .replace(/<p[^>]*>/gi, '')
-    .replace(/<\/tr>/gi, '\n')
-    .replace(/<tr[^>]*>/gi, '')
-    .replace(/<\/t[dh]>\s*<t[dh][^>]*>/gi, '  |  ')
+    .replace(/<\/tr>/gi, ' |\n')
+    .replace(/<tr[^>]*>/gi, '| ')
+    .replace(/<\/t[dh]>\s*<t[dh][^>]*>/gi, ' | ')
     .replace(/<t[dh][^>]*>/gi, '')
     .replace(/<\/t[dh]>/gi, '')
     .replace(/<\/table>/gi, '\n')
@@ -712,49 +713,88 @@ function normalizeParsedLegalProduct(params: {
     .toUpperCase();
 
   const menimbang = (Array.isArray(raw?.menimbang) ? raw.menimbang : [])
-    .map((m: any) => stripLeadingListMarker(String(m || ''), 'letter'))
+    .map((m: any) => unwrapLegalParagraphText(stripLeadingListMarker(String(m || ''), 'letter')))
     .filter(Boolean);
 
   const mengingat = (Array.isArray(raw?.mengingat) ? raw.mengingat : [])
-    .map((m: any) => stripLeadingListMarker(String(m || ''), 'number'))
+    .map((m: any) => unwrapLegalParagraphText(stripLeadingListMarker(String(m || ''), 'number')))
     .filter(Boolean);
 
   const memperhatikan = (Array.isArray(raw?.memperhatikan) ? raw.memperhatikan : [])
-    .map((m: any) => stripLeadingListMarker(String(m || ''), 'number'))
+    .map((m: any) => unwrapLegalParagraphText(stripLeadingListMarker(String(m || ''), 'number')))
     .filter(Boolean);
+
+  const sanitizeTables = (rawTables: any, prefix: string) => {
+    if (!Array.isArray(rawTables) || rawTables.length === 0) return undefined;
+    const cleaned = rawTables
+      .map((t: any, tIdx: number) => {
+        const headers = Array.isArray(t?.headers)
+          ? t.headers.map((h: any) => String(h || '').trim())
+          : [];
+        const rows = Array.isArray(t?.rows)
+          ? t.rows.map((r: any) => ({
+              cells: Array.isArray(r?.cells)
+                ? r.cells.map((c: any) => String(c || '').trim())
+                : Array.isArray(r)
+                ? r.map((c: any) => String(c || '').trim())
+                : [],
+            }))
+          : [];
+        if (headers.length === 0) return null;
+        return {
+          id: `${prefix}-tbl-${tIdx + 1}`,
+          ...(t?.caption ? { caption: String(t.caption).trim() } : {}),
+          placement: t?.placement === 'before_text' ? 'before_text' : 'after_text',
+          headers,
+          rows,
+        };
+      })
+      .filter(Boolean);
+    return cleaned.length > 0 ? cleaned : undefined;
+  };
 
   const chapters = rawChapters.map((bab: any, bIdx: number) => ({
     id: `bab-${stamp}-${bIdx + 1}`,
     babNumber: String(bab?.babNumber || bIdx + 1).trim(),
     babTitle: String(bab?.babTitle || `KETENTUAN BAB ${bIdx + 1}`).trim().toUpperCase(),
     ...(bab?.bagianLabel ? { bagianLabel: String(bab.bagianLabel).trim() } : {}),
-    pasals: (Array.isArray(bab?.pasals) ? bab.pasals : []).map((p: any, pIdx: number) => ({
-      id: `pasal-${stamp}-${bIdx + 1}-${pIdx + 1}`,
-      pasalNumber: String(p?.pasalNumber || pIdx + 1).trim(),
-      ...(p?.pasalTitle ? { pasalTitle: String(p.pasalTitle).trim() } : {}),
-      bodyText: String(p?.bodyText || '').trim(),
-    })),
+    pasals: (Array.isArray(bab?.pasals) ? bab.pasals : []).map((p: any, pIdx: number) => {
+      const sanitizedTables = sanitizeTables(p?.tables, `p-${stamp}-${bIdx + 1}-${pIdx + 1}`);
+      return {
+        id: `pasal-${stamp}-${bIdx + 1}-${pIdx + 1}`,
+        pasalNumber: String(p?.pasalNumber || pIdx + 1).trim(),
+        ...(p?.pasalTitle ? { pasalTitle: String(p.pasalTitle).trim() } : {}),
+        bodyText: unwrapLegalParagraphText(String(p?.bodyText || '')),
+        ...(sanitizedTables ? { tables: sanitizedTables } : {}),
+      };
+    }),
   }));
 
-  const dictums = rawDictums.map((d: any, dIdx: number) => ({
-    id: `dik-${stamp}-${dIdx + 1}`,
-    label: String(d?.label || `DIKTUM ${dIdx + 1}`).trim().toUpperCase(),
-    ...(d?.title ? { title: String(d.title).trim() } : {}),
-    bodyText: String(d?.bodyText || '').trim(),
-  }));
+  const dictums = rawDictums.map((d: any, dIdx: number) => {
+    const sanitizedTables = sanitizeTables(d?.tables, `d-${stamp}-${dIdx + 1}`);
+    return {
+      id: `dik-${stamp}-${dIdx + 1}`,
+      label: String(d?.label || `DIKTUM ${dIdx + 1}`).trim().toUpperCase(),
+      ...(d?.title ? { title: String(d.title).trim() } : {}),
+      bodyText: unwrapLegalParagraphText(String(d?.bodyText || '')),
+      ...(sanitizedTables ? { tables: sanitizedTables } : {}),
+    };
+  });
 
   const attachments = (Array.isArray(raw?.attachments) ? raw.attachments : []).map(
     (att: any, aIdx: number) => ({
       id: `att-${stamp}-${aIdx + 1}`,
       headingTitle: String(att?.headingTitle || `LAMPIRAN ${aIdx + 1}`).trim().toUpperCase(),
-      ...(att?.introNote ? { introNote: String(att.introNote).trim() } : {}),
+      ...(att?.introNote ? { introNote: unwrapLegalParagraphText(String(att.introNote)) } : {}),
       rows: (Array.isArray(att?.rows) ? att.rows : [])
         .map((r: any) => ({
           label: String(r?.label || '').trim(),
           value: String(r?.value || '').trim(),
         }))
         .filter((r: any) => r.label || r.value),
-      ...(att?.freeBodyText ? { freeBodyText: String(att.freeBodyText).trim() } : {}),
+      ...(att?.freeBodyText
+        ? { freeBodyText: unwrapLegalParagraphText(String(att.freeBodyText)) }
+        : {}),
     })
   );
 
@@ -1109,11 +1149,18 @@ function parseListItemsFromBlock(blockText: string, mode: 'letter' | 'number'): 
       }
     }
 
-    const cleanFirst = line.replace(itemStartRe, '$1').trim();
-    current = current ? `${current} ${cleanFirst || line}` : cleanFirst || line;
+    const cleanFirst = line.replace(itemStartRe, '$1').replace(/[ \t]{2,}/g, ' ').trim();
+    const piece = cleanFirst || line.replace(/[ \t]{2,}/g, ' ');
+    if (!current) {
+      current = piece;
+    } else if (/[A-Za-z0-9]-$/.test(current)) {
+      current = `${current}${piece}`;
+    } else {
+      current = `${current} ${piece}`;
+    }
   }
 
-  if (current.trim()) items.push(current.trim());
+  if (current.trim()) items.push(current.replace(/[ \t]{2,}/g, ' ').trim());
   return items.filter(Boolean);
 }
 
@@ -1251,7 +1298,7 @@ function parseIndonesianLegalPlainText(params: {
 
   const flushPasal = () => {
     if (currentPasal) {
-      currentPasal.bodyText = currentPasal.bodyLines.join('\n').trim();
+      currentPasal.bodyText = unwrapLegalParagraphText(currentPasal.bodyLines.join('\n'));
       delete currentPasal.bodyLines;
       if (!currentChapter) {
         currentChapter = {
@@ -1360,7 +1407,7 @@ function parseIndonesianLegalPlainText(params: {
       );
       if (dikMatch) {
         if (currentDiktum) {
-          currentDiktum.bodyText = currentDiktum.bodyLines.join('\n').trim();
+          currentDiktum.bodyText = unwrapLegalParagraphText(currentDiktum.bodyLines.join('\n'));
           delete currentDiktum.bodyLines;
           dictums.push(currentDiktum);
         }
@@ -1373,7 +1420,7 @@ function parseIndonesianLegalPlainText(params: {
       }
     }
     if (currentDiktum) {
-      currentDiktum.bodyText = currentDiktum.bodyLines.join('\n').trim();
+      currentDiktum.bodyText = unwrapLegalParagraphText(currentDiktum.bodyLines.join('\n'));
       delete currentDiktum.bodyLines;
       dictums.push(currentDiktum);
     }
@@ -1389,7 +1436,7 @@ function parseIndonesianLegalPlainText(params: {
     attachments.push({
       headingTitle: expHeading || 'PENJELASAN',
       rows: [],
-      freeBodyText: explanationText,
+      freeBodyText: unwrapLegalParagraphText(explanationText),
     });
   }
 

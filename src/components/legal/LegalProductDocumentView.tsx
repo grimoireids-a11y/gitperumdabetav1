@@ -1,6 +1,14 @@
 import React from 'react';
-import { LegalProductDocument } from '../../types/legalProduct';
+import {
+  LegalContentTable,
+  LegalProductDocument,
+  LegalTableRow,
+} from '../../types/legalProduct';
 import { useAppBranding } from '../../context/AppBrandingContext';
+import {
+  buildLegalBodySegments,
+  unwrapLegalParagraphText,
+} from '../../lib/legalTableParser';
 
 interface LegalProductDocumentViewProps {
   docItem: LegalProductDocument;
@@ -9,56 +17,214 @@ interface LegalProductDocumentViewProps {
   kopSpacingCm?: number;
 }
 
-function renderFormattedLegalLines(bodyText: string) {
-  const lines = bodyText
+function renderInlineItalics(text: string): React.ReactNode {
+  const parts = text.split(/(\*[^*\n]+\*)/g);
+  if (parts.length === 1) return text;
+  return parts.map((part, idx) => {
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return <em key={idx}>{part.slice(1, -1)}</em>;
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
+
+function renderMultilineCell(text: string): React.ReactNode {
+  const cellLines = String(text || '').split('\n');
+  return cellLines.map((line, idx) => (
+    <React.Fragment key={idx}>
+      {idx > 0 && <br />}
+      {renderInlineItalics(line)}
+    </React.Fragment>
+  ));
+}
+
+const LegalContentTableBlock: React.FC<{
+  caption?: string;
+  headers: string[];
+  rows: LegalTableRow[];
+}> = ({ caption, headers, rows }) => (
+  <div className="my-2.5 overflow-x-auto">
+    {caption && (
+      <div className="text-[11.5px] font-semibold text-center mb-1.5">
+        {renderInlineItalics(caption)}
+      </div>
+    )}
+    <table className="w-full border-collapse border border-black text-[11.5px] leading-[1.45] text-black">
+      <thead>
+        <tr className="break-inside-avoid">
+          {headers.map((header, idx) => (
+            <th
+              key={idx}
+              className="border border-black px-2.5 py-2 font-bold text-center align-middle bg-slate-50/60 print:bg-transparent"
+            >
+              {renderMultilineCell(header)}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row, rIdx) => (
+          <tr key={rIdx} className="break-inside-avoid">
+            {headers.map((_, cIdx) => {
+              const val = row.cells?.[cIdx] || '';
+              return (
+                <td
+                  key={cIdx}
+                  className="border border-black px-2.5 py-2 text-left align-top break-words"
+                >
+                  {renderMultilineCell(val)}
+                </td>
+              );
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+);
+
+function renderFormattedTextLines(bodyText: string) {
+  const unwrappedText = unwrapLegalParagraphText(bodyText);
+  const lines = unwrappedText
     .split('\n')
     .map((l) => l.trimEnd())
     .filter((l) => l.trim().length > 0);
+
+  let afterColonLetter = false;
 
   return (
     <div className="space-y-1.5 text-[12.5px] leading-[1.6] text-justify">
       {lines.map((line, idx) => {
         const trimmed = line.trim();
 
-        // Ayat: (1) ...
-        const ayatMatch = trimmed.match(/^(\(\d+\))\s+([\s\S]+)$/);
-        if (ayatMatch) {
+        // Bracketed Bagian / Paragraf header: [Bagian Kesatu — Pengangkatan Pegawai]
+        const bracketHeaderMatch = trimmed.match(/^\[(.+)\]$/);
+        if (bracketHeaderMatch) {
+          afterColonLetter = false;
           return (
-            <div key={idx} className="flex items-start gap-2.5">
-              <span className="w-7 shrink-0 text-left tabular-nums">{ayatMatch[1]}</span>
-              <span className="flex-1 text-justify">{ayatMatch[2]}</span>
+            <div key={idx} className="text-center font-medium pt-2 pb-0.5 leading-snug">
+              {bracketHeaderMatch[1]}
             </div>
           );
         }
 
-        // Huruf: a. ... atau b. ...
-        const letterMatch = trimmed.match(/^([a-z]\.)\s+([\s\S]+)$/);
+        // Unbracketed Bagian / Paragraf or Penjelasan Roman heading
+        if (
+          /^(?:Bagian|Paragraf)\s+(?:Kesatu|Kedua|Ketiga|Keempat|Kelima|Keenam|Ketujuh|Kedelapan|Kesembilan|Kesepuluh|XI*V?I*|Umum|\d+)\b/i.test(
+            trimmed
+          ) &&
+          trimmed.length <= 95 &&
+          !/[.;]$/.test(trimmed)
+        ) {
+          afterColonLetter = false;
+          return (
+            <div key={idx} className="text-center font-medium pt-2 pb-0.5 leading-snug">
+              {trimmed}
+            </div>
+          );
+        }
+
+        if (/^[IVXLCDM]{1,5}\.\s+[A-Z0-9\s,/-]{3,}$/.test(trimmed)) {
+          afterColonLetter = false;
+          return (
+            <div key={idx} className="font-semibold pt-2 text-left">
+              {trimmed}
+            </div>
+          );
+        }
+
+        if (/^(?:Pasal\s+\d+[A-Z]?|Ayat\s+\(\d+[A-Z]?\)|Huruf\s+[a-z]{1,2})\s*$/i.test(trimmed)) {
+          afterColonLetter = false;
+          return (
+            <div key={idx} className="font-semibold pt-1 text-left">
+              {trimmed}
+            </div>
+          );
+        }
+
+        // Ayat: (1) ... or (1). ... or (2a) ...
+        const ayatMatch = trimmed.match(/^(\(\d+[a-zA-Z]?\))\.?\s+([\s\S]+)$/);
+        if (ayatMatch) {
+          afterColonLetter = false;
+          return (
+            <div key={idx} className="flex items-start gap-2.5">
+              <span className="w-7 shrink-0 text-left tabular-nums">{ayatMatch[1]}</span>
+              <span className="flex-1 text-justify">{renderInlineItalics(ayatMatch[2])}</span>
+            </div>
+          );
+        }
+
+        // Huruf: a. ... atau b. ... atau a) ...
+        const letterMatch = trimmed.match(/^([a-z]{1,2}[.)])\s+([\s\S]+)$/);
         if (letterMatch) {
+          afterColonLetter = /:$/.test(letterMatch[2].trim());
           return (
             <div key={idx} className="flex items-start gap-2 pl-7">
               <span className="w-5 shrink-0">{letterMatch[1]}</span>
-              <span className="flex-1 text-justify">{letterMatch[2]}</span>
+              <span className="flex-1 text-justify">{renderInlineItalics(letterMatch[2])}</span>
             </div>
           );
         }
 
         // Angka daftar definisi atau sub-butir: 1. ... atau 1) ...
-        const numMatch = trimmed.match(/^(\d+[.)])\s+([\s\S]+)$/);
+        const numMatch = trimmed.match(/^(\d{1,3}[.)])\s+([\s\S]+)$/);
         if (numMatch) {
+          const isParenSubNum = numMatch[1].endsWith(')') && afterColonLetter;
+          afterColonLetter = false;
           return (
-            <div key={idx} className="flex items-start gap-2 pl-3">
+            <div
+              key={idx}
+              className={`flex items-start gap-2 ${isParenSubNum ? 'pl-12' : 'pl-3'}`}
+            >
               <span className="w-6 shrink-0 tabular-nums">{numMatch[1]}</span>
-              <span className="flex-1 text-justify">{numMatch[2]}</span>
+              <span className="flex-1 text-justify">{renderInlineItalics(numMatch[2])}</span>
             </div>
           );
         }
 
+        // Bullet list item
+        const bulletMatch = trimmed.match(/^([•\-–])\s+([\s\S]+)$/);
+        if (bulletMatch) {
+          afterColonLetter = false;
+          return (
+            <div key={idx} className="flex items-start gap-2 pl-7">
+              <span className="w-4 shrink-0">•</span>
+              <span className="flex-1 text-justify">{renderInlineItalics(bulletMatch[2])}</span>
+            </div>
+          );
+        }
+
+        afterColonLetter = false;
         return (
           <p key={idx} className="text-justify">
-            {trimmed}
+            {renderInlineItalics(trimmed)}
           </p>
         );
       })}
+    </div>
+  );
+}
+
+function renderFormattedLegalLines(bodyText: string, tables?: LegalContentTable[]) {
+  const segments = buildLegalBodySegments(bodyText, tables);
+  if (segments.length === 0) return null;
+
+  return (
+    <div className="space-y-2.5">
+      {segments.map((seg, idx) =>
+        seg.type === 'table' ? (
+          <LegalContentTableBlock
+            key={`tbl-${idx}`}
+            caption={seg.caption}
+            headers={seg.headers}
+            rows={seg.rows}
+          />
+        ) : (
+          <React.Fragment key={`txt-${idx}`}>
+            {renderFormattedTextLines(seg.text)}
+          </React.Fragment>
+        )
+      )}
     </div>
   );
 }
@@ -215,7 +381,7 @@ export const LegalProductDocumentView: React.FC<LegalProductDocumentViewProps> =
               {(docItem.menimbang || []).map((item, idx) => (
                 <div key={idx} className="flex items-start gap-2">
                   <span className="w-5 shrink-0">{letters[idx] || `${idx + 1}`}.</span>
-                  <span className="flex-1 text-justify">{item}</span>
+                  <span className="flex-1 text-justify">{unwrapLegalParagraphText(item)}</span>
                 </div>
               ))}
             </div>
@@ -229,7 +395,7 @@ export const LegalProductDocumentView: React.FC<LegalProductDocumentViewProps> =
               {(docItem.mengingat || []).map((item, idx) => (
                 <div key={idx} className="flex items-start gap-2">
                   <span className="w-5 shrink-0 tabular-nums">{idx + 1}.</span>
-                  <span className="flex-1 text-justify">{item}</span>
+                  <span className="flex-1 text-justify">{unwrapLegalParagraphText(item)}</span>
                 </div>
               ))}
             </div>
@@ -244,7 +410,7 @@ export const LegalProductDocumentView: React.FC<LegalProductDocumentViewProps> =
                 {docItem.memperhatikan.map((item, idx) => (
                   <div key={idx} className="flex items-start gap-2">
                     <span className="w-5 shrink-0 tabular-nums">{idx + 1}.</span>
-                    <span className="flex-1 text-justify">{item}</span>
+                    <span className="flex-1 text-justify">{unwrapLegalParagraphText(item)}</span>
                   </div>
                 ))}
               </div>
@@ -282,7 +448,7 @@ export const LegalProductDocumentView: React.FC<LegalProductDocumentViewProps> =
                         Pasal {pasal.pasalNumber}
                         {pasal.pasalTitle ? ` — ${pasal.pasalTitle}` : ''}
                       </div>
-                      {renderFormattedLegalLines(pasal.bodyText)}
+                      {renderFormattedLegalLines(pasal.bodyText, pasal.tables)}
                     </div>
                   ))}
                 </div>
@@ -299,7 +465,7 @@ export const LegalProductDocumentView: React.FC<LegalProductDocumentViewProps> =
                   {diktum.title && (
                     <div className="font-semibold">{diktum.title}</div>
                   )}
-                  {renderFormattedLegalLines(diktum.bodyText)}
+                  {renderFormattedLegalLines(diktum.bodyText, diktum.tables)}
                 </div>
               </div>
             ))}

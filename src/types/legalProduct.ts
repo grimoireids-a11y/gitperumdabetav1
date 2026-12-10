@@ -25,11 +25,24 @@ export interface LegalPageMargins {
   leftMm?: number;
 }
 
+export interface LegalTableRow {
+  cells: string[];
+}
+
+export interface LegalContentTable {
+  id: string;
+  caption?: string;
+  placement?: 'after_text' | 'before_text';
+  headers: string[];
+  rows: LegalTableRow[];
+}
+
 export interface LegalPasalItem {
   id: string;
   pasalNumber: string; // e.g., "1", "2", "3"
   pasalTitle?: string;
-  bodyText: string; // Supports ayat "(1) ...", huruf "a. ...", angka "1. ..." per line
+  bodyText: string; // Supports ayat "(1) ...", huruf "a. ...", angka "1. ...", pipe table, or [[TABEL_1]]
+  tables?: LegalContentTable[];
 }
 
 export interface LegalChapterBlock {
@@ -45,6 +58,7 @@ export interface LegalDictumItem {
   label: string; // e.g., "KESATU", "KEDUA", "KETIGA"
   title?: string;
   bodyText: string;
+  tables?: LegalContentTable[];
 }
 
 export interface LegalAttachmentRow {

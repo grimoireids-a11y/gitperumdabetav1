@@ -35,6 +35,7 @@ import {
 import { LegalProductDocumentView } from './LegalProductDocumentView';
 import { LegalProductBuilderModal } from './LegalProductBuilderModal';
 import { LegalProductUploadModal } from './LegalProductUploadModal';
+import { collectTableSearchText } from '../../lib/legalTableParser';
 
 export const LegalProductsModule: React.FC = () => {
   const { userProfile } = useAuth();
@@ -127,9 +128,11 @@ export const LegalProductsModule: React.FC = () => {
         ...(d.mengingat || []),
         ...(d.chapters || []).flatMap((c) => [
           c.babTitle,
-          ...c.pasals.map((p) => p.bodyText),
+          ...c.pasals.flatMap((p) => [p.bodyText, collectTableSearchText(p.tables)]),
         ]),
-        ...(d.dictums || []).map((k) => `${k.label} ${k.bodyText}`),
+        ...(d.dictums || []).map(
+          (k) => `${k.label} ${k.bodyText} ${collectTableSearchText(k.tables)}`
+        ),
         d.convertedPlainText || '',
         d.sourceFileName || '',
       ]
