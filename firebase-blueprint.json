@@ -1157,7 +1157,11 @@
         "signerPositionLabel": { "type": "string", "maxLength": 160 },
         "signerName": { "type": "string", "maxLength": 160 },
         "closingLocation": { "type": "string", "maxLength": 128 },
-        "closingDateText": { "type": "string", "maxLength": 128 }
+        "closingDateText": { "type": "string", "maxLength": 128 },
+        "convertedPlainText": { "type": "string" },
+        "sourceFileName": { "type": "string", "maxLength": 256 },
+        "sourceMimeType": { "type": "string", "maxLength": 128 },
+        "importedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "category", "status", "structureMode", "docNumber", "year", "titleSubject"]
     }

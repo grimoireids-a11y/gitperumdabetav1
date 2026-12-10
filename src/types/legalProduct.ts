@@ -91,7 +91,11 @@ export interface LegalProductDocument {
   // Lampiran
   attachments: LegalAttachment[];
 
-  // Metadata
+  // Metadata & Sumber Konversi Dokumen
+  convertedPlainText?: string;
+  sourceFileName?: string;
+  sourceMimeType?: string;
+  importedAt?: string;
   effectiveDate?: string;
   createdBy: string;
   createdByRole: string;

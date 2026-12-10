@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 
 import { handleParseFinanceReportAction } from './api/gemini/parse-finance-report';
+import { handleParseLegalProductAction } from './api/gemini/parse-legal-product';
 
 dotenv.config();
 
@@ -251,6 +252,19 @@ app.post('/api/gemini/parse-finance-report', async (req: Request, res: Response)
     console.error('Unhandled Express parse-finance-report error:', err);
     return res.status(500).json({
       error: err?.message || 'Terjadi kesalahan server saat memproses laporan.',
+    });
+  }
+});
+
+// Super-User Exclusive API Route: Legal Product Upload & Text Conversion
+app.post('/api/gemini/parse-legal-product', async (req: Request, res: Response) => {
+  try {
+    const result = await handleParseLegalProductAction(req.body, ai);
+    return res.status(result.status).json(result.json);
+  } catch (err: any) {
+    console.error('Unhandled Express parse-legal-product error:', err);
+    return res.status(500).json({
+      error: err?.message || 'Terjadi kesalahan server saat mengonversi produk hukum.',
     });
   }
 });

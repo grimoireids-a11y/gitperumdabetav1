@@ -600,11 +600,108 @@ export function buildOfficialLegalProductPresets(
   return [perdirKepegawaian, skTimOperasional];
 }
 
+export function formatLegalProductAsPlainText(docData: LegalProductDocument): string {
+  if (docData.convertedPlainText && docData.convertedPlainText.trim().length > 0) {
+    return docData.convertedPlainText.trim();
+  }
+
+  const lines: string[] = [];
+  if (docData.kopLine1) lines.push(docData.kopLine1.toUpperCase());
+  if (docData.kopLine2) lines.push(docData.kopLine2.toUpperCase());
+  if (docData.kopAddress) lines.push(docData.kopAddress);
+  if (docData.kopCity) lines.push(docData.kopCity.toUpperCase());
+  lines.push('================================================================');
+  lines.push('');
+  lines.push(docData.documentHeading.toUpperCase());
+  lines.push(docData.institutionTitleLine.toUpperCase());
+  lines.push(docData.numberLineDisplay.toUpperCase());
+  lines.push('');
+  lines.push('TENTANG');
+  lines.push(docData.titleSubject.toUpperCase());
+  lines.push('');
+  lines.push(docData.enactingOfficerHeading.toUpperCase());
+  lines.push('');
+
+  if (docData.menimbang?.length) {
+    lines.push('Menimbang :');
+    docData.menimbang.forEach((m, idx) => {
+      lines.push(`  ${String.fromCharCode(97 + idx)}. ${m}`);
+    });
+    lines.push('');
+  }
+
+  if (docData.mengingat?.length) {
+    lines.push('Mengingat :');
+    docData.mengingat.forEach((m, idx) => {
+      lines.push(`  ${idx + 1}. ${m}`);
+    });
+    lines.push('');
+  }
+
+  if (docData.memperhatikan?.length) {
+    lines.push('Memperhatikan :');
+    docData.memperhatikan.forEach((m, idx) => {
+      lines.push(`  ${idx + 1}. ${m}`);
+    });
+    lines.push('');
+  }
+
+  lines.push('MEMUTUSKAN:');
+  lines.push(`Menetapkan : ${docData.menetapkanText.toUpperCase()}`);
+  lines.push('');
+
+  if (docData.structureMode === 'BAB_PASAL') {
+    (docData.chapters || []).forEach((bab) => {
+      lines.push(`BAB ${bab.babNumber}`);
+      lines.push(bab.babTitle.toUpperCase());
+      if (bab.bagianLabel) lines.push(bab.bagianLabel);
+      lines.push('');
+      (bab.pasals || []).forEach((p) => {
+        lines.push(`Pasal ${p.pasalNumber}${p.pasalTitle ? ` — ${p.pasalTitle}` : ''}`);
+        lines.push(p.bodyText);
+        lines.push('');
+      });
+    });
+  } else {
+    (docData.dictums || []).forEach((d) => {
+      lines.push(`${d.label.toUpperCase()} : ${d.title ? `${d.title}\n` : ''}${d.bodyText}`);
+      lines.push('');
+    });
+  }
+
+  lines.push(`Ditetapkan di ${docData.closingLocation}`);
+  lines.push(`pada tanggal ${docData.closingDateText}`);
+  lines.push(docData.signerPositionLabel.toUpperCase());
+  lines.push(docData.signerName.toUpperCase());
+  if (docData.signerNip) lines.push(`NIP. ${docData.signerNip}`);
+
+  (docData.attachments || []).forEach((att, idx) => {
+    lines.push('');
+    lines.push('----------------------------------------------------------------');
+    lines.push(
+      `LAMPIRAN${(docData.attachments || []).length > 1 ? ` ${idx + 1}` : ''} ${docData.documentHeading} ${docData.institutionTitleLine}`
+    );
+    lines.push(att.headingTitle.toUpperCase());
+    if (att.introNote) lines.push(att.introNote);
+    (att.rows || []).forEach((r) => {
+      lines.push(`  ${r.label} : ${r.value}`);
+    });
+    if (att.freeBodyText) lines.push(att.freeBodyText);
+  });
+
+  return lines.join('\n').trim();
+}
+
 export async function saveLegalProduct(docData: LegalProductDocument): Promise<void> {
   const path = `legal_products/${docData.id}`;
   try {
+    const safeConvertedPlainText =
+      typeof docData.convertedPlainText === 'string' && docData.convertedPlainText.trim()
+        ? docData.convertedPlainText.trim().slice(0, 350_000)
+        : undefined;
     const cleanPayload = stripUndefined({
       ...docData,
+      convertedPlainText: safeConvertedPlainText,
       updatedAt: new Date().toISOString(),
     });
     await setDoc(doc(db, 'legal_products', docData.id), cleanPayload);

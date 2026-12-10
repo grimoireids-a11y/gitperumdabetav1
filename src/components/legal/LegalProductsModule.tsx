@@ -12,6 +12,7 @@ import {
   Search,
   Sparkles,
   Trash2,
+  UploadCloud,
 } from 'lucide-react';
 import { db } from '../../lib/firebase';
 import { useAuth } from '../../context/AuthContext';
@@ -24,6 +25,7 @@ import {
   createBlankLegalProductDraft,
   deleteLegalProduct,
   duplicateLegalProduct,
+  formatLegalProductAsPlainText,
   getLegalCategoryMeta,
   LEGAL_PRODUCT_CATEGORIES,
   saveLegalProduct,
@@ -32,6 +34,7 @@ import {
 } from '../../lib/legalProductEngine';
 import { LegalProductDocumentView } from './LegalProductDocumentView';
 import { LegalProductBuilderModal } from './LegalProductBuilderModal';
+import { LegalProductUploadModal } from './LegalProductUploadModal';
 
 export const LegalProductsModule: React.FC = () => {
   const { userProfile } = useAuth();
@@ -47,6 +50,8 @@ export const LegalProductsModule: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [kopMode, setKopMode] = useState<'digital' | 'manual'>('digital');
+  const [viewMode, setViewMode] = useState<'official' | 'plain_text'>('official');
+  const [copiedPlainText, setCopiedPlainText] = useState(false);
 
   const [builderState, setBuilderState] = useState<{
     isOpen: boolean;
@@ -54,6 +59,7 @@ export const LegalProductsModule: React.FC = () => {
     docItem: LegalProductDocument | null;
   }>({ isOpen: false, isNew: false, docItem: null });
 
+  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [confirmDeleteDoc, setConfirmDeleteDoc] = useState<LegalProductDocument | null>(null);
   const [isSeeding, setIsSeeding] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -118,6 +124,8 @@ export const LegalProductsModule: React.FC = () => {
           ...c.pasals.map((p) => p.bodyText),
         ]),
         ...(d.dictums || []).map((k) => `${k.label} ${k.bodyText}`),
+        d.convertedPlainText || '',
+        d.sourceFileName || '',
       ]
         .join(' ')
         .toLowerCase();
@@ -153,7 +161,20 @@ export const LegalProductsModule: React.FC = () => {
     await saveLegalProduct(docData);
     setSelectedDocId(docData.id);
     setBuilderState({ isOpen: false, isNew: false, docItem: null });
+    setIsUploadModalOpen(false);
     showToast('success', `${docData.documentHeading} ${docData.numberLineDisplay} berhasil disimpan.`);
+  };
+
+  const handleCopyActivePlainText = async () => {
+    if (!activeDoc) return;
+    try {
+      const text = formatLegalProductAsPlainText(activeDoc);
+      await navigator.clipboard.writeText(text);
+      setCopiedPlainText(true);
+      window.setTimeout(() => setCopiedPlainText(false), 2500);
+    } catch {
+      // ignore clipboard error
+    }
   };
 
   const handleSeedPresets = async () => {
@@ -308,6 +329,14 @@ export const LegalProductsModule: React.FC = () => {
               >
                 <Sparkles className="w-3.5 h-3.5 text-teal-700" />
                 {isSeeding ? 'Memuat...' : 'Muat Contoh Perdir 01/2023 & SK Resmi'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsUploadModalOpen(true)}
+                className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <UploadCloud className="w-4 h-4" />
+                Upload &amp; Konversi Teks
               </button>
               <button
                 type="button"
@@ -469,7 +498,15 @@ export const LegalProductsModule: React.FC = () => {
               : 'Produk hukum yang telah disahkan oleh Direktur / Superuser akan tampil pada halaman ini untuk dibaca dan dicetak seluruh karyawan.'}
           </p>
           {canManageLegal && roleVisibleDocs.length === 0 && (
-            <div className="pt-2 flex justify-center gap-2">
+            <div className="pt-2 flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsUploadModalOpen(true)}
+                className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <UploadCloud className="w-3.5 h-3.5" />
+                Upload &amp; Konversi Dokumen ke Teks
+              </button>
               <button
                 type="button"
                 onClick={handleSeedPresets}
@@ -592,6 +629,7 @@ export const LegalProductsModule: React.FC = () => {
                     <div className="text-[11px] text-slate-500 font-medium">
                       {getLegalCategoryMeta(activeDoc.category).label} · Ditetapkan{' '}
                       {activeDoc.closingLocation}, {activeDoc.closingDateText}
+                      {activeDoc.sourceFileName ? ` · Sumber: ${activeDoc.sourceFileName}` : ''}
                     </div>
                     <h3 className="text-sm font-bold text-slate-900 truncate">
                       {activeDoc.documentHeading} {activeDoc.numberLineDisplay}
@@ -599,17 +637,53 @@ export const LegalProductsModule: React.FC = () => {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <select
-                      value={kopMode}
-                      onChange={(e) =>
-                        setKopMode(e.target.value as 'digital' | 'manual')
-                      }
-                      className="px-2.5 py-1.5 border border-slate-300 bg-white rounded-lg text-xs font-medium"
-                      title="Pilih tampilan Kop Surat untuk layar/cetak"
-                    >
-                      <option value="digital">Kop Surat Digital (Lengkap Logo)</option>
-                      <option value="manual">Kop Kosong (Kertas Berkop Fisik)</option>
-                    </select>
+                    <div className="inline-flex rounded-lg border border-slate-300 bg-white p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setViewMode('official')}
+                        className={`px-2.5 py-1 rounded text-[11px] font-semibold ${
+                          viewMode === 'official'
+                            ? 'bg-slate-900 text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Naskah Resmi
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setViewMode('plain_text')}
+                        className={`px-2.5 py-1 rounded text-[11px] font-semibold ${
+                          viewMode === 'plain_text'
+                            ? 'bg-slate-900 text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Teks Polos
+                      </button>
+                    </div>
+
+                    {viewMode === 'official' ? (
+                      <select
+                        value={kopMode}
+                        onChange={(e) =>
+                          setKopMode(e.target.value as 'digital' | 'manual')
+                        }
+                        className="px-2.5 py-1.5 border border-slate-300 bg-white rounded-lg text-xs font-medium"
+                        title="Pilih tampilan Kop Surat untuk layar/cetak"
+                      >
+                        <option value="digital">Kop Surat Digital (Lengkap Logo)</option>
+                        <option value="manual">Kop Kosong (Kertas Berkop Fisik)</option>
+                      </select>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleCopyActivePlainText}
+                        className="px-3 py-1.5 border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        {copiedPlainText ? 'Tersalin!' : 'Salin Teks'}
+                      </button>
+                    )}
 
                     {canManageLegal && (
                       <button
@@ -629,7 +703,10 @@ export const LegalProductsModule: React.FC = () => {
 
                     <button
                       type="button"
-                      onClick={handlePrintPdf}
+                      onClick={() => {
+                        if (viewMode !== 'official') setViewMode('official');
+                        window.setTimeout(handlePrintPdf, 80);
+                      }}
                       className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                     >
                       <Printer className="w-3.5 h-3.5" /> Cetak / Simpan PDF
@@ -637,7 +714,28 @@ export const LegalProductsModule: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="p-4 sm:p-6 bg-slate-100/70 overflow-x-auto">
+                {viewMode === 'plain_text' && (
+                  <div className="p-4 sm:p-6 bg-slate-50 space-y-2">
+                    <div className="text-[11px] text-slate-600 flex items-center justify-between">
+                      <span>Tampilan Teks Polos Produk Hukum (Siap Salin)</span>
+                      {activeDoc.importedAt && (
+                        <span>
+                          Dikonversi dari dokumen unggahan pada{' '}
+                          {new Date(activeDoc.importedAt).toLocaleDateString('id-ID')}
+                        </span>
+                      )}
+                    </div>
+                    <pre className="w-full p-4 bg-white border border-slate-200 rounded-xl text-xs font-mono text-slate-900 whitespace-pre-wrap leading-relaxed max-h-[720px] overflow-y-auto">
+                      {formatLegalProductAsPlainText(activeDoc)}
+                    </pre>
+                  </div>
+                )}
+
+                <div
+                  className={`p-4 sm:p-6 bg-slate-100/70 overflow-x-auto ${
+                    viewMode === 'plain_text' ? 'hidden' : ''
+                  }`}
+                >
                   <div ref={printableRef}>
                     <LegalProductDocumentView docItem={activeDoc} kopMode={kopMode} />
                   </div>
@@ -655,6 +753,24 @@ export const LegalProductsModule: React.FC = () => {
           isNew={builderState.isNew}
           onClose={() => setBuilderState({ isOpen: false, isNew: false, docItem: null })}
           onSave={handleSaveDoc}
+        />
+      )}
+
+      {/* Upload & Convert to Text Modal (Superuser Only) */}
+      {canManageLegal && isUploadModalOpen && (
+        <LegalProductUploadModal
+          actorName={actorName}
+          actorRole={actorRole}
+          onClose={() => setIsUploadModalOpen(false)}
+          onSaveConverted={handleSaveDoc}
+          onOpenInBuilder={(convertedDoc) => {
+            setIsUploadModalOpen(false);
+            setBuilderState({
+              isOpen: true,
+              isNew: true,
+              docItem: convertedDoc,
+            });
+          }}
         />
       )}
 
