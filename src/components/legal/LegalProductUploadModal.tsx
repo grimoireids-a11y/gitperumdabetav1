@@ -121,15 +121,188 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
+function sanitizeGatewayHtmlError(rawText: string, httpStatus?: number): {
+  error: string;
+  isGatewayHtml: boolean;
+} {
+  const withoutStyleOrScript = rawText
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<head[\s\S]*?<\/head>/gi, ' ');
+  const plain = withoutStyleOrScript.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const low = plain.toLowerCase();
+  const isGatewayHtml =
+    /<html|<!doctype|<style/i.test(rawText) ||
+    low.includes('starting server') ||
+    low.includes('bad gateway') ||
+    low.includes('service unavailable') ||
+    low.includes('gateway timeout');
+
+  if (isGatewayHtml || (httpStatus && [502, 503, 504].includes(httpStatus))) {
+    return {
+      isGatewayHtml: true,
+      error:
+        'Server konversi sempat memulihkan koneksi atau kehabisan waktu tunggu untuk berkas tebal. Sistem akan mencoba ulang atau memproses per bagian halaman.',
+    };
+  }
+  return {
+    isGatewayHtml: false,
+    error: plain
+      ? plain.slice(0, 220)
+      : `Respons server tidak valid (HTTP ${httpStatus || 500}).`,
+  };
+}
+
 async function safeReadApiJson(res: Response): Promise<Record<string, any>> {
   const text = await res.text().catch(() => '');
   if (!text.trim()) return {};
   try {
     return JSON.parse(text);
   } catch {
-    const plain = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-    return plain ? { error: plain.slice(0, 220) } : {};
+    const sanitized = sanitizeGatewayHtmlError(text, res.status);
+    return { error: sanitized.error, __isGatewayHtml: sanitized.isGatewayHtml };
   }
+}
+
+async function fetchLegalApiWithRetry(
+  payload: Record<string, unknown>,
+  options: { timeoutMs?: number; maxRetries?: number } = {}
+): Promise<{ status: number; ok: boolean; body: Record<string, any> }> {
+  const { timeoutMs = 95_000, maxRetries = 2 } = options;
+  let lastErr: any;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch('/api/gemini/parse-legal-product', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify(payload),
+      });
+      window.clearTimeout(timer);
+      const body = await safeReadApiJson(res);
+      const isTransientStatus = [502, 503, 504].includes(res.status) || Boolean(body?.__isGatewayHtml);
+      if (!res.ok && isTransientStatus && attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+        continue;
+      }
+      return { status: res.status, ok: res.ok, body };
+    } catch (err: any) {
+      window.clearTimeout(timer);
+      lastErr = err;
+      const isAbort = err?.name === 'AbortError';
+      if (attempt < maxRetries && !isAbort) {
+        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+        continue;
+      }
+      if (isAbort && attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, 1500));
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  throw lastErr || new Error('Gagal terhubung ke layanan konversi server.');
+}
+
+interface PdfPageBatch {
+  index: number;
+  pageStart: number;
+  pageEnd: number;
+  pageNumbers: number[];
+  base64: string;
+}
+
+const PDF_PAGES_PER_BATCH = 6;
+const MAX_TEXT_LAYER_INLINE_BYTES = 10 * 1024 * 1024;
+
+async function splitPdfIntoPageBatches(
+  file: File,
+  pagesPerBatch = PDF_PAGES_PER_BATCH
+): Promise<{ totalPages: number; batches: PdfPageBatch[] | null }> {
+  try {
+    const { PDFDocument } = await import('pdf-lib');
+    const arrayBuf = await file.arrayBuffer();
+    const srcPdf = await PDFDocument.load(arrayBuf, { ignoreEncryption: true });
+    const totalPages = srcPdf.getPageCount();
+    if (totalPages <= pagesPerBatch) {
+      return { totalPages, batches: null };
+    }
+
+    const batches: PdfPageBatch[] = [];
+    for (let startIdx = 0; startIdx < totalPages; startIdx += pagesPerBatch) {
+      const endIdx = Math.min(totalPages - 1, startIdx + pagesPerBatch - 1);
+      const pageIndices: number[] = [];
+      const pageNumbers: number[] = [];
+      for (let p = startIdx; p <= endIdx; p++) {
+        pageIndices.push(p);
+        pageNumbers.push(p + 1);
+      }
+
+      const subPdf = await PDFDocument.create();
+      const copied = await subPdf.copyPages(srcPdf, pageIndices);
+      copied.forEach((page) => subPdf.addPage(page));
+      const subBytes = await subPdf.save();
+      const subBuf = subBytes.buffer.slice(
+        subBytes.byteOffset,
+        subBytes.byteOffset + subBytes.byteLength
+      ) as ArrayBuffer;
+
+      batches.push({
+        index: batches.length,
+        pageStart: startIdx + 1,
+        pageEnd: endIdx + 1,
+        pageNumbers,
+        base64: arrayBufferToBase64(subBuf),
+      });
+    }
+
+    return { totalPages, batches };
+  } catch {
+    // Fallback cleanly to single-file pipeline if PDF structure resists client splitting
+    return { totalPages: 0, batches: null };
+  }
+}
+
+async function splitSpecificPdfPagesIntoBatches(
+  file: File,
+  pageNumbers1Based: number[],
+  pagesPerBatch = PDF_PAGES_PER_BATCH
+): Promise<PdfPageBatch[]> {
+  if (!pageNumbers1Based.length) return [];
+  const { PDFDocument } = await import('pdf-lib');
+  const arrayBuf = await file.arrayBuffer();
+  const srcPdf = await PDFDocument.load(arrayBuf, { ignoreEncryption: true });
+  const totalPages = srcPdf.getPageCount();
+  const sortedValidPages = Array.from(
+    new Set(pageNumbers1Based.filter((n) => Number.isInteger(n) && n >= 1 && n <= totalPages))
+  ).sort((a, b) => a - b);
+
+  const batches: PdfPageBatch[] = [];
+  for (let i = 0; i < sortedValidPages.length; i += pagesPerBatch) {
+    const chunkPages = sortedValidPages.slice(i, i + pagesPerBatch);
+    const pageIndices = chunkPages.map((n) => n - 1);
+    const subPdf = await PDFDocument.create();
+    const copied = await subPdf.copyPages(srcPdf, pageIndices);
+    copied.forEach((page) => subPdf.addPage(page));
+    const subBytes = await subPdf.save();
+    const subBuf = subBytes.buffer.slice(
+      subBytes.byteOffset,
+      subBytes.byteOffset + subBytes.byteLength
+    ) as ArrayBuffer;
+
+    batches.push({
+      index: batches.length,
+      pageStart: chunkPages[0],
+      pageEnd: chunkPages[chunkPages.length - 1],
+      pageNumbers: chunkPages,
+      base64: arrayBufferToBase64(subBuf),
+    });
+  }
+  return batches;
 }
 
 function postJsonWithUploadProgress(
@@ -156,8 +329,8 @@ function postJsonWithUploadProgress(
         try {
           body = JSON.parse(text);
         } catch {
-          const plain = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-          body = plain ? { error: plain.slice(0, 220) } : {};
+          const sanitized = sanitizeGatewayHtmlError(text, xhr.status);
+          body = { error: sanitized.error };
         }
       }
       resolve({
@@ -304,6 +477,10 @@ export const LegalProductUploadModal: React.FC<LegalProductUploadModalProps> = (
       let plainText = '';
       let geminiFileUri = '';
       let geminiFileName = '';
+      let pdfBatches: PdfPageBatch[] | null = null;
+      let pdfTotalPages = 0;
+      let pdfPreExtractedText = '';
+      let pdfDetectedMargins: LegalProductDocument['pageMargins'] | undefined;
 
       if (inputMode === 'PASTE') {
         plainText = pastedText.replace(/\s+$/, '');
@@ -325,7 +502,190 @@ export const LegalProductUploadModal: React.FC<LegalProductUploadModalProps> = (
         mimeType = detectMimeType(selectedFile);
         const low = selectedFile.name.toLowerCase();
 
-        if (low.endsWith('.txt')) {
+        if (low.endsWith('.pdf') && selectedFile.size <= MAX_TEXT_LAYER_INLINE_BYTES) {
+          setProgress((prev) => ({
+            ...prev,
+            phase: 'UPLOADING',
+            overallPct: 24,
+            uploadPct: 60,
+            uploadedBytes: Math.round(totalBytes * 0.6),
+            statusLabel: 'Tahap 2/4 · Membaca Lapisan Teks PDF Secara Instan...',
+            detailLabel: `${selectedFile.name} (${formatBytes(totalBytes)})`,
+          }));
+
+          const pdfDataUrl = await readFileAsDataUrl(selectedFile);
+          hasCompletedUpload = true;
+
+          setProgress((prev) => ({
+            ...prev,
+            phase: 'UPLOADED',
+            overallPct: 45,
+            uploadPct: 100,
+            uploadedBytes: totalBytes,
+            chunkDone: 1,
+            chunkTotal: 1,
+            uploadComplete: true,
+            elapsedSeconds: Math.floor((Date.now() - startedAt) / 1000),
+            statusLabel: 'Tahap 2/4 Selesai · Mengekstrak Halaman & Margin PDF...',
+            detailLabel: `${formatBytes(totalBytes)} siap dianalisis lapisan teksnya`,
+          }));
+
+          const layerRes = await fetchLegalApiWithRetry(
+            {
+              action: 'extract_pdf_text_layer',
+              actorRole,
+              fileName: sourceName,
+              mimeType: 'application/pdf',
+              fileBase64: pdfDataUrl,
+            },
+            { timeoutMs: 45_000, maxRetries: 1 }
+          );
+
+          if (layerRes.ok && Array.isArray(layerRes.body?.pageTexts)) {
+            const pageTexts: string[] = [...layerRes.body.pageTexts];
+            const scannedPages: number[] = Array.isArray(layerRes.body.scannedPageNumbers)
+              ? layerRes.body.scannedPageNumbers
+              : [];
+            pdfTotalPages = Number(layerRes.body.totalPages || pageTexts.length || 1);
+            if (layerRes.body.pageMargins) {
+              pdfDetectedMargins = layerRes.body.pageMargins;
+            }
+
+            if (scannedPages.length === 0) {
+              pdfPreExtractedText = pageTexts
+                .map((t) => String(t || '').trimEnd())
+                .filter((t) => t.trim().length > 0)
+                .join('\n\n')
+                .slice(0, 350_000);
+            } else {
+              // Hybrid PDF: OCR only scanned pages (6 pages/batch), keep digital pages intact
+              const scanBatches = await splitSpecificPdfPagesIntoBatches(
+                selectedFile,
+                scannedPages,
+                PDF_PAGES_PER_BATCH
+              );
+
+              if (scanBatches.length > 0) {
+                const totalScanBatches = scanBatches.length;
+                let doneScanBatches = 0;
+                const ocrChunksByStartPage = new Map<number, string>();
+
+                setProgress((prev) => ({
+                  ...prev,
+                  phase: 'PARSING',
+                  overallPct: 50,
+                  chunkDone: 0,
+                  chunkTotal: totalScanBatches,
+                  elapsedSeconds: Math.floor((Date.now() - startedAt) / 1000),
+                  statusLabel: `Tahap 3/4 · Membaca ${scannedPages.length} Halaman Scan (${pdfTotalPages - scannedPages.length} Halaman Teks Instan)...`,
+                  detailLabel: `Hanya memproses bagian scan ${scanBatches[0].pageStart}–${scanBatches[0].pageEnd}...`,
+                }));
+
+                timerRef.current = window.setInterval(() => {
+                  const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+                  setProgress((prev) =>
+                    prev.phase === 'PARSING' ? { ...prev, elapsedSeconds: elapsed } : prev
+                  );
+                }, 1000);
+
+                const CONCURRENCY = 2;
+                let cursor = 0;
+                const runScanWorker = async () => {
+                  while (cursor < totalScanBatches) {
+                    const bIdx = cursor++;
+                    const batch = scanBatches[bIdx];
+                    const res = await fetchLegalApiWithRetry(
+                      {
+                        action: 'transcribe_verbatim_batch',
+                        actorRole,
+                        actorName,
+                        fileName: sourceName,
+                        mimeType: 'application/pdf',
+                        fileBase64: batch.base64,
+                        pageStart: batch.pageStart,
+                        pageEnd: batch.pageEnd,
+                        totalPages: pdfTotalPages,
+                      },
+                      { timeoutMs: 80_000, maxRetries: 2 }
+                    );
+                    if (!res.ok || typeof res.body?.text !== 'string') {
+                      throw new Error(
+                        res.body?.error ||
+                          `Gagal membaca halaman scan ${batch.pageStart}–${batch.pageEnd} (HTTP ${res.status}).`
+                      );
+                    }
+                    ocrChunksByStartPage.set(batch.pageNumbers[0], String(res.body.text || '').trim());
+                    doneScanBatches += 1;
+                    const batchPct = Math.round(50 + (doneScanBatches / totalScanBatches) * 40);
+                    setProgress((prev) => ({
+                      ...prev,
+                      overallPct: batchPct,
+                      chunkDone: doneScanBatches,
+                      chunkTotal: totalScanBatches,
+                      elapsedSeconds: Math.floor((Date.now() - startedAt) / 1000),
+                      statusLabel: `Tahap 3/4 · Membaca Halaman Scan (${doneScanBatches}/${totalScanBatches} Bagian)...`,
+                      detailLabel: `Halaman scan ${batch.pageStart}–${batch.pageEnd} selesai dibaca.`,
+                    }));
+                  }
+                };
+
+                await Promise.all(
+                  Array.from({ length: Math.min(CONCURRENCY, totalScanBatches) }, () => runScanWorker())
+                );
+                stopTimer();
+
+                const scannedSet = new Set(scannedPages);
+                const mergedPages: string[] = [];
+                for (let pNum = 1; pNum <= pdfTotalPages; pNum++) {
+                  if (ocrChunksByStartPage.has(pNum)) {
+                    const ocrBlock = ocrChunksByStartPage.get(pNum);
+                    if (ocrBlock) mergedPages.push(ocrBlock);
+                  } else if (!scannedSet.has(pNum)) {
+                    const digitalBlock = String(pageTexts[pNum - 1] || '').trimEnd();
+                    if (digitalBlock.trim()) mergedPages.push(digitalBlock);
+                  }
+                }
+                pdfPreExtractedText = mergedPages.join('\n\n').slice(0, 350_000);
+              }
+            }
+          } else {
+            // Fallback to full-page batch splitting if text-layer endpoint failed
+            fileBase64 = pdfDataUrl;
+            const splitRes = await splitPdfIntoPageBatches(selectedFile, PDF_PAGES_PER_BATCH);
+            pdfBatches = splitRes.batches;
+            pdfTotalPages = splitRes.totalPages;
+          }
+        } else if (low.endsWith('.pdf')) {
+          setProgress((prev) => ({
+            ...prev,
+            phase: 'VALIDATING',
+            overallPct: 12,
+            statusLabel: 'Tahap 1/4 · Memeriksa Jumlah Halaman PDF Besar...',
+            detailLabel: `${selectedFile.name} (${formatBytes(totalBytes)})`,
+          }));
+          const splitRes = await splitPdfIntoPageBatches(selectedFile, PDF_PAGES_PER_BATCH);
+          pdfBatches = splitRes.batches;
+          pdfTotalPages = splitRes.totalPages;
+        }
+
+        if (pdfPreExtractedText.trim().length > 0) {
+          plainText = pdfPreExtractedText;
+        } else if (pdfBatches && pdfBatches.length > 1) {
+          hasCompletedUpload = true;
+          setProgress({
+            phase: 'UPLOADED',
+            overallPct: 45,
+            uploadPct: 100,
+            uploadedBytes: totalBytes,
+            totalBytes,
+            chunkDone: pdfBatches.length,
+            chunkTotal: pdfBatches.length,
+            uploadComplete: true,
+            elapsedSeconds: Math.floor((Date.now() - startedAt) / 1000),
+            statusLabel: `Tahap 2/4 Selesai · PDF ${pdfTotalPages} Halaman Dibagi Menjadi ${pdfBatches.length} Bagian Anti-Timeout`,
+            detailLabel: `Memproses maksimal ${PDF_PAGES_PER_BATCH} halaman per bagian agar konversi cepat & stabil.`,
+          });
+        } else if (low.endsWith('.txt')) {
           plainText = await selectedFile.text();
           hasCompletedUpload = true;
           setProgress({
@@ -367,16 +727,18 @@ export const LegalProductUploadModal: React.FC<LegalProductUploadModalProps> = (
             detailLabel: `${formatBytes(totalBytes)} dokumen Word siap diekstrak ke teks`,
           }));
         } else if (selectedFile.size <= DIRECT_INLINE_THRESHOLD_BYTES) {
-          setProgress((prev) => ({
-            ...prev,
-            phase: 'UPLOADING',
-            overallPct: 24,
-            uploadPct: 55,
-            uploadedBytes: Math.round(totalBytes * 0.55),
-            statusLabel: 'Tahap 2/4 · Mengunggah Berkas ke Server...',
-            detailLabel: `${formatBytes(totalBytes)}`,
-          }));
-          fileBase64 = await readFileAsDataUrl(selectedFile);
+          if (!fileBase64) {
+            setProgress((prev) => ({
+              ...prev,
+              phase: 'UPLOADING',
+              overallPct: 24,
+              uploadPct: 55,
+              uploadedBytes: Math.round(totalBytes * 0.55),
+              statusLabel: 'Tahap 2/4 · Mengunggah Berkas ke Server...',
+              detailLabel: `${formatBytes(totalBytes)}`,
+            }));
+            fileBase64 = await readFileAsDataUrl(selectedFile);
+          }
           hasCompletedUpload = true;
           setProgress((prev) => ({
             ...prev,
@@ -510,46 +872,226 @@ export const LegalProductUploadModal: React.FC<LegalProductUploadModalProps> = (
         }
       }
 
-      // Tahap 3: AI Conversion & Structuring
-      setProgress((prev) => ({
-        ...prev,
-        phase: 'PARSING',
-        overallPct: 48,
-        uploadPct: 100,
-        uploadComplete: true,
-        elapsedSeconds: Math.floor((Date.now() - startedAt) / 1000),
-        statusLabel: 'Tahap 3/4 · Mengonversi Dokumen Jadi Teks & Struktur Hukum...',
-        detailLabel: CONVERSION_SUBSTEPS[0],
-      }));
+      let finalDocBody: Record<string, any> | null = null;
 
-      let tick = 0;
-      timerRef.current = window.setInterval(() => {
-        tick += 1;
-        const elapsed = Math.floor((Date.now() - startedAt) / 1000);
-        const smoothPct = Math.min(92, Math.round(48 + 44 * (1 - Math.exp(-tick / 14))));
-        const subIdx = Math.min(CONVERSION_SUBSTEPS.length - 1, Math.floor(tick / 4));
-        setProgress((prev) =>
-          prev.phase === 'PARSING'
-            ? {
-                ...prev,
-                overallPct: smoothPct,
-                elapsedSeconds: elapsed,
-                detailLabel: CONVERSION_SUBSTEPS[subIdx],
+      // LARGE MULTI-PAGE PDF BATCH PIPELINE (> 10 MB PDFs)
+      if (!plainText.trim() && pdfBatches && pdfBatches.length > 1) {
+        const totalBatches = pdfBatches.length;
+        const batchTexts: string[] = new Array(totalBatches).fill('');
+        let completedBatches = 0;
+
+        setProgress((prev) => ({
+          ...prev,
+          phase: 'PARSING',
+          overallPct: 48,
+          uploadPct: 100,
+          uploadComplete: true,
+          chunkDone: 0,
+          chunkTotal: totalBatches,
+          elapsedSeconds: Math.floor((Date.now() - startedAt) / 1000),
+          statusLabel: `Tahap 3/4 · Mengonversi ${pdfTotalPages} Halaman (${totalBatches} Bagian)...`,
+          detailLabel: `Memulai konversi teks bagian halaman 1–${pdfBatches[0].pageEnd} dari ${pdfTotalPages}...`,
+        }));
+
+        timerRef.current = window.setInterval(() => {
+          const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+          setProgress((prev) =>
+            prev.phase === 'PARSING' ? { ...prev, elapsedSeconds: elapsed } : prev
+          );
+        }, 1000);
+
+        const CONCURRENCY = 2;
+        let cursor = 0;
+
+        const runWorker = async () => {
+          while (cursor < totalBatches) {
+            const batchIdx = cursor++;
+            const batch = pdfBatches![batchIdx];
+
+            // Try fast text-layer extraction per 6-page batch first before calling Vision OCR
+            let extractedBatchText = '';
+            const layerBatchRes = await fetchLegalApiWithRetry(
+              {
+                action: 'extract_pdf_text_layer',
+                actorRole,
+                fileName: sourceName,
+                mimeType: 'application/pdf',
+                fileBase64: batch.base64,
+              },
+              { timeoutMs: 30_000, maxRetries: 1 }
+            ).catch(() => null);
+
+            if (
+              layerBatchRes?.ok &&
+              Array.isArray(layerBatchRes.body?.pageTexts) &&
+              Array.isArray(layerBatchRes.body?.scannedPageNumbers) &&
+              layerBatchRes.body.scannedPageNumbers.length === 0
+            ) {
+              extractedBatchText = layerBatchRes.body.pageTexts
+                .map((t: any) => String(t || '').trimEnd())
+                .filter((t: string) => t.trim().length > 0)
+                .join('\n\n');
+              if (!pdfDetectedMargins && layerBatchRes.body?.pageMargins) {
+                pdfDetectedMargins = layerBatchRes.body.pageMargins;
               }
-            : prev
+            } else {
+              const res = await fetchLegalApiWithRetry(
+                {
+                  action: 'transcribe_verbatim_batch',
+                  actorRole,
+                  actorName,
+                  fileName: sourceName,
+                  mimeType: 'application/pdf',
+                  fileBase64: batch.base64,
+                  pageStart: batch.pageStart,
+                  pageEnd: batch.pageEnd,
+                  totalPages: pdfTotalPages,
+                },
+                { timeoutMs: 80_000, maxRetries: 2 }
+              );
+
+              if (!res.ok || typeof res.body?.text !== 'string') {
+                throw new Error(
+                  res.body?.error ||
+                    `Gagal mengonversi halaman ${batch.pageStart}–${batch.pageEnd} (HTTP ${res.status}).`
+                );
+              }
+              extractedBatchText = String(res.body.text || '').trim();
+            }
+
+            batchTexts[batchIdx] = extractedBatchText;
+            completedBatches += 1;
+            const batchPct = Math.round(48 + (completedBatches / totalBatches) * 44);
+            setProgress((prev) => ({
+              ...prev,
+              overallPct: batchPct,
+              chunkDone: completedBatches,
+              chunkTotal: totalBatches,
+              elapsedSeconds: Math.floor((Date.now() - startedAt) / 1000),
+              statusLabel: `Tahap 3/4 · Mengonversi Halaman PDF (${completedBatches}/${totalBatches} Bagian)...`,
+              detailLabel: `Halaman ${batch.pageStart}–${batch.pageEnd} dari ${pdfTotalPages} selesai dikonversi ke teks.`,
+            }));
+          }
+        };
+
+        await Promise.all(
+          Array.from({ length: Math.min(CONCURRENCY, totalBatches) }, () => runWorker())
         );
-      }, 1000);
 
-      const controller = new AbortController();
-      const fetchTimeout = window.setTimeout(() => controller.abort(), 160_000);
+        plainText = batchTexts.filter(Boolean).join('\n\n').slice(0, 350_000);
+        if (!plainText.trim()) {
+          throw new Error(
+            'Hasil konversi teks dari seluruh halaman PDF kosong. Pastikan PDF terbaca atau tidak terkunci.'
+          );
+        }
+        stopTimer();
+      }
 
-      let parseRes: Response;
-      try {
-        parseRes = await fetch('/api/gemini/parse-legal-product', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify({
+      // FINALIZATION WHEN PLAIN TEXT IS ALREADY ASSEMBLED (INSTANT PDF / LARGE PDF / TXT / PASTE)
+      if (plainText.trim().length > 0 && !docxBase64 && !geminiFileUri && !fileBase64) {
+        const hasExplicitPasal = /\bpasal\s+\d+\b/i.test(plainText);
+        const hasExplicitDiktum =
+          /\bmemutuskan\b/i.test(plainText) && /\bkesatu\b/i.test(plainText);
+        const needsStructuredPass =
+          conversionMode === 'BAB_PASAL' ||
+          conversionMode === 'DIKTUM' ||
+          (conversionMode === 'AUTO' && (hasExplicitPasal || hasExplicitDiktum));
+
+        setProgress((prev) => ({
+          ...prev,
+          phase: 'PARSING',
+          overallPct: 92,
+          uploadPct: 100,
+          uploadComplete: true,
+          elapsedSeconds: Math.floor((Date.now() - startedAt) / 1000),
+          statusLabel: 'Tahap 3/4 · Menyusun Identitas & Struktur Naskah Hukum...',
+          detailLabel: needsStructuredPass
+            ? `Menata Bab/Pasal & Diktum dari ${plainText.length.toLocaleString('id-ID')} karakter teks (${pdfTotalPages || 'naskah'} halaman)...`
+            : `Menyusun ${plainText.length.toLocaleString('id-ID')} karakter teks asli sesuai margin...`,
+        }));
+
+        if (!needsStructuredPass) {
+          const finRes = await fetchLegalApiWithRetry(
+            {
+              action: 'finalize_verbatim_metadata',
+              actorRole,
+              actorName,
+              categoryHint,
+              fileName: sourceName,
+              mimeType,
+              textSample: plainText.slice(0, 12_000),
+              plainText,
+              ...(pdfDetectedMargins ? { pageMargins: pdfDetectedMargins } : {}),
+            },
+            { timeoutMs: 65_000, maxRetries: 2 }
+          );
+
+          if (!finRes.ok || !finRes.body?.document) {
+            throw new Error(
+              finRes.body?.error ||
+                `Gagal memfinalisasi dokumen teks (HTTP ${finRes.status}).`
+            );
+          }
+          finalDocBody = finRes.body;
+        } else {
+          // Single-request deterministic+AI structural parsing (never splits into brittle 18K JSON chunks)
+          const structRes = await fetchLegalApiWithRetry(
+            {
+              action: 'parse',
+              actorRole,
+              actorName,
+              categoryHint,
+              conversionMode,
+              fileName: sourceName,
+              mimeType,
+              plainText,
+              ...(pdfDetectedMargins ? { pageMargins: pdfDetectedMargins } : {}),
+            },
+            { timeoutMs: 95_000, maxRetries: 2 }
+          );
+
+          if (!structRes.ok || !structRes.body?.document) {
+            throw new Error(
+              structRes.body?.error ||
+                `Gagal menyusun struktur produk hukum (HTTP ${structRes.status}).`
+            );
+          }
+          finalDocBody = structRes.body;
+        }
+        stopTimer();
+      } else {
+        // SINGLE-REQUEST PIPELINE (DOCX, TXT, Paste, Image, or PDF <= 6 pages)
+        setProgress((prev) => ({
+          ...prev,
+          phase: 'PARSING',
+          overallPct: 48,
+          uploadPct: 100,
+          uploadComplete: true,
+          elapsedSeconds: Math.floor((Date.now() - startedAt) / 1000),
+          statusLabel: 'Tahap 3/4 · Mengonversi Dokumen Jadi Teks & Struktur Hukum...',
+          detailLabel: CONVERSION_SUBSTEPS[0],
+        }));
+
+        let tick = 0;
+        timerRef.current = window.setInterval(() => {
+          tick += 1;
+          const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+          const smoothPct = Math.min(92, Math.round(48 + 44 * (1 - Math.exp(-tick / 14))));
+          const subIdx = Math.min(CONVERSION_SUBSTEPS.length - 1, Math.floor(tick / 4));
+          setProgress((prev) =>
+            prev.phase === 'PARSING'
+              ? {
+                  ...prev,
+                  overallPct: smoothPct,
+                  elapsedSeconds: elapsed,
+                  detailLabel: CONVERSION_SUBSTEPS[subIdx],
+                }
+              : prev
+          );
+        }, 1000);
+
+        const parseRes = await fetchLegalApiWithRetry(
+          {
             action: 'parse',
             actorRole,
             actorName,
@@ -562,23 +1104,27 @@ export const LegalProductUploadModal: React.FC<LegalProductUploadModalProps> = (
             fileBase64: fileBase64 || undefined,
             docxBase64: docxBase64 || undefined,
             plainText: plainText || undefined,
-          }),
-        });
-      } finally {
-        window.clearTimeout(fetchTimeout);
+          },
+          { timeoutMs: 110_000, maxRetries: 2 }
+        );
+
+        stopTimer();
+
+        if (!parseRes.ok || !parseRes.body?.document) {
+          throw new Error(
+            parseRes.body?.error ||
+              `Gagal mengonversi dokumen produk hukum (HTTP ${parseRes.status}).`
+          );
+        }
+        finalDocBody = parseRes.body;
       }
 
-      stopTimer();
-
-      const body = await safeReadApiJson(parseRes);
-      if (!parseRes.ok || !body?.document) {
-        throw new Error(
-          body?.error || `Gagal mengonversi dokumen produk hukum (HTTP ${parseRes.status}).`
-        );
+      if (!finalDocBody?.document) {
+        throw new Error('Dokumen hasil konversi tidak diterima dari server.');
       }
 
       const parsedDoc: LegalProductDocument = {
-        ...(body.document as LegalProductDocument),
+        ...(finalDocBody.document as LegalProductDocument),
         status: initialSaveStatus,
         ...(initialSaveStatus === 'Berlaku / Disahkan'
           ? { approvedAt: new Date().toISOString() }
@@ -587,8 +1133,10 @@ export const LegalProductUploadModal: React.FC<LegalProductUploadModalProps> = (
 
       const totalElapsed = Math.floor((Date.now() - startedAt) / 1000);
       setConvertedDoc(parsedDoc);
-      setStats(body.stats || null);
-      setConversionNotes(Array.isArray(body.conversionNotes) ? body.conversionNotes : []);
+      setStats(finalDocBody.stats || null);
+      setConversionNotes(
+        Array.isArray(finalDocBody.conversionNotes) ? finalDocBody.conversionNotes : []
+      );
       setResultTab('TEXT');
       setProgress({
         phase: 'DONE',
@@ -596,8 +1144,8 @@ export const LegalProductUploadModal: React.FC<LegalProductUploadModalProps> = (
         uploadPct: 100,
         uploadedBytes: totalBytes,
         totalBytes,
-        chunkDone: 1,
-        chunkTotal: 1,
+        chunkDone: pdfBatches ? pdfBatches.length : 1,
+        chunkTotal: pdfBatches ? pdfBatches.length : 1,
         uploadComplete: true,
         elapsedSeconds: totalElapsed,
         statusLabel: `Tahap 4/4 Selesai · Konversi Teks 100% Berhasil (${formatElapsed(
@@ -607,10 +1155,14 @@ export const LegalProductUploadModal: React.FC<LegalProductUploadModalProps> = (
       });
     } catch (err: any) {
       stopTimer();
-      const msg =
+      const rawErrMsg =
         err?.name === 'AbortError'
-          ? 'Waktu konversi dokumen habis (>160 detik). Coba unggah berkas lebih ringkas atau tempel teks per bagian.'
+          ? 'Waktu konversi bagian dokumen habis. Silakan klik Proses & Konversi kembali untuk mencoba ulang.'
           : err?.message || 'Gagal memproses dokumen produk hukum.';
+      const msg =
+        /<style|<html|<!doctype/i.test(rawErrMsg)
+          ? sanitizeGatewayHtmlError(rawErrMsg).error
+          : rawErrMsg;
       const elapsed = Math.floor((Date.now() - startedAt) / 1000);
       setErrorMsg(msg);
       setProgress((prev) => ({
