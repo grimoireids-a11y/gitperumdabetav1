@@ -26,6 +26,7 @@ export type AppFeatureId =
   | 'wbs_management'
   | 'investigations'
   | 'sop_management'
+  | 'legal_products'
   | 'regulations'
   | 'user_management'
   | 'master_units'
@@ -246,6 +247,14 @@ export const APP_FEATURES: AppFeatureCatalogItem[] = [
     defaultNavbarTitle: 'Standar Operasional Prosedur (PermenPAN-RB Nomor 35 Tahun 2012)',
     description:
       'Penyusunan SOP standar PermenPAN-RB 35/2012 (Kepala SPI & Superadmin) serta direktori 6 kelompok SOP untuk seluruh pengguna.',
+  },
+  {
+    id: 'legal_products',
+    sectionKey: 'investigasi_regulasi',
+    defaultLabel: 'Produk Hukum (Perdir & SK)',
+    defaultNavbarTitle: 'Produk Hukum Internal Perusahaan (Perdir, SK Direktur & Edaran)',
+    description:
+      'Penyusunan Peraturan Direktur (Perdir) standar resmi, SK Direktur, dan Surat Edaran oleh Superuser yang dapat diakses dan dicetak seluruh pengguna.',
   },
   {
     id: 'regulations',

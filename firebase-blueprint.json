@@ -1126,6 +1126,40 @@
         "steps": { "type": "array" }
       },
       "required": ["id", "sopNumber", "title", "group", "status", "actors", "steps"]
+    },
+    "LegalProductDocument": {
+      "title": "LegalProductDocument",
+      "description": "Internal corporate legal products including Peraturan Direktur (Perdir), SK Direktur, and Surat Edaran with Kop Surat, Konsiderans, Bab/Pasal or Diktum, signature block, and attachments",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 96 },
+        "category": {
+          "type": "string",
+          "enum": ["PERDIR", "SK_DIREKTUR", "EDARAN_INSTRUKSI", "LAINNYA"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Draft", "Review", "Berlaku / Disahkan", "Dicabut / Diarsipkan"]
+        },
+        "structureMode": {
+          "type": "string",
+          "enum": ["BAB_PASAL", "DIKTUM"]
+        },
+        "docNumber": { "type": "string", "maxLength": 128 },
+        "year": { "type": "number" },
+        "numberLineDisplay": { "type": "string", "maxLength": 160 },
+        "titleSubject": { "type": "string", "maxLength": 256 },
+        "menimbang": { "type": "array", "items": { "type": "string" } },
+        "mengingat": { "type": "array", "items": { "type": "string" } },
+        "chapters": { "type": "array" },
+        "dictums": { "type": "array" },
+        "attachments": { "type": "array" },
+        "signerPositionLabel": { "type": "string", "maxLength": 160 },
+        "signerName": { "type": "string", "maxLength": 160 },
+        "closingLocation": { "type": "string", "maxLength": 128 },
+        "closingDateText": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "category", "status", "structureMode", "docNumber", "year", "titleSubject"]
     }
   },
   "firestore": {
@@ -1340,6 +1374,10 @@
     "/sop_documents/{sopId}": {
       "schema": "SOPDocument",
       "description": "PermenPAN-RB Nomor 35 Tahun 2012 compliant SOP documents organized into 6 mandatory groups"
+    },
+    "/legal_products/{docId}": {
+      "schema": "LegalProductDocument",
+      "description": "Peraturan Direktur (Perdir), SK Direktur, and internal corporate legal products accessible by all authenticated users"
     }
   }
 }

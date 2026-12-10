@@ -111,6 +111,8 @@ export const Navbar: React.FC<NavbarProps> = ({
         return getFeatureTitle('investigations', 'Audit Investigatif & Penanganan Indikasi Fraud');
       case 'sop_management':
         return getFeatureTitle('sop_management', 'Standar Operasional Prosedur (PermenPAN-RB Nomor 35 Tahun 2012)');
+      case 'legal_products':
+        return getFeatureTitle('legal_products', 'Produk Hukum Internal Perusahaan (Perdir, SK Direktur & Edaran)');
       case 'regulations':
         return getFeatureTitle('regulations', 'Basis Data Peraturan & Review Kepatuhan Hukum');
       case 'user_management':

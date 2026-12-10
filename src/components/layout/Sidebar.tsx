@@ -62,6 +62,7 @@ export type ActiveTab =
   | 'wbs_management'
   | 'investigations'
   | 'sop_management'
+  | 'legal_products'
   | 'regulations'
   | 'user_management'
   | 'master_units'
@@ -233,6 +234,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               roles: ['KEPALA_SPI', 'AUDITOR', 'ADMIN_SISTEM', 'DIREKTUR', 'VIEWER'],
             },
             { id: 'sop_management', label: 'SOP PermenPAN-RB 35/2012', icon: FileText },
+            { id: 'legal_products', label: 'Produk Hukum (Perdir & SK)', icon: Scale },
             { id: 'regulations', label: 'Review Produk Hukum', icon: BookOpen },
           ],
         },
@@ -275,6 +277,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             { id: 'employee_attendance', label: 'Absensi Karyawan GPS', icon: MapPin },
             { id: 'my_findings', label: 'Temuan untuk Saya', icon: AlertTriangle },
             { id: 'sop_management', label: 'SOP Perusahaan (6 Kelompok)', icon: FileText },
+            { id: 'legal_products', label: 'Produk Hukum (Perdir & SK)', icon: Scale },
           ],
         },
       ]
@@ -287,6 +290,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             { id: 'findings', label: 'Input & Matriks Temuan 5C', icon: AlertTriangle },
             { id: 'follow_ups', label: 'Verifikasi Tindak Lanjut Unit', icon: FileCheck2 },
             { id: 'sop_management', label: 'SOP Perusahaan (6 Kelompok)', icon: FileText },
+            { id: 'legal_products', label: 'Produk Hukum (Perdir & SK)', icon: Scale },
           ],
         },
       ]
@@ -333,9 +337,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
         },
         {
           sectionKey: 'investigasi_regulasi',
-          title: 'Standar Operasional Prosedur',
+          title: 'SOP & Produk Hukum',
           items: [
             { id: 'sop_management', label: 'SOP PermenPAN-RB 35/2012', icon: FileText },
+            { id: 'legal_products', label: 'Produk Hukum (Perdir & SK)', icon: Scale },
           ],
         },
       ]
@@ -407,9 +412,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
         },
         {
           sectionKey: 'investigasi_regulasi',
-          title: 'Standar Operasional Prosedur',
+          title: 'SOP & Produk Hukum',
           items: [
             { id: 'sop_management', label: 'SOP PermenPAN-RB 35/2012', icon: FileText },
+            { id: 'legal_products', label: 'Produk Hukum (Perdir & SK)', icon: Scale },
           ],
         },
       ];

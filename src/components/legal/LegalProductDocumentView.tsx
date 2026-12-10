@@ -1,0 +1,364 @@
+import React from 'react';
+import { LegalProductDocument } from '../../types/legalProduct';
+import { useAppBranding } from '../../context/AppBrandingContext';
+
+interface LegalProductDocumentViewProps {
+  docItem: LegalProductDocument;
+  showKop?: boolean;
+  kopMode?: 'digital' | 'manual';
+  kopSpacingCm?: number;
+}
+
+function renderFormattedLegalLines(bodyText: string) {
+  const lines = bodyText
+    .split('\n')
+    .map((l) => l.trimEnd())
+    .filter((l) => l.trim().length > 0);
+
+  return (
+    <div className="space-y-1.5 text-[12.5px] leading-[1.6] text-justify">
+      {lines.map((line, idx) => {
+        const trimmed = line.trim();
+
+        // Ayat: (1) ...
+        const ayatMatch = trimmed.match(/^(\(\d+\))\s+([\s\S]+)$/);
+        if (ayatMatch) {
+          return (
+            <div key={idx} className="flex items-start gap-2.5">
+              <span className="w-7 shrink-0 text-left tabular-nums">{ayatMatch[1]}</span>
+              <span className="flex-1 text-justify">{ayatMatch[2]}</span>
+            </div>
+          );
+        }
+
+        // Huruf: a. ... atau b. ...
+        const letterMatch = trimmed.match(/^([a-z]\.)\s+([\s\S]+)$/);
+        if (letterMatch) {
+          return (
+            <div key={idx} className="flex items-start gap-2 pl-7">
+              <span className="w-5 shrink-0">{letterMatch[1]}</span>
+              <span className="flex-1 text-justify">{letterMatch[2]}</span>
+            </div>
+          );
+        }
+
+        // Angka daftar definisi atau sub-butir: 1. ... atau 1) ...
+        const numMatch = trimmed.match(/^(\d+[.)])\s+([\s\S]+)$/);
+        if (numMatch) {
+          return (
+            <div key={idx} className="flex items-start gap-2 pl-3">
+              <span className="w-6 shrink-0 tabular-nums">{numMatch[1]}</span>
+              <span className="flex-1 text-justify">{numMatch[2]}</span>
+            </div>
+          );
+        }
+
+        return (
+          <p key={idx} className="text-justify">
+            {trimmed}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+const PasamanFallbackCrest: React.FC = () => (
+  <svg viewBox="0 0 64 64" className="w-16 h-16 mx-auto" aria-label="Lambang Daerah">
+    <path
+      d="M32 4 L56 14 V34 C56 48 44 57 32 61 C20 57 8 48 8 34 V14 Z"
+      fill="#ecfdf5"
+      stroke="#14532d"
+      strokeWidth="2.5"
+    />
+    <path d="M14 22 L32 10 L50 22" fill="none" stroke="#b45309" strokeWidth="2.5" />
+    <circle cx="32" cy="34" r="10" fill="#15803d" opacity="0.18" stroke="#15803d" strokeWidth="1.5" />
+    <path d="M22 44 Q32 37 42 44" fill="none" stroke="#0369a1" strokeWidth="2.2" />
+  </svg>
+);
+
+const TirtaSaiyoFallbackCrest: React.FC = () => (
+  <svg viewBox="0 0 64 64" className="w-16 h-16 mx-auto" aria-label="Logo Perumda">
+    <circle cx="32" cy="32" r="27" fill="#eff6ff" stroke="#1d4ed8" strokeWidth="2.5" />
+    <path
+      d="M32 12 C42 26 46 34 46 40 A14 14 0 1 1 18 40 C18 34 22 26 32 12 Z"
+      fill="#0284c7"
+      fillOpacity="0.22"
+      stroke="#0369a1"
+      strokeWidth="2.2"
+    />
+    <path d="M22 42 Q32 37 42 42" fill="none" stroke="#0369a1" strokeWidth="2" />
+  </svg>
+);
+
+export const LegalProductDocumentView: React.FC<LegalProductDocumentViewProps> = ({
+  docItem,
+  showKop = true,
+  kopMode = 'digital',
+  kopSpacingCm = 3.2,
+}) => {
+  const { branding } = useAppBranding();
+  const rightLogo = docItem.rightLogoUrl || (branding.logoType === 'image' ? branding.logoUrl : '');
+
+  const letters = 'abcdefghijklmnopqrstuvwxyz';
+
+  return (
+    <div
+      className="bg-white text-black mx-auto max-w-[820px] shadow-xs border border-slate-200 print:border-none print:shadow-none"
+      style={{
+        fontFamily: '"Bookman Old Style", "Georgia", "Times New Roman", serif',
+      }}
+    >
+      {/* HALAMAN UTAMA NASKAH HUKUM */}
+      <div className="px-8 sm:px-14 py-10 space-y-5">
+        {/* KOP SURAT RESMI (PERSIS FORMAT PDF UPLOAD) */}
+        {showKop && kopMode === 'digital' && (
+          <header className="pb-2">
+            <div className="flex items-center justify-between gap-4">
+              <div className="w-20 shrink-0 flex items-center justify-center">
+                {docItem.leftLogoUrl ? (
+                  <img
+                    src={docItem.leftLogoUrl}
+                    alt="Logo Kiri"
+                    className="w-16 h-16 object-contain"
+                  />
+                ) : (
+                  <PasamanFallbackCrest />
+                )}
+              </div>
+
+              <div className="flex-1 text-center leading-tight">
+                <div className="text-[13.5px] tracking-wide uppercase font-normal">
+                  {docItem.kopLine1}
+                </div>
+                <div className="text-[15.5px] sm:text-[16.5px] font-bold uppercase tracking-tight mt-0.5">
+                  {docItem.kopLine2}
+                </div>
+                <div className="text-[11px] mt-1">{docItem.kopAddress}</div>
+                <div className="text-[12.5px] font-semibold uppercase tracking-widest mt-0.5">
+                  {docItem.kopCity}
+                </div>
+              </div>
+
+              <div className="w-20 shrink-0 flex items-center justify-center">
+                {rightLogo ? (
+                  <img
+                    src={rightLogo}
+                    alt="Logo Perusahaan"
+                    className="w-16 h-16 object-contain"
+                  />
+                ) : (
+                  <TirtaSaiyoFallbackCrest />
+                )}
+              </div>
+            </div>
+
+            {/* Garis Ganda Kop Surat (Tebal-Tipis) */}
+            <div className="mt-2.5 border-t-[2.5px] border-black pt-[2px]">
+              <div className="border-t border-black" />
+            </div>
+          </header>
+        )}
+
+        {showKop && kopMode === 'manual' && (
+          <div style={{ height: `${kopSpacingCm}cm` }} aria-hidden="true" />
+        )}
+
+        {/* BLOK JUDUL NASKAH */}
+        <div className="text-center space-y-1.5 pt-1 text-[13px] leading-snug">
+          <div className="uppercase">{docItem.documentHeading}</div>
+          <div className="uppercase">{docItem.institutionTitleLine}</div>
+          <div className="uppercase pt-1">{docItem.numberLineDisplay}</div>
+          <div className="uppercase pt-2">TENTANG</div>
+          <div className="uppercase pt-1 font-semibold max-w-xl mx-auto">
+            {docItem.titleSubject}
+          </div>
+          <div className="uppercase pt-3">{docItem.enactingOfficerHeading}</div>
+        </div>
+
+        {/* KONSIDERANS: MENIMBANG, MENGINGAT, MEMPERHATIKAN */}
+        <div className="space-y-3 pt-2 text-[12.5px] leading-[1.6]">
+          {/* Menimbang */}
+          <div className="flex items-start gap-2">
+            <div className="w-28 shrink-0">Menimbang</div>
+            <div className="w-3 shrink-0">:</div>
+            <div className="flex-1 space-y-1.5">
+              {(docItem.menimbang || []).map((item, idx) => (
+                <div key={idx} className="flex items-start gap-2">
+                  <span className="w-5 shrink-0">{letters[idx] || `${idx + 1}`}.</span>
+                  <span className="flex-1 text-justify">{item}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Mengingat */}
+          <div className="flex items-start gap-2">
+            <div className="w-28 shrink-0">Mengingat</div>
+            <div className="w-3 shrink-0">:</div>
+            <div className="flex-1 space-y-1.5">
+              {(docItem.mengingat || []).map((item, idx) => (
+                <div key={idx} className="flex items-start gap-2">
+                  <span className="w-5 shrink-0 tabular-nums">{idx + 1}.</span>
+                  <span className="flex-1 text-justify">{item}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Memperhatikan (Opsional) */}
+          {docItem.memperhatikan && docItem.memperhatikan.length > 0 && (
+            <div className="flex items-start gap-2">
+              <div className="w-28 shrink-0">Memperhatikan</div>
+              <div className="w-3 shrink-0">:</div>
+              <div className="flex-1 space-y-1.5">
+                {docItem.memperhatikan.map((item, idx) => (
+                  <div key={idx} className="flex items-start gap-2">
+                    <span className="w-5 shrink-0 tabular-nums">{idx + 1}.</span>
+                    <span className="flex-1 text-justify">{item}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* MEMUTUSKAN & MENETAPKAN */}
+        <div className="pt-2 space-y-3 text-[12.5px] leading-[1.6]">
+          <div className="text-center uppercase tracking-wide">MEMUTUSKAN:</div>
+          <div className="flex items-start gap-2">
+            <div className="w-28 shrink-0">Menetapkan</div>
+            <div className="w-3 shrink-0">:</div>
+            <div className="flex-1 text-justify uppercase">{docItem.menetapkanText}</div>
+          </div>
+        </div>
+
+        {/* BATANG TUBUH: MODE BAB & PASAL (PERDIR) ATAU DIKTUM (SK DIREKTUR) */}
+        {docItem.structureMode === 'BAB_PASAL' ? (
+          <div className="space-y-6 pt-3">
+            {(docItem.chapters || []).map((bab) => (
+              <section key={bab.id} className="space-y-4">
+                <div className="text-center leading-snug pt-2">
+                  <div className="text-[13px] uppercase">BAB {bab.babNumber}</div>
+                  <div className="text-[13px] uppercase font-semibold">{bab.babTitle}</div>
+                  {bab.bagianLabel && (
+                    <div className="text-[12.5px] mt-2">{bab.bagianLabel}</div>
+                  )}
+                </div>
+
+                <div className="space-y-4">
+                  {(bab.pasals || []).map((pasal) => (
+                    <div key={pasal.id} className="space-y-2">
+                      <div className="text-center text-[12.5px] font-medium">
+                        Pasal {pasal.pasalNumber}
+                        {pasal.pasalTitle ? ` — ${pasal.pasalTitle}` : ''}
+                      </div>
+                      {renderFormattedLegalLines(pasal.bodyText)}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        ) : (
+          <div className="space-y-4 pt-3 text-[12.5px] leading-[1.6]">
+            {(docItem.dictums || []).map((diktum) => (
+              <div key={diktum.id} className="flex items-start gap-2">
+                <div className="w-28 shrink-0 uppercase">{diktum.label}</div>
+                <div className="w-3 shrink-0">:</div>
+                <div className="flex-1 space-y-1.5">
+                  {diktum.title && (
+                    <div className="font-semibold">{diktum.title}</div>
+                  )}
+                  {renderFormattedLegalLines(diktum.bodyText)}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* BLOK PENETAPAN & TANDA TANGAN PENUTUP */}
+        <div className="pt-6 flex justify-end text-[12.5px] leading-snug">
+          <div className="w-72 text-left">
+            <div>Ditetapkan di {docItem.closingLocation}</div>
+            <div>pada tanggal &nbsp;&nbsp; {docItem.closingDateText}</div>
+            <div className="mt-1 uppercase">{docItem.signerPositionLabel}</div>
+            <div className="h-20" />
+            <div className="uppercase font-medium">{docItem.signerName}</div>
+            {docItem.signerNip && (
+              <div className="text-[11.5px]">NIP. {docItem.signerNip}</div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* HALAMAN LAMPIRAN (PERSIS HALAMAN 30 PDF UPLOAD) */}
+      {(docItem.attachments || []).map((att, aIdx) => (
+        <div
+          key={att.id}
+          className="px-8 sm:px-14 py-10 border-t-2 border-dashed border-slate-300 print:border-t-0 break-before-page space-y-6 text-[12.5px] leading-[1.6]"
+          style={{ pageBreakBefore: 'always' }}
+        >
+          {/* Header Lampiran */}
+          <div className="flex justify-end">
+            <div className="w-full max-w-[540px] space-y-0.5 text-[12px] leading-snug">
+              <div className="uppercase">
+                LAMPIRAN{(docItem.attachments || []).length > 1 ? ` ${aIdx + 1}` : ''}{' '}
+                {docItem.documentHeading} {docItem.institutionTitleLine}
+              </div>
+              <div className="flex gap-2">
+                <span className="w-24 shrink-0 uppercase">NOMOR</span>
+                <span>:</span>
+                <span>{docItem.docNumber ? `${docItem.docNumber} TAHUN ${docItem.year}` : `TAHUN ${docItem.year}`}</span>
+              </div>
+              <div className="flex gap-2">
+                <span className="w-24 shrink-0 uppercase">TANGGAL</span>
+                <span>:</span>
+                <span className="uppercase">{docItem.closingDateText}</span>
+              </div>
+              <div className="flex gap-2">
+                <span className="w-24 shrink-0 uppercase">TENTANG</span>
+                <span>:</span>
+                <span className="uppercase">{docItem.titleSubject}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Judul Lampiran */}
+          <div className="text-center uppercase font-medium pt-2">
+            {att.headingTitle}
+          </div>
+
+          {att.introNote && <p className="text-justify">{att.introNote}</p>}
+
+          {/* Baris Lampiran sejajar ":" persis halaman 30 */}
+          {att.rows && att.rows.length > 0 && (
+            <div className="space-y-1 max-w-[560px] mx-auto">
+              {att.rows.map((row, rIdx) => (
+                <div key={rIdx} className="flex items-start gap-2">
+                  <div className="w-64 shrink-0">{row.label}</div>
+                  <div className="w-4 shrink-0 text-center">:</div>
+                  <div className="flex-1">{row.value}</div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {att.freeBodyText && renderFormattedLegalLines(att.freeBodyText)}
+
+          {/* Tanda Tangan Lampiran */}
+          <div className="pt-8 flex justify-end leading-snug">
+            <div className="w-72 text-left">
+              <div className="uppercase">{docItem.signerPositionLabel}</div>
+              <div className="h-20" />
+              <div className="uppercase font-medium">{docItem.signerName}</div>
+              {docItem.signerNip && (
+                <div className="text-[11.5px]">NIP. {docItem.signerNip}</div>
+              )}
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+};

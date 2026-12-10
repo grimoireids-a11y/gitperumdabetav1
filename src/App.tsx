@@ -35,6 +35,7 @@ import { EmployeeAttendanceModule } from './components/hr/EmployeeAttendanceModu
 import { InvestigationModule } from './components/investigation/InvestigationModule';
 import { WBSModule } from './components/wbs/WBSModule';
 import { SOPManagementModule } from './components/sop/SOPManagementModule';
+import { LegalProductsModule } from './components/legal/LegalProductsModule';
 import { RegulationModule } from './components/compliance/RegulationModule';
 import { UserManagementModule } from './components/admin/UserManagementModule';
 import { MasterUnitsModule } from './components/admin/MasterUnitsModule';
@@ -103,7 +104,7 @@ const AppContent: React.FC = () => {
   const canAccessTab = React.useCallback(
     (tab: ActiveTab) => {
       if (isFullAccess) return true;
-      if (tab === 'sop_management') return true;
+      if (tab === 'sop_management' || tab === 'legal_products') return true;
       if (isEmployeeOnly) return tab === 'employee_attendance' || tab === 'my_findings';
       if (isViewer) return tab !== 'user_management' && tab !== 'app_branding' && tab !== 'my_findings';
       if (isExternalAuditor) return tab === 'findings' || tab === 'follow_ups';
@@ -392,6 +393,8 @@ const AppContent: React.FC = () => {
         );
       case 'sop_management':
         return <SOPManagementModule />;
+      case 'legal_products':
+        return <LegalProductsModule />;
       case 'regulations':
         return <RegulationModule />;
       case 'user_management':
