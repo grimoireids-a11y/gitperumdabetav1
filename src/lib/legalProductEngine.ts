@@ -17,29 +17,98 @@ import {
 export interface LegalProductCategoryMeta {
   id: LegalProductCategory;
   order: number;
+  tierLabel: 'Nasional' | 'Daerah' | 'Internal BUMD';
   label: string;
   shortLabel: string;
   defaultHeading: string;
-  defaultStructure: 'BAB_PASAL' | 'DIKTUM';
+  defaultStructure: 'BAB_PASAL' | 'DIKTUM' | 'TEKS_ASLI';
   description: string;
 }
 
 export const LEGAL_PRODUCT_CATEGORIES: LegalProductCategoryMeta[] = [
   {
-    id: 'PERDIR',
+    id: 'UNDANG_UNDANG',
     order: 1,
-    label: 'Peraturan Direktur (Perdir)',
-    shortLabel: 'Perdir',
+    tierLabel: 'Nasional',
+    label: 'Undang-Undang',
+    shortLabel: 'Undang-Undang',
+    defaultHeading: 'UNDANG-UNDANG REPUBLIK INDONESIA',
+    defaultStructure: 'BAB_PASAL',
+    description:
+      'Regulasi tingkat nasional yang dibentuk oleh DPR bersama Presiden sebagai payung hukum utama.',
+  },
+  {
+    id: 'PERATURAN_PEMERINTAH',
+    order: 2,
+    tierLabel: 'Nasional',
+    label: 'Peraturan Pemerintah',
+    shortLabel: 'Peraturan Pemerintah',
+    defaultHeading: 'PERATURAN PEMERINTAH REPUBLIK INDONESIA',
+    defaultStructure: 'BAB_PASAL',
+    description:
+      'Peraturan pelaksanaan Undang-Undang yang ditetapkan oleh Presiden (mis. PP BUMD / SPAM).',
+  },
+  {
+    id: 'PERATURAN_PRESIDEN',
+    order: 3,
+    tierLabel: 'Nasional',
+    label: 'Peraturan Presiden',
+    shortLabel: 'Peraturan Presiden',
+    defaultHeading: 'PERATURAN PRESIDEN REPUBLIK INDONESIA',
+    defaultStructure: 'BAB_PASAL',
+    description:
+      'Peraturan yang ditetapkan oleh Presiden untuk menjalankan perintah UU atau penyelenggaraan pemerintahan.',
+  },
+  {
+    id: 'PERATURAN_MENTERI',
+    order: 4,
+    tierLabel: 'Nasional',
+    label: 'Peraturan Menteri',
+    shortLabel: 'Peraturan Menteri',
+    defaultHeading: 'PERATURAN MENTERI',
+    defaultStructure: 'BAB_PASAL',
+    description:
+      'Regulasi sektoral kementerian (Permendagri, Permen PUPR, PermenPAN-RB, PMK) terkait pengelolaan PDAM/BUMD.',
+  },
+  {
+    id: 'PERATURAN_DAERAH',
+    order: 5,
+    tierLabel: 'Daerah',
+    label: 'Peraturan Daerah',
+    shortLabel: 'Peraturan Daerah',
+    defaultHeading: 'PERATURAN DAERAH',
+    defaultStructure: 'BAB_PASAL',
+    description:
+      'Peraturan Daerah (Perda) tentang pendirian, penyertaan modal, dan tata kelola Perumda Air Minum.',
+  },
+  {
+    id: 'PERATURAN_KEPALA_DAERAH',
+    order: 6,
+    tierLabel: 'Daerah',
+    label: 'Peraturan Kepala Daerah / Perbub',
+    shortLabel: 'Perkada / Perbub',
+    defaultHeading: 'PERATURAN BUPATI',
+    defaultStructure: 'BAB_PASAL',
+    description:
+      'Peraturan Bupati / Wali Kota / Gubernur mengenai tarif air minum, tata cara pengawasan, dan pelimpahan kewenangan.',
+  },
+  {
+    id: 'PERDIR',
+    order: 7,
+    tierLabel: 'Internal BUMD',
+    label: 'Peraturan Direktur',
+    shortLabel: 'Peraturan Direktur',
     defaultHeading: 'PERATURAN DIREKTUR',
     defaultStructure: 'BAB_PASAL',
     description:
-      'Regulasi pokok internal perusahaan berbentuk Bab & Pasal sesuai tata naskah dinas resmi Perumda Air Minum Tirta Saiyo.',
+      'Regulasi pokok internal perusahaan berbentuk Bab & Pasal sesuai tata naskah dinas resmi.',
   },
   {
     id: 'SK_DIREKTUR',
-    order: 2,
-    label: 'Keputusan Direktur (SK Direktur)',
-    shortLabel: 'SK Direktur',
+    order: 8,
+    tierLabel: 'Internal BUMD',
+    label: 'Keputusan Direktur',
+    shortLabel: 'Keputusan Direktur',
     defaultHeading: 'KEPUTUSAN DIREKTUR',
     defaultStructure: 'DIKTUM',
     description:
@@ -47,28 +116,34 @@ export const LEGAL_PRODUCT_CATEGORIES: LegalProductCategoryMeta[] = [
   },
   {
     id: 'EDARAN_INSTRUKSI',
-    order: 3,
-    label: 'Surat Edaran / Instruksi Direktur',
-    shortLabel: 'SE / Instruksi',
-    defaultHeading: 'INSTRUKSI DIREKTUR',
-    defaultStructure: 'DIKTUM',
+    order: 9,
+    tierLabel: 'Internal BUMD',
+    label: 'Instruksi / SOP / Pedoman Kerja',
+    shortLabel: 'Instruksi / SOP / Pedoman',
+    defaultHeading: 'PEDOMAN KERJA / INSTRUKSI',
+    defaultStructure: 'TEKS_ASLI',
     description:
-      'Arahan operasional, pedoman pelaksanaan teknis sementara, dan penegasan kedisiplinan bagi seluruh unit kerja.',
+      'Buku pedoman, panduan kerja, instruksi direktur, atau surat edaran operasional (dapat berbentuk teks langsung tanpa pasal).',
   },
   {
     id: 'LAINNYA',
-    order: 4,
-    label: 'Produk Hukum Lainnya',
+    order: 10,
+    tierLabel: 'Internal BUMD',
+    label: 'Produk Hukum / Dokumen Lainnya',
     shortLabel: 'Lainnya',
-    defaultHeading: 'PERATURAN PERUSAHAAN',
-    defaultStructure: 'BAB_PASAL',
+    defaultHeading: 'DOKUMEN HUKUM',
+    defaultStructure: 'TEKS_ASLI',
     description:
-      'Maklumat pelayanan, piagam pengawasan (Internal Audit Charter), pakta integritas, atau ketentuan tata kelola lainnya.',
+      'Piagam pengawasan (Internal Audit Charter), pakta integritas, maklumat pelayanan, atau naskah hukum pendukung lainnya.',
   },
 ];
 
 export function getLegalCategoryMeta(cat: LegalProductCategory): LegalProductCategoryMeta {
-  return LEGAL_PRODUCT_CATEGORIES.find((c) => c.id === cat) || LEGAL_PRODUCT_CATEGORIES[0];
+  return (
+    LEGAL_PRODUCT_CATEGORIES.find((c) => c.id === cat) ||
+    LEGAL_PRODUCT_CATEGORIES.find((c) => c.id === 'PERDIR') ||
+    LEGAL_PRODUCT_CATEGORIES[0]
+  );
 }
 
 export function createBlankLegalProductDraft(
@@ -81,7 +156,7 @@ export function createBlankLegalProductDraft(
   const year = new Date().getFullYear();
   const meta = getLegalCategoryMeta(category);
   const seq = String(existingCount + 1).padStart(2, '0');
-  const isPerdirLike = meta.defaultStructure === 'BAB_PASAL';
+  const defaultStruct = meta.defaultStructure;
 
   const numberLineDisplay =
     category === 'SK_DIREKTUR'
@@ -94,100 +169,125 @@ export function createBlankLegalProductDraft(
     year: 'numeric',
   }).format(new Date());
 
+  const isNational = meta.tierLabel === 'Nasional';
+  const institutionLine =
+    category === 'UNDANG_UNDANG' ||
+    category === 'PERATURAN_PEMERINTAH' ||
+    category === 'PERATURAN_PRESIDEN'
+      ? 'REPUBLIK INDONESIA'
+      : category === 'PERATURAN_MENTERI'
+      ? 'KEMENTERIAN TERKAIT REPUBLIK INDONESIA'
+      : category === 'PERATURAN_DAERAH' || category === 'PERATURAN_KEPALA_DAERAH'
+      ? 'KABUPATEN PASAMAN'
+      : 'PERUSAHAAN UMUM DAERAH AIR MINUM TIRTA SAIYO';
+
   return {
     id: `legal-${Date.now()}`,
     category,
     status: 'Draft',
-    structureMode: meta.defaultStructure,
-    kopLine1: 'PEMERINTAH KABUPATEN PASAMAN',
-    kopLine2: 'PERUSAHAAN UMUM DAERAH AIR MINUM TIRTA SAIYO',
-    kopAddress: 'Jln. Pemandian Puti Sangka Bulan No. 12 Telp (0753) 20463 Fax (0753) 321899',
-    kopCity: 'LUBUK SIKAPING',
+    structureMode: defaultStruct,
+    kopLine1: isNational ? 'REPUBLIK INDONESIA' : 'PEMERINTAH KABUPATEN PASAMAN',
+    kopLine2:
+      meta.tierLabel === 'Internal BUMD'
+        ? 'PERUSAHAAN UMUM DAERAH AIR MINUM TIRTA SAIYO'
+        : institutionLine,
+    kopAddress:
+      meta.tierLabel === 'Internal BUMD'
+        ? 'Jln. Pemandian Puti Sangka Bulan No. 12 Telp (0753) 20463 Fax (0753) 321899'
+        : '',
+    kopCity: isNational ? 'JAKARTA' : 'LUBUK SIKAPING',
     documentHeading: meta.defaultHeading,
-    institutionTitleLine: 'PERUSAHAAN UMUM DAERAH AIR MINUM TIRTA SAIYO',
+    institutionTitleLine: institutionLine,
     docNumber: category === 'SK_DIREKTUR' ? `${seq}/KPTS-DIR/PERUMDA-TS/${year}` : seq,
     year,
     numberLineDisplay,
     titleSubject:
       category === 'SK_DIREKTUR'
         ? 'PENETAPAN TIM PELAKSANA TUGAS OPERASIONAL PERUSAHAAN'
-        : 'PEDOMAN TATA KELOLA OPERASIONAL PERUSAHAAN',
+        : category === 'EDARAN_INSTRUKSI'
+        ? 'PEDOMAN KERJA / INSTRUKSI OPERASIONAL PERUSAHAAN'
+        : 'KETENTUAN POKOK TATA KELOLA',
     summaryNote: `Dokumen ${meta.label} baru.`,
-    enactingOfficerHeading: 'DIREKTUR PERUSAHAAN UMUM DAERAH AIR MINUM TIRTA SAIYO,',
-    menimbang: [
-      'bahwa untuk menjamin kelancaran pelaksanaan tugas dan tata kelola Perusahaan Umum Daerah Air Minum Tirta Saiyo yang efektif, efisien, dan akuntabel, dipandang perlu menetapkan ketentuan dimaksud;',
-      'bahwa berdasarkan pertimbangan sebagaimana dimaksud pada huruf a, perlu menetapkan dengan ' +
-        (category === 'SK_DIREKTUR' ? 'Keputusan Direktur.' : 'Peraturan Direktur.'),
-    ],
-    mengingat: [
-      'Undang-Undang Nomor 23 Tahun 2014 tentang Pemerintahan Daerah;',
-      'Peraturan Pemerintah Nomor 54 Tahun 2017 tentang Badan Usaha Milik Daerah;',
-      'Peraturan Daerah Kabupaten Pasaman Nomor 2 Tahun 2021 tentang Perusahaan Umum Daerah Air Minum Tirta Saiyo;',
-    ],
+    enactingOfficerHeading:
+      category === 'UNDANG_UNDANG'
+        ? 'DENGAN RAHMAT TUHAN YANG MAHA ESA, PRESIDEN REPUBLIK INDONESIA,'
+        : category === 'PERATURAN_PEMERINTAH' || category === 'PERATURAN_PRESIDEN'
+        ? 'PRESIDEN REPUBLIK INDONESIA,'
+        : category === 'PERATURAN_MENTERI'
+        ? 'MENTERI REPUBLIK INDONESIA,'
+        : category === 'PERATURAN_DAERAH' || category === 'PERATURAN_KEPALA_DAERAH'
+        ? 'BUPATI PASAMAN,'
+        : 'DIREKTUR PERUSAHAAN UMUM DAERAH AIR MINUM TIRTA SAIYO,',
+    menimbang:
+      defaultStruct === 'TEKS_ASLI'
+        ? []
+        : [
+            'bahwa untuk menjamin kelancaran pelaksanaan tugas dan tata kelola yang efektif, efisien, dan akuntabel, dipandang perlu menetapkan ketentuan dimaksud;',
+            'bahwa berdasarkan pertimbangan sebagaimana dimaksud pada huruf a, perlu menetapkan peraturan/keputusan ini;',
+          ],
+    mengingat:
+      defaultStruct === 'TEKS_ASLI'
+        ? []
+        : [
+            'Undang-Undang Nomor 23 Tahun 2014 tentang Pemerintahan Daerah;',
+            'Peraturan Pemerintah Nomor 54 Tahun 2017 tentang Badan Usaha Milik Daerah;',
+          ],
     memperhatikan: [],
-    menetapkanText: `${meta.defaultHeading} PERUSAHAAN UMUM DAERAH AIR MINUM TIRTA SAIYO TENTANG ${
-      category === 'SK_DIREKTUR'
-        ? 'PENETAPAN TIM PELAKSANA TUGAS OPERASIONAL PERUSAHAAN.'
-        : 'PEDOMAN TATA KELOLA OPERASIONAL PERUSAHAAN.'
-    }`,
-    chapters: isPerdirLike
-      ? [
-          {
-            id: `bab-${Date.now()}-1`,
-            babNumber: 'I',
-            babTitle: 'KETENTUAN UMUM',
-            pasals: [
-              {
-                id: `pasal-${Date.now()}-1`,
-                pasalNumber: '1',
-                bodyText:
-                  'Dalam Peraturan Direktur ini yang dimaksud dengan:\n1. Perusahaan Umum Daerah adalah Perusahaan Umum Daerah Air Minum Tirta Saiyo Kabupaten Pasaman.\n2. Direktur adalah Direktur Perusahaan Umum Daerah Air Minum Tirta Saiyo.\n3. Pegawai adalah Pegawai Perusahaan Umum Daerah Air Minum Tirta Saiyo yang diangkat dan diberhentikan oleh Direktur.',
-              },
-            ],
-          },
-          {
-            id: `bab-${Date.now()}-2`,
-            babNumber: 'II',
-            babTitle: 'KETENTUAN PENUTUP',
-            pasals: [
-              {
-                id: `pasal-${Date.now()}-2`,
-                pasalNumber: '2',
-                bodyText:
-                  'Peraturan ini mulai berlaku sejak tanggal ditetapkan. Agar setiap Pegawai Perumda Air Minum Tirta Saiyo mengetahuinya.',
-              },
-            ],
-          },
-        ]
-      : [],
-    dictums: !isPerdirLike
-      ? [
-          {
-            id: `dik-${Date.now()}-1`,
-            label: 'KESATU',
-            bodyText:
-              'Menetapkan susunan tim dan uraian tugas sebagaimana tercantum dalam Lampiran yang merupakan bagian tidak terpisahkan dari Keputusan ini.',
-          },
-          {
-            id: `dik-${Date.now()}-2`,
-            label: 'KEDUA',
-            bodyText:
-              'Segala biaya yang timbul akibat dikeluarkannya Keputusan ini dibebankan pada Anggaran RKA Perumda Air Minum Tirta Saiyo Tahun Anggaran berjalan.',
-          },
-          {
-            id: `dik-${Date.now()}-3`,
-            label: 'KETIGA',
-            bodyText:
-              'Keputusan ini mulai berlaku sejak tanggal ditetapkan, dengan ketentuan apabila di kemudian hari terdapat kekeliruan akan diadakan perbaikan sebagaimana mestinya.',
-          },
-        ]
-      : [],
-    closingLocation: 'Lubuk Sikaping',
+    menetapkanText:
+      defaultStruct === 'TEKS_ASLI'
+        ? ''
+        : `${meta.defaultHeading} TENTANG ${
+            category === 'SK_DIREKTUR'
+              ? 'PENETAPAN TIM PELAKSANA TUGAS OPERASIONAL PERUSAHAAN.'
+              : 'KETENTUAN POKOK TATA KELOLA.'
+          }`,
+    chapters:
+      defaultStruct === 'BAB_PASAL'
+        ? [
+            {
+              id: `bab-${Date.now()}-1`,
+              babNumber: 'I',
+              babTitle: 'KETENTUAN UMUM',
+              pasals: [
+                {
+                  id: `pasal-${Date.now()}-1`,
+                  pasalNumber: '1',
+                  bodyText: 'Dalam ketentuan ini yang dimaksud dengan:\n1. ...',
+                },
+              ],
+            },
+          ]
+        : [],
+    dictums:
+      defaultStruct === 'DIKTUM'
+        ? [
+            {
+              id: `dik-${Date.now()}-1`,
+              label: 'KESATU',
+              bodyText:
+                'Menetapkan susunan tim dan uraian tugas sebagaimana tercantum dalam Lampiran yang merupakan bagian tidak terpisahkan dari Keputusan ini.',
+            },
+            {
+              id: `dik-${Date.now()}-2`,
+              label: 'KEDUA',
+              bodyText:
+                'Keputusan ini mulai berlaku sejak tanggal ditetapkan, dengan ketentuan apabila di kemudian hari terdapat kekeliruan akan diadakan perbaikan sebagaimana mestinya.',
+            },
+          ]
+        : [],
+    closingLocation: isNational ? 'Jakarta' : 'Lubuk Sikaping',
     closingDateText: todayFormatted,
-    signerPositionLabel: 'DIREKTUR,',
-    signerName: 'H. AHMAD ZAKI, S.T., M.M.',
+    signerPositionLabel:
+      meta.tierLabel === 'Internal BUMD' ? 'DIREKTUR,' : 'PEJABAT YANG MENETAPKAN,',
+    signerName: meta.tierLabel === 'Internal BUMD' ? 'H. AHMAD ZAKI, S.T., M.M.' : '',
     signerNip: '',
     attachments: [],
+    ...(defaultStruct === 'TEKS_ASLI'
+      ? {
+          convertedPlainText:
+            'Tuliskan atau unggah isi teks dokumen/buku pedoman kerja di sini sesuai format aslinya.',
+        }
+      : {}),
     effectiveDate: nowIso.split('T')[0],
     createdBy,
     createdByRole,
@@ -602,7 +702,10 @@ export function buildOfficialLegalProductPresets(
 
 export function formatLegalProductAsPlainText(docData: LegalProductDocument): string {
   if (docData.convertedPlainText && docData.convertedPlainText.trim().length > 0) {
-    return docData.convertedPlainText.trim();
+    return docData.convertedPlainText.replace(/\s+$/, '');
+  }
+  if (docData.structureMode === 'TEKS_ASLI') {
+    return docData.summaryNote || '';
   }
 
   const lines: string[] = [];
@@ -697,7 +800,7 @@ export async function saveLegalProduct(docData: LegalProductDocument): Promise<v
   try {
     const safeConvertedPlainText =
       typeof docData.convertedPlainText === 'string' && docData.convertedPlainText.trim()
-        ? docData.convertedPlainText.trim().slice(0, 350_000)
+        ? docData.convertedPlainText.replace(/\s+$/, '').slice(0, 350_000)
         : undefined;
     const cleanPayload = stripUndefined({
       ...docData,

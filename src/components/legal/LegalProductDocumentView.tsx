@@ -100,6 +100,35 @@ export const LegalProductDocumentView: React.FC<LegalProductDocumentViewProps> =
   const { branding } = useAppBranding();
   const rightLogo = docItem.rightLogoUrl || (branding.logoType === 'image' ? branding.logoUrl : '');
 
+  if (docItem.structureMode === 'TEKS_ASLI') {
+    const margins = docItem.pageMargins || {};
+    const topMm = margins.topMm || 20;
+    const rightMm = margins.rightMm || 20;
+    const bottomMm = margins.bottomMm || 20;
+    const leftMm = margins.leftMm || 22;
+    const textContent = (docItem.convertedPlainText || docItem.summaryNote || '').replace(/\s+$/, '');
+
+    return (
+      <div
+        className="bg-white text-black mx-auto max-w-[820px] shadow-xs border border-slate-200 print:border-none print:shadow-none overflow-x-auto"
+        style={{
+          fontFamily: '"Courier New", "Liberation Mono", ui-monospace, SFMono-Regular, monospace',
+          paddingTop: `${topMm}mm`,
+          paddingRight: `${rightMm}mm`,
+          paddingBottom: `${bottomMm}mm`,
+          paddingLeft: `${leftMm}mm`,
+        }}
+      >
+        <div
+          className="text-[12.5px] leading-[1.6] whitespace-pre-wrap break-words"
+          style={{ tabSize: 4 }}
+        >
+          {textContent}
+        </div>
+      </div>
+    );
+  }
+
   const letters = 'abcdefghijklmnopqrstuvwxyz';
 
   return (

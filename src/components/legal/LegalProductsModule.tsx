@@ -77,7 +77,13 @@ export const LegalProductsModule: React.FC = () => {
           id: d.id,
           ...(d.data() as Omit<LegalProductDocument, 'id'>),
         })) as LegalProductDocument[];
-        items.sort((a, b) => (b.year || 0) - (a.year || 0) || a.docNumber.localeCompare(b.docNumber));
+        items.sort(
+          (a, b) =>
+            getLegalCategoryMeta(a.category).order -
+              getLegalCategoryMeta(b.category).order ||
+            (b.year || 0) - (a.year || 0) ||
+            (a.docNumber || '').localeCompare(b.docNumber || '')
+        );
         setDocsList(items);
         setIsLoading(false);
       },
@@ -162,7 +168,11 @@ export const LegalProductsModule: React.FC = () => {
     setSelectedDocId(docData.id);
     setBuilderState({ isOpen: false, isNew: false, docItem: null });
     setIsUploadModalOpen(false);
-    showToast('success', `${docData.documentHeading} ${docData.numberLineDisplay} berhasil disimpan.`);
+    const label =
+      docData.structureMode === 'TEKS_ASLI'
+        ? docData.titleSubject
+        : `${docData.documentHeading} ${docData.numberLineDisplay}`.trim();
+    showToast('success', `${label} berhasil disimpan.`);
   };
 
   const handleCopyActivePlainText = async () => {
@@ -201,7 +211,8 @@ export const LegalProductsModule: React.FC = () => {
     if (!canManageLegal) return;
     try {
       await updateLegalProductStatus(item, 'Berlaku / Disahkan', actorName);
-      showToast('success', `${item.numberLineDisplay} disahkan dan dapat dilihat semua akun.`);
+      const label = item.numberLineDisplay || item.titleSubject;
+      showToast('success', `${label} disahkan dan dapat dilihat semua akun.`);
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : 'Gagal mengesahkan produk hukum.');
     }
@@ -258,15 +269,23 @@ export const LegalProductsModule: React.FC = () => {
       .map((node) => node.outerHTML)
       .join('\n');
 
+    const margins = activeDoc.pageMargins || {};
+    const pageMarginCss =
+      activeDoc.structureMode === 'TEKS_ASLI'
+        ? `${margins.topMm || 20}mm ${margins.rightMm || 20}mm ${margins.bottomMm || 20}mm ${
+            margins.leftMm || 22
+          }mm`
+        : '16mm 18mm';
+
     frameDoc.open();
     frameDoc.write(`<!DOCTYPE html>
       <html lang="id">
       <head>
         <meta charset="utf-8" />
-        <title>${activeDoc.documentHeading} ${activeDoc.numberLineDisplay}</title>
+        <title>${activeDoc.structureMode === 'TEKS_ASLI' ? activeDoc.titleSubject : `${activeDoc.documentHeading} ${activeDoc.numberLineDisplay}`}</title>
         ${styles}
         <style>
-          @page { size: A4 portrait; margin: 16mm 18mm; }
+          @page { size: A4 portrait; margin: ${pageMarginCss}; }
           body { background: #ffffff !important; color: #000000 !important; margin: 0; padding: 0; }
           .break-before-page { page-break-before: always; break-before: page; }
         </style>
@@ -383,53 +402,61 @@ export const LegalProductsModule: React.FC = () => {
         </div>
       )}
 
-      {/* Kategori Produk Hukum */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        {LEGAL_PRODUCT_CATEGORIES.map((cat) => {
-          const isSelected = selectedCategory === cat.id;
-          const count = countsByCategory.get(cat.id) || 0;
-          return (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() =>
-                setSelectedCategory((curr) => (curr === cat.id ? 'ALL' : cat.id))
-              }
-              className={`text-left border rounded-xl p-3.5 transition-colors flex flex-col justify-between gap-2 ${
-                isSelected
-                  ? 'bg-slate-900 border-slate-900 text-white'
-                  : 'bg-white border-slate-200 hover:border-slate-300 text-slate-900'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <span
-                  className={`text-[10px] font-mono font-bold ${
-                    isSelected ? 'text-teal-300' : 'text-teal-700'
-                  }`}
-                >
-                  {cat.order}. {cat.shortLabel}
-                </span>
-                <span
-                  className={`text-sm font-bold tabular-nums ${
-                    isSelected ? 'text-white' : 'text-slate-900'
-                  }`}
-                >
-                  {count}
-                </span>
-              </div>
-              <div>
-                <div className="text-xs font-bold leading-snug">{cat.label}</div>
-                <div
-                  className={`mt-1 text-[11px] leading-snug line-clamp-2 ${
-                    isSelected ? 'text-slate-300' : 'text-slate-500'
-                  }`}
-                >
-                  {cat.description}
+      {/* Penggolongan Berdasarkan Hirarki Produk Hukum */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600">
+          <span>Penggolongan Berdasarkan Hirarki Peraturan &amp; Produk Hukum</span>
+          <span className="text-slate-500">
+            Tingkat 1–4 Nasional · Tingkat 5–6 Daerah · Tingkat 7–10 Internal BUMD
+          </span>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+          {LEGAL_PRODUCT_CATEGORIES.map((cat) => {
+            const isSelected = selectedCategory === cat.id;
+            const count = countsByCategory.get(cat.id) || 0;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() =>
+                  setSelectedCategory((curr) => (curr === cat.id ? 'ALL' : cat.id))
+                }
+                className={`text-left border rounded-xl p-3 transition-colors flex flex-col justify-between gap-1.5 ${
+                  isSelected
+                    ? 'bg-slate-900 border-slate-900 text-white'
+                    : 'bg-white border-slate-200 hover:border-slate-300 text-slate-900'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={`text-[10px] font-mono font-bold ${
+                      isSelected ? 'text-teal-300' : 'text-teal-700'
+                    }`}
+                  >
+                    {cat.order}. {cat.tierLabel}
+                  </span>
+                  <span
+                    className={`text-sm font-bold tabular-nums ${
+                      isSelected ? 'text-white' : 'text-slate-900'
+                    }`}
+                  >
+                    {count}
+                  </span>
                 </div>
-              </div>
-            </button>
-          );
-        })}
+                <div>
+                  <div className="text-xs font-bold leading-snug">{cat.label}</div>
+                  <div
+                    className={`mt-0.5 text-[10px] leading-snug line-clamp-2 ${
+                      isSelected ? 'text-slate-300' : 'text-slate-500'
+                    }`}
+                  >
+                    {cat.description}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Filter & Search Bar */}
@@ -441,7 +468,7 @@ export const LegalProductsModule: React.FC = () => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nomor Perdir/SK, tentang, atau isi pasal..."
+              placeholder="Cari UU/PP/Perda/Perdir/SK, pedoman, atau isi teks..."
               className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-teal-500"
             />
           </div>
@@ -556,7 +583,7 @@ export const LegalProductsModule: React.FC = () => {
                   >
                     <div className="flex items-center justify-between gap-2 text-[11px]">
                       <span className="font-mono font-bold text-slate-900">
-                        {item.numberLineDisplay}
+                        {item.numberLineDisplay || `Tingkat ${catMeta.order} · ${catMeta.shortLabel}`}
                       </span>
                       <span className={`font-semibold ${getStatusClass(item.status)}`}>
                         {item.status}
@@ -564,12 +591,18 @@ export const LegalProductsModule: React.FC = () => {
                     </div>
 
                     <div className="mt-1 text-xs font-bold text-slate-900 leading-snug">
-                      {item.documentHeading} TENTANG {item.titleSubject}
+                      {item.structureMode === 'TEKS_ASLI'
+                        ? item.titleSubject
+                        : `${item.documentHeading} TENTANG ${item.titleSubject}`}
                     </div>
 
                     <div className="mt-1.5 text-[11px] text-slate-600">
-                      {catMeta.shortLabel} ·{' '}
-                      {item.structureMode === 'BAB_PASAL'
+                      {catMeta.order}. {catMeta.shortLabel} ·{' '}
+                      {item.structureMode === 'TEKS_ASLI'
+                        ? `Teks Asli (${(item.convertedPlainText || '').length.toLocaleString(
+                            'id-ID'
+                          )} karakter)`
+                        : item.structureMode === 'BAB_PASAL'
                         ? `${item.chapters?.length || 0} Bab`
                         : `${item.dictums?.length || 0} Diktum`}
                       {item.attachments?.length ? ` · ${item.attachments.length} Lampiran` : ''}
@@ -620,19 +653,24 @@ export const LegalProductsModule: React.FC = () => {
             </div>
           </div>
 
-          {/* Right Pane: Naskah Resmi Perdir / SK */}
+          {/* Right Pane: Naskah Resmi / Teks Asli */}
           <div className="xl:col-span-8 space-y-3">
             {activeDoc && (
               <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
                 <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="text-[11px] text-slate-500 font-medium">
-                      {getLegalCategoryMeta(activeDoc.category).label} · Ditetapkan{' '}
-                      {activeDoc.closingLocation}, {activeDoc.closingDateText}
+                      Tingkat {getLegalCategoryMeta(activeDoc.category).order} ·{' '}
+                      {getLegalCategoryMeta(activeDoc.category).label}
+                      {activeDoc.closingLocation && activeDoc.closingDateText
+                        ? ` · Ditetapkan ${activeDoc.closingLocation}, ${activeDoc.closingDateText}`
+                        : ''}
                       {activeDoc.sourceFileName ? ` · Sumber: ${activeDoc.sourceFileName}` : ''}
                     </div>
                     <h3 className="text-sm font-bold text-slate-900 truncate">
-                      {activeDoc.documentHeading} {activeDoc.numberLineDisplay}
+                      {activeDoc.structureMode === 'TEKS_ASLI'
+                        ? activeDoc.titleSubject
+                        : `${activeDoc.documentHeading} ${activeDoc.numberLineDisplay}`}
                     </h3>
                   </div>
 
@@ -647,7 +685,9 @@ export const LegalProductsModule: React.FC = () => {
                             : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
-                        Naskah Resmi
+                        {activeDoc.structureMode === 'TEKS_ASLI'
+                          ? 'Dokumen Sesuai Margin'
+                          : 'Naskah Resmi'}
                       </button>
                       <button
                         type="button"
@@ -662,7 +702,7 @@ export const LegalProductsModule: React.FC = () => {
                       </button>
                     </div>
 
-                    {viewMode === 'official' ? (
+                    {viewMode === 'official' && activeDoc.structureMode !== 'TEKS_ASLI' ? (
                       <select
                         value={kopMode}
                         onChange={(e) =>

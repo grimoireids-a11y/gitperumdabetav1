@@ -99,7 +99,10 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
       category: cat,
       documentHeading: meta.defaultHeading,
       structureMode: meta.defaultStructure,
-      menetapkanText: `${meta.defaultHeading} ${prev.institutionTitleLine} TENTANG ${prev.titleSubject}.`,
+      menetapkanText:
+        meta.defaultStructure === 'TEKS_ASLI'
+          ? ''
+          : `${meta.defaultHeading} ${prev.institutionTitleLine} TENTANG ${prev.titleSubject}.`,
     }));
   };
 
@@ -372,9 +375,19 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
     e.preventDefault();
     setErrorMsg(null);
 
-    if (!draft.titleSubject.trim() || !draft.numberLineDisplay.trim()) {
-      setErrorMsg('Nomor Naskah dan Pokok Materi (Tentang) wajib diisi.');
+    if (!draft.titleSubject.trim()) {
+      setErrorMsg('Judul / Pokok Materi Produk Hukum wajib diisi.');
       setActiveTab('kop');
+      return;
+    }
+    if (draft.structureMode !== 'TEKS_ASLI' && !draft.numberLineDisplay.trim()) {
+      setErrorMsg('Nomor Naskah wajib diisi untuk format Bab/Pasal atau Diktum.');
+      setActiveTab('kop');
+      return;
+    }
+    if (draft.structureMode === 'TEKS_ASLI' && !(draft.convertedPlainText || '').trim()) {
+      setErrorMsg('Isi teks dokumen tidak boleh kosong.');
+      setActiveTab('batang');
       return;
     }
 
@@ -382,9 +395,19 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
     try {
       const cleaned: LegalProductDocument = {
         ...draft,
-        menimbang: draft.menimbang.map((x) => x.trim()).filter(Boolean),
-        mengingat: draft.mengingat.map((x) => x.trim()).filter(Boolean),
-        memperhatikan: (draft.memperhatikan || []).map((x) => x.trim()).filter(Boolean),
+        docNumber: draft.docNumber.trim() || '-',
+        menimbang:
+          draft.structureMode === 'TEKS_ASLI'
+            ? []
+            : draft.menimbang.map((x) => x.trim()).filter(Boolean),
+        mengingat:
+          draft.structureMode === 'TEKS_ASLI'
+            ? []
+            : draft.mengingat.map((x) => x.trim()).filter(Boolean),
+        memperhatikan:
+          draft.structureMode === 'TEKS_ASLI'
+            ? []
+            : (draft.memperhatikan || []).map((x) => x.trim()).filter(Boolean),
         updatedAt: new Date().toISOString(),
         ...(draft.status === 'Berlaku / Disahkan' && !draft.approvedAt
           ? { approvedAt: new Date().toISOString() }
@@ -400,6 +423,31 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
     }
   };
 
+  const tabsList =
+    draft.structureMode === 'TEKS_ASLI'
+      ? [
+          { id: 'kop' as const, label: '1. Hirarki, Judul & Status', icon: FileText },
+          { id: 'batang' as const, label: '2. Isi Teks Asli (Tanpa Pasal)', icon: BookOpen },
+          { id: 'lampiran' as const, label: '3. Pratinjau Dokumen Teks', icon: Eye },
+        ]
+      : [
+          { id: 'kop' as const, label: '1. Kop, Judul & Status', icon: FileText },
+          { id: 'konsiderans' as const, label: '2. Menimbang & Mengingat', icon: ListChecks },
+          {
+            id: 'batang' as const,
+            label:
+              draft.structureMode === 'BAB_PASAL'
+                ? `3. Bab & Pasal (${draft.chapters.length} Bab)`
+                : `3. Diktum Keputusan (${draft.dictums.length})`,
+            icon: BookOpen,
+          },
+          {
+            id: 'lampiran' as const,
+            label: '4. Penetapan, Lampiran & Pratinjau',
+            icon: Eye,
+          },
+        ];
+
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[1px] flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
       <div className="bg-white border border-slate-200 rounded-xl shadow-2xl w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden">
@@ -407,12 +455,12 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50/70">
           <div className="min-w-0">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-teal-700">
-              Tata Naskah Produk Hukum Perusahaan (Perdir & SK Direktur)
+              Tata Naskah &amp; Hirarki Produk Hukum
             </div>
             <h3 className="text-base font-bold text-slate-900 truncate">
               {isNew
                 ? 'Buat Produk Hukum Baru'
-                : `Sunting: ${draft.documentHeading} ${draft.numberLineDisplay}`}
+                : `Sunting: ${draft.titleSubject}`}
             </h3>
           </div>
           <button
@@ -426,23 +474,7 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
 
         {/* Tabs */}
         <div className="px-5 py-2 border-b border-slate-200 bg-white flex flex-wrap items-center gap-1.5">
-          {[
-            { id: 'kop' as const, label: '1. Kop, Judul & Status', icon: FileText },
-            { id: 'konsiderans' as const, label: '2. Menimbang & Mengingat', icon: ListChecks },
-            {
-              id: 'batang' as const,
-              label:
-                draft.structureMode === 'BAB_PASAL'
-                  ? `3. Bab & Pasal (${draft.chapters.length} Bab)`
-                  : `3. Diktum Keputusan (${draft.dictums.length})`,
-              icon: BookOpen,
-            },
-            {
-              id: 'lampiran' as const,
-              label: '4. Penetapan, Lampiran & Pratinjau',
-              icon: Eye,
-            },
-          ].map((tab) => {
+          {tabsList.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
             return (
@@ -478,7 +510,7 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Jenis Produk Hukum *
+                    Hirarki / Penggolongan Produk Hukum *
                   </label>
                   <select
                     value={draft.category}
@@ -489,7 +521,7 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
                   >
                     {LEGAL_PRODUCT_CATEGORIES.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.label}
+                        {c.order}. {c.label}
                       </option>
                     ))}
                   </select>
@@ -497,7 +529,7 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
 
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Format Struktur Batang Tubuh
+                    Format Struktur Dokumen
                   </label>
                   <select
                     value={draft.structureMode}
@@ -506,11 +538,14 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
                     }
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold bg-white"
                   >
+                    <option value="TEKS_ASLI">
+                      Teks Asli / Pedoman (Sesuai Margin Tanpa Pasal)
+                    </option>
                     <option value="BAB_PASAL">
-                      BAB & Pasal (Standar Peraturan Direktur / Perdir)
+                      BAB &amp; Pasal (UU / PP / Perda / Perdir)
                     </option>
                     <option value="DIKTUM">
-                      Diktum KESATU, KEDUA, dst. (Standar SK Direktur / SE)
+                      Diktum KESATU, KEDUA, dst. (SK Direktur / Instruksi)
                     </option>
                   </select>
                 </div>
@@ -648,11 +683,11 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
 
                   <div className="md:col-span-2">
                     <label className="block font-semibold text-slate-700 mb-1">
-                      Baris Penomoran Lengkap (Ditampilkan di Naskah) *
+                      Baris Penomoran Lengkap {draft.structureMode !== 'TEKS_ASLI' ? '*' : '(Opsional)'}
                     </label>
                     <input
                       type="text"
-                      required
+                      required={draft.structureMode !== 'TEKS_ASLI'}
                       value={draft.numberLineDisplay}
                       onChange={(e) =>
                         setDraft({ ...draft, numberLineDisplay: e.target.value })
@@ -1084,6 +1119,27 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
                     />
                   </div>
                 ))}
+              </div>
+            )}
+
+            {activeTab === 'batang' && draft.structureMode === 'TEKS_ASLI' && (
+              <div className="space-y-3">
+                <div>
+                  <div className="font-bold text-slate-900">
+                    Naskah Teks Asli Sesuai Margin (Tanpa Penambahan Pasal)
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Spasi indentasi, margin baris, dan susunan paragraf dipertahankan persis seperti dokumen sumber.
+                  </div>
+                </div>
+                <textarea
+                  rows={18}
+                  value={draft.convertedPlainText || ''}
+                  onChange={(e) =>
+                    setDraft({ ...draft, convertedPlainText: e.target.value })
+                  }
+                  className="w-full px-3.5 py-3 border border-slate-300 rounded-xl bg-slate-50/40 font-mono text-xs leading-relaxed text-slate-900"
+                />
               </div>
             )}
 

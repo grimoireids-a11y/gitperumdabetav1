@@ -1129,13 +1129,24 @@
     },
     "LegalProductDocument": {
       "title": "LegalProductDocument",
-      "description": "Internal corporate legal products including Peraturan Direktur (Perdir), SK Direktur, and Surat Edaran with Kop Surat, Konsiderans, Bab/Pasal or Diktum, signature block, and attachments",
+      "description": "Hierarchical legal products and reference documents from Undang-Undang to Instruksi/SOP/Pedoman Kerja, supporting Bab/Pasal, Diktum, and verbatim TEKS_ASLI modes",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 96 },
         "category": {
           "type": "string",
-          "enum": ["PERDIR", "SK_DIREKTUR", "EDARAN_INSTRUKSI", "LAINNYA"]
+          "enum": [
+            "UNDANG_UNDANG",
+            "PERATURAN_PEMERINTAH",
+            "PERATURAN_PRESIDEN",
+            "PERATURAN_MENTERI",
+            "PERATURAN_DAERAH",
+            "PERATURAN_KEPALA_DAERAH",
+            "PERDIR",
+            "SK_DIREKTUR",
+            "EDARAN_INSTRUKSI",
+            "LAINNYA"
+          ]
         },
         "status": {
           "type": "string",
@@ -1143,7 +1154,7 @@
         },
         "structureMode": {
           "type": "string",
-          "enum": ["BAB_PASAL", "DIKTUM"]
+          "enum": ["BAB_PASAL", "DIKTUM", "TEKS_ASLI"]
         },
         "docNumber": { "type": "string", "maxLength": 128 },
         "year": { "type": "number" },
@@ -1159,6 +1170,7 @@
         "closingLocation": { "type": "string", "maxLength": 128 },
         "closingDateText": { "type": "string", "maxLength": 128 },
         "convertedPlainText": { "type": "string" },
+        "pageMargins": { "type": "object" },
         "sourceFileName": { "type": "string", "maxLength": 256 },
         "sourceMimeType": { "type": "string", "maxLength": 128 },
         "importedAt": { "type": "string", "maxLength": 64 }

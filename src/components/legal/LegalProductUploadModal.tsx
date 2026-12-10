@@ -34,6 +34,7 @@ interface LegalProductUploadModalProps {
 }
 
 type InputMode = 'FILE' | 'PASTE';
+type ConversionMode = 'AUTO' | 'RAW_TEXT_EXACT' | 'BAB_PASAL' | 'DIKTUM';
 type WorkStageId = 'IDLE' | 'VALIDATING' | 'UPLOADING' | 'UPLOADED' | 'PARSING' | 'DONE' | 'ERROR';
 type ResultTabId = 'TEXT' | 'STRUCTURE' | 'PREVIEW';
 
@@ -197,6 +198,7 @@ export const LegalProductUploadModal: React.FC<LegalProductUploadModalProps> = (
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [pastedText, setPastedText] = useState('');
   const [categoryHint, setCategoryHint] = useState<'AUTO' | LegalProductCategory>('AUTO');
+  const [conversionMode, setConversionMode] = useState<ConversionMode>('AUTO');
   const [initialSaveStatus, setInitialSaveStatus] = useState<LegalProductStatus>('Berlaku / Disahkan');
   const [isDragging, setIsDragging] = useState(false);
 
@@ -304,7 +306,7 @@ export const LegalProductUploadModal: React.FC<LegalProductUploadModalProps> = (
       let geminiFileName = '';
 
       if (inputMode === 'PASTE') {
-        plainText = pastedText.trim();
+        plainText = pastedText.replace(/\s+$/, '');
         hasCompletedUpload = true;
         setProgress({
           phase: 'UPLOADED',
@@ -552,6 +554,7 @@ export const LegalProductUploadModal: React.FC<LegalProductUploadModalProps> = (
             actorRole,
             actorName,
             categoryHint,
+            conversionMode,
             fileName: sourceName,
             mimeType,
             geminiFileUri: geminiFileUri || undefined,
@@ -660,12 +663,20 @@ export const LegalProductUploadModal: React.FC<LegalProductUploadModalProps> = (
   const handleCategoryOverride = (cat: LegalProductCategory) => {
     if (!convertedDoc) return;
     const meta = getLegalCategoryMeta(cat);
+    if (convertedDoc.structureMode === 'TEKS_ASLI') {
+      setConvertedDoc({
+        ...convertedDoc,
+        category: cat,
+        documentHeading: meta.defaultHeading,
+      });
+      return;
+    }
     setConvertedDoc({
       ...convertedDoc,
       category: cat,
       documentHeading: meta.defaultHeading,
       structureMode:
-        cat === 'SK_DIREKTUR' || cat === 'EDARAN_INSTRUKSI'
+        cat === 'SK_DIREKTUR'
           ? convertedDoc.dictums?.length
             ? 'DIKTUM'
             : convertedDoc.structureMode
@@ -741,21 +752,44 @@ export const LegalProductUploadModal: React.FC<LegalProductUploadModalProps> = (
 
               <div className="flex flex-wrap items-center gap-3">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] font-semibold text-slate-600">Jenis Target:</span>
+                  <span className="text-[11px] font-semibold text-slate-600">Hirarki:</span>
                   <select
                     value={categoryHint}
-                    onChange={(e) =>
-                      setCategoryHint(e.target.value as 'AUTO' | LegalProductCategory)
-                    }
+                    onChange={(e) => {
+                      const val = e.target.value as 'AUTO' | LegalProductCategory;
+                      setCategoryHint(val);
+                      if (val === 'EDARAN_INSTRUKSI' || val === 'LAINNYA') {
+                        setConversionMode('RAW_TEXT_EXACT');
+                      }
+                    }}
                     disabled={isProcessing}
                     className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white text-xs font-semibold"
                   >
                     <option value="AUTO">Otomatis Deteksi AI</option>
                     {LEGAL_PRODUCT_CATEGORIES.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.label}
+                        {c.order}. {c.label}
                       </option>
                     ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-semibold text-slate-600">Mode Konversi:</span>
+                  <select
+                    value={conversionMode}
+                    onChange={(e) => setConversionMode(e.target.value as ConversionMode)}
+                    disabled={isProcessing}
+                    className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white text-xs font-semibold"
+                  >
+                    <option value="AUTO">
+                      Otomatis (Teks Asli jika Pedoman / Non-Pasal)
+                    </option>
+                    <option value="RAW_TEXT_EXACT">
+                      Teks Asli Sesuai Margin (Tanpa Tambah Pasal)
+                    </option>
+                    <option value="BAB_PASAL">Tata ke BAB &amp; Pasal</option>
+                    <option value="DIKTUM">Tata ke Diktum Keputusan</option>
                   </select>
                 </div>
 
@@ -852,8 +886,9 @@ export const LegalProductUploadModal: React.FC<LegalProductUploadModalProps> = (
 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="text-[11px] text-slate-500">
-                Dokumen akan diproses, dikonversi ke teks utuh sekaligus ditata menjadi format resmi
-                Bab/Pasal atau Diktum siap cetak.
+                {conversionMode === 'RAW_TEXT_EXACT'
+                  ? 'Mode Teks Asli aktif: dokumen (mis. Buku Pedoman / SOP) dikonversi langsung menjadi teks sesuai margin & spasi aslinya tanpa menambahkan Pasal apa pun.'
+                  : 'Otomatis mendeteksi apakah naskah berbentuk Bab/Pasal, Diktum SK, atau Teks Asli (Buku Pedoman/Panduan tanpa Pasal).'}
               </div>
               <button
                 type="button"
@@ -966,21 +1001,28 @@ export const LegalProductUploadModal: React.FC<LegalProductUploadModalProps> = (
                     Konversi Selesai · Siap Diverifikasi &amp; Disimpan sebagai Produk Hukum
                   </div>
                   <div className="text-sm font-bold text-slate-900">
-                    {convertedDoc.documentHeading} {convertedDoc.numberLineDisplay} TENTANG{' '}
-                    {convertedDoc.titleSubject}
+                    {convertedDoc.structureMode === 'TEKS_ASLI'
+                      ? convertedDoc.titleSubject
+                      : `${convertedDoc.documentHeading} ${convertedDoc.numberLineDisplay} TENTANG ${convertedDoc.titleSubject}`}
                   </div>
                 </div>
 
                 {stats && (
                   <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-slate-700 tabular-nums">
-                    <span>Menimbang: {stats.menimbangCount}</span>
-                    <span>Mengingat: {stats.mengingatCount}</span>
-                    <span>
-                      {convertedDoc.structureMode === 'BAB_PASAL'
-                        ? `${stats.babCount} Bab · ${stats.pasalCount} Pasal`
-                        : `${stats.dictumCount} Diktum`}
-                    </span>
-                    <span>Lampiran: {stats.attachmentCount}</span>
+                    {convertedDoc.structureMode === 'TEKS_ASLI' ? (
+                      <span>Teks Asli Sesuai Margin (Tanpa Pasal)</span>
+                    ) : (
+                      <>
+                        <span>Menimbang: {stats.menimbangCount}</span>
+                        <span>Mengingat: {stats.mengingatCount}</span>
+                        <span>
+                          {convertedDoc.structureMode === 'BAB_PASAL'
+                            ? `${stats.babCount} Bab · ${stats.pasalCount} Pasal`
+                            : `${stats.dictumCount} Diktum`}
+                        </span>
+                        <span>Lampiran: {stats.attachmentCount}</span>
+                      </>
+                    )}
                     <span>{plainTextStats.words.toLocaleString('id-ID')} Kata</span>
                   </div>
                 )}
@@ -1077,7 +1119,7 @@ export const LegalProductUploadModal: React.FC<LegalProductUploadModalProps> = (
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                       <div>
                         <label className="block font-semibold text-slate-700 mb-1">
-                          Kategori Produk Hukum
+                          Hirarki Produk Hukum
                         </label>
                         <select
                           value={convertedDoc.category}
@@ -1088,7 +1130,7 @@ export const LegalProductUploadModal: React.FC<LegalProductUploadModalProps> = (
                         >
                           {LEGAL_PRODUCT_CATEGORIES.map((c) => (
                             <option key={c.id} value={c.id}>
-                              {c.label}
+                              {c.order}. {c.label}
                             </option>
                           ))}
                         </select>
@@ -1096,7 +1138,7 @@ export const LegalProductUploadModal: React.FC<LegalProductUploadModalProps> = (
 
                       <div>
                         <label className="block font-semibold text-slate-700 mb-1">
-                          Baris Penomoran Lengkap
+                          Baris Penomoran (Opsional jika Pedoman)
                         </label>
                         <input
                           type="text"
@@ -1133,7 +1175,7 @@ export const LegalProductUploadModal: React.FC<LegalProductUploadModalProps> = (
 
                       <div className="md:col-span-2">
                         <label className="block font-semibold text-slate-700 mb-1">
-                          TENTANG (Judul Pokok)
+                          Judul / Pokok Materi
                         </label>
                         <input
                           type="text"
@@ -1168,9 +1210,27 @@ export const LegalProductUploadModal: React.FC<LegalProductUploadModalProps> = (
 
                     <div className="border border-slate-200 rounded-xl p-3 bg-slate-50/50 space-y-2">
                       <div className="font-bold text-slate-900">
-                        Ringkasan Isi Terstruktur ({convertedDoc.structureMode === 'BAB_PASAL' ? `${convertedDoc.chapters.length} Bab` : `${convertedDoc.dictums.length} Diktum`})
+                        {convertedDoc.structureMode === 'TEKS_ASLI'
+                          ? 'Mode Teks Asli Sesuai Margin (Tidak Menambahkan Pasal)'
+                          : convertedDoc.structureMode === 'BAB_PASAL'
+                          ? `Ringkasan Isi Terstruktur (${convertedDoc.chapters.length} Bab)`
+                          : `Ringkasan Isi Terstruktur (${convertedDoc.dictums.length} Diktum)`}
                       </div>
-                      {convertedDoc.structureMode === 'BAB_PASAL' ? (
+                      {convertedDoc.structureMode === 'TEKS_ASLI' ? (
+                        <div className="p-3 bg-white border border-slate-200 rounded-lg text-xs text-slate-700 space-y-1">
+                          <div>
+                            Seluruh isi dokumen dipertahankan apa adanya dalam teks pada Tab 1 tanpa penambahan Pasal, Bab, maupun konsiderans buatan.
+                          </div>
+                          {convertedDoc.pageMargins && (
+                            <div className="text-[11px] font-mono text-slate-500">
+                              Margin cetak A4: Atas {convertedDoc.pageMargins.topMm || 20}mm · Kanan{' '}
+                              {convertedDoc.pageMargins.rightMm || 20}mm · Bawah{' '}
+                              {convertedDoc.pageMargins.bottomMm || 20}mm · Kiri{' '}
+                              {convertedDoc.pageMargins.leftMm || 22}mm
+                            </div>
+                          )}
+                        </div>
+                      ) : convertedDoc.structureMode === 'BAB_PASAL' ? (
                         <div className="max-h-60 overflow-y-auto divide-y divide-slate-200 bg-white border border-slate-200 rounded-lg">
                           {convertedDoc.chapters.map((bab) => (
                             <div key={bab.id} className="p-2.5 flex items-center justify-between gap-2">

@@ -1,4 +1,10 @@
 export type LegalProductCategory =
+  | 'UNDANG_UNDANG'
+  | 'PERATURAN_PEMERINTAH'
+  | 'PERATURAN_PRESIDEN'
+  | 'PERATURAN_MENTERI'
+  | 'PERATURAN_DAERAH'
+  | 'PERATURAN_KEPALA_DAERAH'
   | 'PERDIR'
   | 'SK_DIREKTUR'
   | 'EDARAN_INSTRUKSI'
@@ -10,7 +16,14 @@ export type LegalProductStatus =
   | 'Berlaku / Disahkan'
   | 'Dicabut / Diarsipkan';
 
-export type LegalStructureMode = 'BAB_PASAL' | 'DIKTUM';
+export type LegalStructureMode = 'BAB_PASAL' | 'DIKTUM' | 'TEKS_ASLI';
+
+export interface LegalPageMargins {
+  topMm?: number;
+  rightMm?: number;
+  bottomMm?: number;
+  leftMm?: number;
+}
 
 export interface LegalPasalItem {
   id: string;
@@ -93,6 +106,7 @@ export interface LegalProductDocument {
 
   // Metadata & Sumber Konversi Dokumen
   convertedPlainText?: string;
+  pageMargins?: LegalPageMargins;
   sourceFileName?: string;
   sourceMimeType?: string;
   importedAt?: string;

@@ -130,38 +130,107 @@ function extractJsonFromModelText(rawText: string): Record<string, any> {
   return JSON.parse(slice);
 }
 
-const LEGAL_PARSE_SYSTEM_INSTRUCTION = `Anda adalah Ahli Perancangan Peraturan Perundang-undangan & Tata Naskah Dinas BUMD Indonesia (khususnya Perumda Air Minum Tirta Saiyo Kabupaten Pasaman).
+const VALID_LEGAL_CATEGORIES = new Set([
+  'UNDANG_UNDANG',
+  'PERATURAN_PEMERINTAH',
+  'PERATURAN_PRESIDEN',
+  'PERATURAN_MENTERI',
+  'PERATURAN_DAERAH',
+  'PERATURAN_KEPALA_DAERAH',
+  'PERDIR',
+  'SK_DIREKTUR',
+  'EDARAN_INSTRUKSI',
+  'LAINNYA',
+]);
 
-Tugas utama Anda: membaca SELURUH halaman dokumen produk hukum yang diunggah (PDF, scan gambar, DOCX, atau teks mentah) — baik berupa Peraturan Direktur (Perdir), Keputusan Direktur (SK Direktur), Instruksi Direktur, Surat Edaran, maupun Peraturan Perusahaan — lalu MENGONVERSINYA MENJADI TEKS TERSTRUKTUR YANG LENGKAP DAN AKURAT sesuai format resmi naskah hukum di aplikasi.
+const LEGAL_PARSE_SYSTEM_INSTRUCTION = `Anda adalah Ahli Tata Naskah Dinas, Peraturan Perundang-undangan Indonesia, dan Transkripsi Dokumen Presisi Tinggi.
 
-Aturan ketelitian wajib:
-1. JANGAN meringkas atau menghilangkan pasal/ayat/diktum/konsiderans. Konversikan seluruh isi Menimbang, Mengingat, Memperhatikan, Bab & Pasal (atau Diktum KESATU, KEDUA, dst.), Penetapan, dan Lampiran secara utuh ke dalam teks.
-2. Pada "menimbang": hapus awalan huruf "a.", "b.", "c." di depan item karena tampilan naskah otomatis memberi huruf berurutan. Pastikan kata pertama tetap sesuai naskah (misal "bahwa ...").
-3. Pada "mengingat": hapus awalan angka "1.", "2.", "3." di depan item karena tampilan naskah otomatis memberi nomor berurutan.
-4. Pada setiap Pasal ("bodyText"): pisahkan setiap ayat "(1)", "(2)" atau butir huruf "a.", "b." atau angka "1.", "2." pada baris baru ("\n") agar tata letak rata gantung (hanging indent) tercetak rapi seperti dokumen asli.
-5. Jika dokumen berbentuk Peraturan (memiliki BAB dan Pasal), set "structureMode": "BAB_PASAL". Jika berbentuk Keputusan / Instruksi / Surat Edaran (memiliki KESATU, KEDUA, KETIGA, atau poin ketetapan), set "structureMode": "DIKTUM".
-6. Jika terdapat Lampiran (tabel daftar nama, pangkat/golongan, tarif, atau susunan tim), ekstrak ke dalam array "attachments" (gunakan pasangan label & value untuk daftar titik dua ":", atau "freeBodyText" untuk narasi/tabel).
-7. Sertakan "rawConvertedText" berisi transkrip teks polos utuh dokumen dari awal sampai akhir yang rapi dan mudah disalin.
-8. Kembalikan HANYA JSON valid tanpa markdown fences.`;
+Tugas Anda membaca SELURUH halaman dokumen yang diunggah (PDF, scan gambar, DOCX, atau teks mentah), mengklasifikasikan hierarki hukumnya, dan mengonversinya menjadi teks yang akurat.
+
+KLASIFIKASI HIRARKI PRODUK HUKUM:
+1. "UNDANG_UNDANG" (Undang-Undang)
+2. "PERATURAN_PEMERINTAH" (Peraturan Pemerintah)
+3. "PERATURAN_PRESIDEN" (Peraturan Presiden)
+4. "PERATURAN_MENTERI" (Peraturan Menteri / Permendagri / PermenPUPR / PermenPAN-RB / PMK)
+5. "PERATURAN_DAERAH" (Peraturan Daerah / Perda)
+6. "PERATURAN_KEPALA_DAERAH" (Peraturan Kepala Daerah / Perbub / Perbup / Perwako / Pergub)
+7. "PERDIR" (Peraturan Direktur)
+8. "SK_DIREKTUR" (Keputusan Direktur)
+9. "EDARAN_INSTRUKSI" (Instruksi / SOP / Pedoman Kerja / Buku Pedoman / Surat Edaran)
+10. "LAINNYA" (Produk Hukum / Dokumen Lainnya)
+
+ATURAN PENENTUAN MODE STRUKTUR (SANGAT KRUSIAL!):
+- Gunakan "structureMode": "TEKS_ASLI" apabila dokumen BUKAN peraturan berpasal dan BUKAN SK berdiktum (contoh: Buku Pedoman, Pedoman Kerja, SOP, Panduan, Surat Edaran narasi, Maklumat, Dokumen Teknis, atau dokumen apa pun yang TIDAK memuat kata eksplisit "Pasal 1", "Pasal 2", dst. dan TIDAK memuat "MEMUTUSKAN: ... KESATU, KEDUA").
+- Pada mode "TEKS_ASLI":
+  * DILARANG KERAS menambahkan "Pasal 1", "Pasal 2", "BAB", "Menimbang", "Mengingat", "Memperhatikan", "MEMUTUSKAN", "Ditetapkan di", kop surat buatan, ringkasan, atau kata apa pun yang TIDAK ADA di dalam dokumen asli!
+  * Kosongkan array: "menimbang": [], "mengingat": [], "memperhatikan": [], "chapters": [], "dictums": [], "attachments": [], dan kosongkan "menetapkanText": "".
+  * Isi "rawConvertedText" dengan transkripsi PERSIS kata demi kata sesuai teks asli dokumen yang diunggah, PERTAHANKAN spasi margin kiri / indentasi / baris kosong / penomoran / tabel apa adanya tanpa mengubah, menambah, atau menghapus apa pun.
+- Gunakan "structureMode": "BAB_PASAL" HANYA jika di dalam dokumen sumber benar-benar tertulis pasal-pasal eksplisit (Pasal 1, Pasal 2, ...).
+- Gunakan "structureMode": "DIKTUM" HANYA jika di dalam dokumen sumber benar-benar tertulis diktum keputusan (MEMUTUSKAN, KESATU, KEDUA, ...).
+- Kembalikan HANYA JSON valid tanpa markdown fences.`;
+
+const VERBATIM_TEXT_SYSTEM_INSTRUCTION = `Anda adalah Mesin Konversi Dokumen ke Teks Presisi Tinggi (Verbatim Document-to-Text Converter).
+
+ATURAN MUTLAK:
+1. Konversikan seluruh isi dokumen yang diunggah MENJADI TEKS SAJA secara PERSIS apa adanya (kata demi kata, baris demi baris, halaman demi halaman) dari awal hingga akhir.
+2. PERTAHANKAN margin, indentasi spasi di awal baris, perataan teks (rata tengah dengan spasi proporsional, daftar bernomor/berhuruf, sub-poin menjorok, baris kosong antar paragraf, dan kolom tabel).
+3. DILARANG KERAS menambahkan "Pasal", "Ayat", "BAB", "Menimbang", "Mengingat", "MEMUTUSKAN", kop surat tambahan, penutup tambahan, kesimpulan, komentar, atau kata apa pun yang tidak tertulis di dokumen sumber.
+4. Set "structureMode": "TEKS_ASLI" dan kosongkan "chapters", "dictums", "menimbang", "mengingat", "memperhatikan", "attachments", serta "menetapkanText".
+5. Perkirakan margin halaman fisik dokumen (jika terlihat pada halaman) ke dalam "pageMargins": { "topMm", "rightMm", "bottomMm", "leftMm" } (angka milimeter wajar 10–40).
+6. Kembalikan HANYA JSON valid tanpa markdown fences.`;
 
 function buildLegalParsePrompt(params: {
   fileName: string;
   categoryHint?: string;
+  conversionMode?: string;
   plainText?: string;
 }): string {
-  const { fileName, categoryHint, plainText } = params;
+  const { fileName, categoryHint, conversionMode = 'AUTO', plainText } = params;
   const hintLine =
     categoryHint && categoryHint !== 'AUTO'
-      ? `Petunjuk jenis dokumen dari pengguna: "${categoryHint}".`
-      : 'Deteksi jenis dokumen secara otomatis: "PERDIR", "SK_DIREKTUR", "EDARAN_INSTRUKSI", atau "LAINNYA".';
+      ? `Petunjuk hirarki kategori dari pengguna: "${categoryHint}".`
+      : 'Deteksi hirarki kategori secara otomatis: "UNDANG_UNDANG", "PERATURAN_PEMERINTAH", "PERATURAN_PRESIDEN", "PERATURAN_MENTERI", "PERATURAN_DAERAH", "PERATURAN_KEPALA_DAERAH", "PERDIR", "SK_DIREKTUR", "EDARAN_INSTRUKSI", atau "LAINNYA".';
 
-  return `Konversi dokumen produk hukum "${fileName}" menjadi data teks terstruktur lengkap.
+  if (conversionMode === 'RAW_TEXT_EXACT') {
+    return `Konversi dokumen "${fileName}" menjadi TEKS ASLI SAJA (mode: TEKS_ASLI) sesuai margin dan susunan dokumen yang diunggah tanpa menambahkan Pasal atau kata apa pun.
 ${hintLine}
 
-Kembalikan objek JSON valid dengan struktur key persis berikut:
+Kembalikan objek JSON valid dengan struktur:
 {
-  "category": "PERDIR" | "SK_DIREKTUR" | "EDARAN_INSTRUKSI" | "LAINNYA",
-  "structureMode": "BAB_PASAL" | "DIKTUM",
+  "category": "UNDANG_UNDANG" | "PERATURAN_PEMERINTAH" | "PERATURAN_PRESIDEN" | "PERATURAN_MENTERI" | "PERATURAN_DAERAH" | "PERATURAN_KEPALA_DAERAH" | "PERDIR" | "SK_DIREKTUR" | "EDARAN_INSTRUKSI" | "LAINNYA",
+  "structureMode": "TEKS_ASLI",
+  "documentHeading": string,
+  "docNumber": string,
+  "year": number,
+  "numberLineDisplay": string,
+  "titleSubject": string,
+  "summaryNote": string,
+  "pageMargins": { "topMm": number, "rightMm": number, "bottomMm": number, "leftMm": number },
+  "rawConvertedText": string,
+  "conversionNotes": [string]
+}
+
+Catatan penting:
+- Jika dokumen tidak memiliki nomor resmi (misalnya Buku Pedoman), isi "docNumber": "-" dan "numberLineDisplay": "".
+- Isi "rawConvertedText" dengan SELURUH isi dokumen apa adanya dengan mempertahankan spasi margin kiri, indentasi, dan baris kosong. Jangan menambah "Pasal", "Menimbang", "Mengingat", atau teks apa pun yang tidak ada di dokumen.
+${plainText ? `\nTeks dokumen sumber:\n${plainText}` : ''}`;
+  }
+
+  const modeInstruction =
+    conversionMode === 'BAB_PASAL'
+      ? 'Pengguna memilih penataan ke struktur BAB & Pasal ("BAB_PASAL"). Ekstrak seluruh Bab & Pasal yang ada di dokumen.'
+      : conversionMode === 'DIKTUM'
+      ? 'Pengguna memilih penataan ke struktur Diktum Keputusan ("DIKTUM"). Ekstrak seluruh konsiderans & diktum KESATU..dst.'
+      : 'Deteksi otomatis: Gunakan "TEKS_ASLI" apabila dokumen berupa Buku Pedoman, SOP, Panduan Kerja, atau tidak memuat Pasal/Diktum eksplisit. JANGAN pernah menambah Pasal jika dokumen aslinya tidak memiliki Pasal.';
+
+  return `Konversi dokumen "${fileName}" menjadi data teks lengkap.
+${hintLine}
+${modeInstruction}
+
+Kembalikan objek JSON valid dengan struktur key berikut:
+{
+  "category": "UNDANG_UNDANG" | "PERATURAN_PEMERINTAH" | "PERATURAN_PRESIDEN" | "PERATURAN_MENTERI" | "PERATURAN_DAERAH" | "PERATURAN_KEPALA_DAERAH" | "PERDIR" | "SK_DIREKTUR" | "EDARAN_INSTRUKSI" | "LAINNYA",
+  "structureMode": "BAB_PASAL" | "DIKTUM" | "TEKS_ASLI",
   "kopLine1": string,
   "kopLine2": string,
   "kopAddress": string,
@@ -205,6 +274,7 @@ Kembalikan objek JSON valid dengan struktur key persis berikut:
   "signerName": string,
   "signerNip": string,
   "effectiveDate": string,
+  "pageMargins": { "topMm": number, "rightMm": number, "bottomMm": number, "leftMm": number },
   "attachments": [
     {
       "headingTitle": string,
@@ -217,13 +287,64 @@ Kembalikan objek JSON valid dengan struktur key persis berikut:
   "conversionNotes": [string]
 }
 
-Catatan pengisian default jika kop/identitas pada scan kurang terbaca:
-- kopLine1 default: "PEMERINTAH KABUPATEN PASAMAN"
-- kopLine2 default: "PERUSAHAAN UMUM DAERAH AIR MINUM TIRTA SAIYO"
-- kopAddress default: "Jln. Pemandian Puti Sangka Bulan No. 12 Telp (0753) 20463 Fax (0753) 321899"
-- kopCity default: "LUBUK SIKAPING"
-- enactingOfficerHeading default: "DIREKTUR PERUSAHAAN UMUM DAERAH AIR MINUM TIRTA SAIYO,"
+Catatan ketat:
+- Apabila "structureMode" adalah "TEKS_ASLI" (misalnya Buku Pedoman, SOP, Panduan Kerja, atau naskah tanpa pasal): JANGAN mengisi kopLine1/kopLine2/menimbang/mengingat/chapters/dictums dengan teks buatan; kosongkan semuanya dan isi "rawConvertedText" secara utuh persis margin/spasi/baris dokumen asli tanpa menambah apa pun.
+- Apabila "structureMode" adalah "BAB_PASAL" atau "DIKTUM", isi struktur persis sesuai dokumen asli tanpa menambah atau mengurangi pasal/ayat/diktum.
 ${plainText ? `\nTeks dokumen sumber:\n${plainText}` : ''}`;
+}
+
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCharCode(Number(dec) || 32));
+}
+
+function convertMammothHtmlToPreservedText(html: string): string {
+  if (!html) return '';
+  let out = html
+    .replace(/\r\n/g, '\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/h[1-6]>/gi, '\n\n')
+    .replace(/<h[1-6][^>]*>/gi, '')
+    .replace(/<\/p>/gi, '\n')
+    .replace(/<p[^>]*>/gi, '')
+    .replace(/<\/tr>/gi, '\n')
+    .replace(/<tr[^>]*>/gi, '')
+    .replace(/<\/t[dh]>\s*<t[dh][^>]*>/gi, '  |  ')
+    .replace(/<t[dh][^>]*>/gi, '')
+    .replace(/<\/t[dh]>/gi, '')
+    .replace(/<\/table>/gi, '\n')
+    .replace(/<table[^>]*>/gi, '\n');
+
+  // Preserve ordered and unordered lists with clean indentation
+  out = out.replace(/<ol[^>]*>([\s\S]*?)<\/ol>/gi, (_, inner) => {
+    let idx = 0;
+    return (
+      inner.replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, (_m: string, liBody: string) => {
+        idx += 1;
+        const cleanLi = liBody.replace(/<[^>]+>/g, '').replace(/\n+/g, '\n    ');
+        return `  ${idx}. ${cleanLi}\n`;
+      }) + '\n'
+    );
+  });
+
+  out = out.replace(/<ul[^>]*>([\s\S]*?)<\/ul>/gi, (_, inner) => {
+    return (
+      inner.replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, (_m: string, liBody: string) => {
+        const cleanLi = liBody.replace(/<[^>]+>/g, '').replace(/\n+/g, '\n    ');
+        return `  • ${cleanLi}\n`;
+      }) + '\n'
+    );
+  });
+
+  out = out.replace(/<[^>]+>/g, '');
+  out = decodeHtmlEntities(out);
+  return out.replace(/\n{4,}/g, '\n\n\n').replace(/\s+$/, '');
 }
 
 function stripLeadingListMarker(text: string, mode: 'letter' | 'number'): string {
@@ -235,6 +356,10 @@ function stripLeadingListMarker(text: string, mode: 'letter' | 'number'): string
 }
 
 function buildReadablePlainTextFromDoc(docData: Record<string, any>): string {
+  if (docData.structureMode === 'TEKS_ASLI') {
+    return String(docData.convertedPlainText || docData.summaryNote || '').replace(/\s+$/, '');
+  }
+
   const lines: string[] = [];
   if (docData.kopLine1) lines.push(String(docData.kopLine1).toUpperCase());
   if (docData.kopLine2) lines.push(String(docData.kopLine2).toUpperCase());
@@ -243,8 +368,8 @@ function buildReadablePlainTextFromDoc(docData: Record<string, any>): string {
   lines.push('='.repeat(64));
   lines.push('');
   lines.push(String(docData.documentHeading || 'PERATURAN DIREKTUR').toUpperCase());
-  lines.push(String(docData.institutionTitleLine || '').toUpperCase());
-  lines.push(String(docData.numberLineDisplay || '').toUpperCase());
+  if (docData.institutionTitleLine) lines.push(String(docData.institutionTitleLine).toUpperCase());
+  if (docData.numberLineDisplay) lines.push(String(docData.numberLineDisplay).toUpperCase());
   lines.push('');
   lines.push('TENTANG');
   lines.push(String(docData.titleSubject || '').toUpperCase());
@@ -301,10 +426,10 @@ function buildReadablePlainTextFromDoc(docData: Record<string, any>): string {
     });
   }
 
-  lines.push(`Ditetapkan di ${docData.closingLocation || 'Lubuk Sikaping'}`);
-  lines.push(`pada tanggal ${docData.closingDateText || ''}`);
-  lines.push(String(docData.signerPositionLabel || 'DIREKTUR,').toUpperCase());
-  lines.push(String(docData.signerName || '').toUpperCase());
+  if (docData.closingLocation) lines.push(`Ditetapkan di ${docData.closingLocation}`);
+  if (docData.closingDateText) lines.push(`pada tanggal ${docData.closingDateText}`);
+  if (docData.signerPositionLabel) lines.push(String(docData.signerPositionLabel).toUpperCase());
+  if (docData.signerName) lines.push(String(docData.signerName).toUpperCase());
   if (docData.signerNip) lines.push(`NIP. ${docData.signerNip}`);
 
   if (Array.isArray(docData.attachments) && docData.attachments.length > 0) {
@@ -328,57 +453,217 @@ function buildReadablePlainTextFromDoc(docData: Record<string, any>): string {
   return lines.join('\n').trim();
 }
 
+function getDefaultHeadingForCategory(category: string): string {
+  switch (category) {
+    case 'UNDANG_UNDANG':
+      return 'UNDANG-UNDANG REPUBLIK INDONESIA';
+    case 'PERATURAN_PEMERINTAH':
+      return 'PERATURAN PEMERINTAH REPUBLIK INDONESIA';
+    case 'PERATURAN_PRESIDEN':
+      return 'PERATURAN PRESIDEN REPUBLIK INDONESIA';
+    case 'PERATURAN_MENTERI':
+      return 'PERATURAN MENTERI';
+    case 'PERATURAN_DAERAH':
+      return 'PERATURAN DAERAH';
+    case 'PERATURAN_KEPALA_DAERAH':
+      return 'PERATURAN BUPATI';
+    case 'SK_DIREKTUR':
+      return 'KEPUTUSAN DIREKTUR';
+    case 'EDARAN_INSTRUKSI':
+      return 'PEDOMAN KERJA / INSTRUKSI';
+    case 'LAINNYA':
+      return 'DOKUMEN HUKUM';
+    case 'PERDIR':
+    default:
+      return 'PERATURAN DIREKTUR';
+  }
+}
+
+function sanitizePageMargins(rawMargins: any): Record<string, number> | undefined {
+  if (!rawMargins || typeof rawMargins !== 'object') return undefined;
+  const clampMm = (v: any) => {
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 5 || n > 60) return undefined;
+    return Math.round(n);
+  };
+  const topMm = clampMm(rawMargins.topMm);
+  const rightMm = clampMm(rawMargins.rightMm);
+  const bottomMm = clampMm(rawMargins.bottomMm);
+  const leftMm = clampMm(rawMargins.leftMm);
+  if (!topMm && !rightMm && !bottomMm && !leftMm) return undefined;
+  return {
+    ...(topMm ? { topMm } : {}),
+    ...(rightMm ? { rightMm } : {}),
+    ...(bottomMm ? { bottomMm } : {}),
+    ...(leftMm ? { leftMm } : {}),
+  };
+}
+
 function normalizeParsedLegalProduct(params: {
   raw: Record<string, any>;
   categoryHint?: string;
+  conversionMode?: string;
+  exactSourceText?: string;
   actorName: string;
   actorRole: string;
   fileName: string;
   mimeType: string;
   modelUsed: string;
 }) {
-  const { raw, categoryHint, actorName, actorRole, fileName, mimeType, modelUsed } = params;
+  const {
+    raw,
+    categoryHint,
+    conversionMode = 'AUTO',
+    exactSourceText,
+    actorName,
+    actorRole,
+    fileName,
+    mimeType,
+    modelUsed,
+  } = params;
   const nowIso = new Date().toISOString();
   const stamp = Date.now();
 
-  const validCats = new Set(['PERDIR', 'SK_DIREKTUR', 'EDARAN_INSTRUKSI', 'LAINNYA']);
   const detectedCat = String(raw?.category || '').toUpperCase();
   const category =
-    categoryHint && categoryHint !== 'AUTO' && validCats.has(categoryHint)
+    categoryHint && categoryHint !== 'AUTO' && VALID_LEGAL_CATEGORIES.has(categoryHint)
       ? categoryHint
-      : validCats.has(detectedCat)
+      : VALID_LEGAL_CATEGORIES.has(detectedCat)
       ? detectedCat
-      : 'PERDIR';
+      : 'EDARAN_INSTRUKSI';
 
   const rawChapters = Array.isArray(raw?.chapters) ? raw.chapters : [];
   const rawDictums = Array.isArray(raw?.dictums) ? raw.dictums : [];
+  const modelRawText = String(raw?.rawConvertedText || '').replace(/\s+$/, '');
+  const verificationText = (exactSourceText || modelRawText).toLowerCase();
 
-  let structureMode: 'BAB_PASAL' | 'DIKTUM' =
-    raw?.structureMode === 'DIKTUM' ? 'DIKTUM' : 'BAB_PASAL';
-  if (rawChapters.length === 0 && rawDictums.length > 0) {
-    structureMode = 'DIKTUM';
-  } else if (rawChapters.length > 0 && rawDictums.length === 0) {
+  let structureMode: 'BAB_PASAL' | 'DIKTUM' | 'TEKS_ASLI' = 'TEKS_ASLI';
+  if (conversionMode === 'RAW_TEXT_EXACT') {
+    structureMode = 'TEKS_ASLI';
+  } else if (conversionMode === 'BAB_PASAL') {
     structureMode = 'BAB_PASAL';
-  } else if (category === 'SK_DIREKTUR' || category === 'EDARAN_INSTRUKSI') {
-    if (rawChapters.length === 0) structureMode = 'DIKTUM';
+  } else if (conversionMode === 'DIKTUM') {
+    structureMode = 'DIKTUM';
+  } else {
+    const modelStruct = String(raw?.structureMode || '').toUpperCase();
+    const hasExplicitPasalInText = /\bpasal\s+\d+\b/i.test(verificationText);
+    const hasExplicitDiktumInText =
+      /\bmemutuskan\b/i.test(verificationText) && /\bkesatu\b/i.test(verificationText);
+
+    if (modelStruct === 'TEKS_ASLI') {
+      structureMode = 'TEKS_ASLI';
+    } else if (modelStruct === 'DIKTUM' && (rawDictums.length > 0 || hasExplicitDiktumInText)) {
+      structureMode = 'DIKTUM';
+    } else if (modelStruct === 'BAB_PASAL' && rawChapters.length > 0) {
+      // Guard: if the user uploaded a manual/pedoman/SOP without any Pasal, do NOT invent Pasals
+      if (
+        (category === 'EDARAN_INSTRUKSI' || category === 'LAINNYA') &&
+        verificationText.length > 0 &&
+        !hasExplicitPasalInText
+      ) {
+        structureMode = 'TEKS_ASLI';
+      } else {
+        structureMode = 'BAB_PASAL';
+      }
+    } else if (rawChapters.length > 0 && hasExplicitPasalInText) {
+      structureMode = 'BAB_PASAL';
+    } else if (rawDictums.length > 0 && hasExplicitDiktumInText) {
+      structureMode = 'DIKTUM';
+    } else {
+      structureMode = 'TEKS_ASLI';
+    }
   }
 
   const parsedYear = Number(raw?.year);
   const year =
-    Number.isInteger(parsedYear) && parsedYear >= 1950 && parsedYear <= 2100
+    Number.isInteger(parsedYear) && parsedYear >= 1945 && parsedYear <= 2100
       ? parsedYear
       : new Date().getFullYear();
 
-  const defaultHeading =
-    category === 'SK_DIREKTUR'
-      ? 'KEPUTUSAN DIREKTUR'
-      : category === 'EDARAN_INSTRUKSI'
-      ? 'INSTRUKSI DIREKTUR'
-      : category === 'LAINNYA'
-      ? 'PERATURAN PERUSAHAAN'
-      : 'PERATURAN DIREKTUR';
-
+  const defaultHeading = getDefaultHeadingForCategory(category);
   const documentHeading = String(raw?.documentHeading || defaultHeading).trim().toUpperCase();
+  const titleSubject = String(
+    raw?.titleSubject || fileName.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ')
+  )
+    .trim()
+    .toUpperCase();
+  const pageMargins = sanitizePageMargins(raw?.pageMargins);
+
+  if (structureMode === 'TEKS_ASLI') {
+    const docNumber = String(raw?.docNumber || '-').trim() || '-';
+    const numberLineDisplay = String(raw?.numberLineDisplay || '').trim().toUpperCase();
+    const verbatimText = (exactSourceText && exactSourceText.trim().length > 0
+      ? exactSourceText
+      : modelRawText || String(raw?.summaryNote || '')
+    )
+      .replace(/\s+$/, '')
+      .slice(0, 350_000);
+
+    const baseDoc: Record<string, any> = {
+      id: `legal-imp-${stamp}`,
+      category,
+      status: 'Draft',
+      structureMode: 'TEKS_ASLI',
+      kopLine1: '',
+      kopLine2: '',
+      kopAddress: '',
+      kopCity: '',
+      documentHeading,
+      institutionTitleLine: '',
+      docNumber,
+      year,
+      numberLineDisplay,
+      titleSubject,
+      summaryNote: String(
+        raw?.summaryNote || `Konversi teks asli dokumen ${fileName} (sesuai format/margin unggahan).`
+      ).trim(),
+      enactingOfficerHeading: '',
+      menimbang: [],
+      mengingat: [],
+      memperhatikan: [],
+      menetapkanText: '',
+      chapters: [],
+      dictums: [],
+      closingLocation: String(raw?.closingLocation || '').trim(),
+      closingDateText: String(raw?.closingDateText || '').trim(),
+      signerPositionLabel: String(raw?.signerPositionLabel || '').trim(),
+      signerName: String(raw?.signerName || '').trim(),
+      attachments: [],
+      convertedPlainText: verbatimText,
+      ...(pageMargins ? { pageMargins } : {}),
+      sourceFileName: fileName,
+      sourceMimeType: mimeType,
+      importedAt: nowIso,
+      createdBy: actorName,
+      createdByRole: actorRole,
+      createdAt: nowIso,
+      updatedBy: actorName,
+      updatedAt: nowIso,
+    };
+
+    const notes: string[] = Array.isArray(raw?.conversionNotes)
+      ? raw.conversionNotes.map((n: any) => String(n))
+      : [];
+    notes.unshift(
+      `[Konversi ${modelUsed}] Mode Teks Asli Sesuai Margin (tanpa penambahan Pasal/Konsiderans) · ${verbatimText.length.toLocaleString('id-ID')} karakter.`
+    );
+
+    return {
+      document: baseDoc,
+      stats: {
+        menimbangCount: 0,
+        mengingatCount: 0,
+        babCount: 0,
+        pasalCount: 0,
+        dictumCount: 0,
+        attachmentCount: 0,
+        textLength: verbatimText.length,
+        modelUsed,
+      },
+      conversionNotes: notes,
+    };
+  }
+
   const institutionTitleLine = String(
     raw?.institutionTitleLine || 'PERUSAHAAN UMUM DAERAH AIR MINUM TIRTA SAIYO'
   )
@@ -387,11 +672,6 @@ function normalizeParsedLegalProduct(params: {
   const docNumber = String(raw?.docNumber || '01').trim();
   const numberLineDisplay = String(
     raw?.numberLineDisplay || `NOMOR  ${docNumber}  TAHUN  ${year}`
-  )
-    .trim()
-    .toUpperCase();
-  const titleSubject = String(
-    raw?.titleSubject || fileName.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ')
   )
     .trim()
     .toUpperCase();
@@ -492,6 +772,7 @@ function normalizeParsedLegalProduct(params: {
     signerName: String(raw?.signerName || 'DIREKTUR PERUMDA TIRTA SAIYO').trim(),
     ...(raw?.signerNip ? { signerNip: String(raw.signerNip).trim() } : {}),
     attachments,
+    ...(pageMargins ? { pageMargins } : {}),
     ...(raw?.effectiveDate && /^\d{4}-\d{2}-\d{2}$/.test(String(raw.effectiveDate).trim())
       ? { effectiveDate: String(raw.effectiveDate).trim() }
       : {}),
@@ -506,10 +787,9 @@ function normalizeParsedLegalProduct(params: {
   };
 
   const synthesizedText = buildReadablePlainTextFromDoc(baseDoc);
-  const modelPlainText = String(raw?.rawConvertedText || '').trim();
   const convertedPlainText =
-    modelPlainText.length >= Math.max(200, Math.floor(synthesizedText.length * 0.7))
-      ? modelPlainText
+    modelRawText.length >= Math.max(200, Math.floor(synthesizedText.length * 0.7))
+      ? modelRawText
       : synthesizedText;
 
   baseDoc.convertedPlainText = convertedPlainText.slice(0, 350_000);
@@ -546,8 +826,9 @@ function normalizeParsedLegalProduct(params: {
 async function callGeminiLegalParse(params: {
   aiClient: GoogleGenAI;
   parts: any[];
+  systemInstruction: string;
 }): Promise<{ response: any; modelUsed: 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite' }> {
-  const { aiClient, parts } = params;
+  const { aiClient, parts, systemInstruction } = params;
 
   const runWithTimeout = async (
     model: 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite',
@@ -555,7 +836,7 @@ async function callGeminiLegalParse(params: {
     useThinking: boolean
   ) => {
     const config: any = {
-      systemInstruction: LEGAL_PARSE_SYSTEM_INSTRUCTION,
+      systemInstruction,
       responseMimeType: 'application/json',
     };
     if (useThinking) {
@@ -622,6 +903,7 @@ export async function handleParseLegalProductAction(
       actorRole,
       actorName = 'Super User',
       categoryHint = 'AUTO',
+      conversionMode = 'AUTO',
       fileName = 'produk-hukum',
       mimeType = 'application/pdf',
       fileSize = 0,
@@ -822,9 +1104,15 @@ export async function handleParseLegalProductAction(
       uploadedGeminiFileNameToDelete = geminiFileName;
     }
 
+    const safeConversionMode = ['AUTO', 'RAW_TEXT_EXACT', 'BAB_PASAL', 'DIKTUM'].includes(
+      String(conversionMode || '').toUpperCase()
+    )
+      ? String(conversionMode).toUpperCase()
+      : 'AUTO';
+
     let extractedTextInput =
       typeof plainText === 'string' && plainText.trim().length > 0
-        ? plainText.trim().slice(0, 400_000)
+        ? plainText.replace(/\s+$/, '').slice(0, 400_000)
         : '';
 
     if (!extractedTextInput && typeof docxBase64 === 'string' && docxBase64.length > 0) {
@@ -836,9 +1124,18 @@ export async function handleParseLegalProductAction(
           json: { error: 'Ukuran berkas DOCX melebihi batas maksimum 50 MB.' },
         };
       }
-      const docxRes = await mammoth.extractRawText({ buffer: docxBuf });
-      extractedTextInput = (docxRes.value || '').trim().slice(0, 400_000);
-      if (!extractedTextInput) {
+      const [htmlRes, rawRes] = await Promise.all([
+        mammoth.convertToHtml({ buffer: docxBuf }, { ignoreEmptyParagraphs: false }).catch(() => ({
+          value: '',
+        })),
+        mammoth.extractRawText({ buffer: docxBuf }).catch(() => ({ value: '' })),
+      ]);
+      const formattedFromHtml = convertMammothHtmlToPreservedText(htmlRes.value || '');
+      const rawFallback = String(rawRes.value || '').replace(/\s+$/, '');
+      extractedTextInput = (
+        formattedFromHtml.trim().length > 0 ? formattedFromHtml : rawFallback
+      ).slice(0, 400_000);
+      if (!extractedTextInput.trim()) {
         return {
           status: 400,
           json: { error: 'Tidak ada teks yang dapat dibaca dari file Word (.docx) tersebut.' },
@@ -846,10 +1143,19 @@ export async function handleParseLegalProductAction(
       }
     }
 
+    const isExactTextSourceAvailable =
+      safeConversionMode === 'RAW_TEXT_EXACT' && extractedTextInput.trim().length > 0;
+
     const promptText = buildLegalParsePrompt({
       fileName: String(fileName).slice(0, 200),
       categoryHint: String(categoryHint || 'AUTO'),
-      plainText: extractedTextInput || undefined,
+      conversionMode: safeConversionMode,
+      plainText: isExactTextSourceAvailable
+        ? `[CUPLIKAN AWAL DOKUMEN UNTUK DETEKSI JUDUL & KATEGORI — JANGAN MENULIS ULANG SELURUH ISI KE rawConvertedText]\n${extractedTextInput.slice(
+            0,
+            12_000
+          )}`
+        : extractedTextInput || undefined,
     });
 
     const parts: any[] = [{ text: promptText }];
@@ -902,6 +1208,10 @@ export async function handleParseLegalProductAction(
     const { response, modelUsed } = await callGeminiLegalParse({
       aiClient: activeAiClient,
       parts,
+      systemInstruction:
+        safeConversionMode === 'RAW_TEXT_EXACT'
+          ? VERBATIM_TEXT_SYSTEM_INSTRUCTION
+          : LEGAL_PARSE_SYSTEM_INSTRUCTION,
     });
 
     const rawText = response?.text || '';
@@ -919,6 +1229,8 @@ export async function handleParseLegalProductAction(
     const normalized = normalizeParsedLegalProduct({
       raw: rawJson,
       categoryHint: String(categoryHint || 'AUTO'),
+      conversionMode: safeConversionMode,
+      exactSourceText: extractedTextInput || undefined,
       actorName: String(actorName),
       actorRole: String(actorRole),
       fileName: String(fileName),
