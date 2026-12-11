@@ -5,6 +5,7 @@ import {
   Copy,
   Edit3,
   FileText,
+  GitBranch,
   Lock,
   Plus,
   Printer,
@@ -21,7 +22,9 @@ import {
   LegalProductDocument,
   LegalProductStatus,
 } from '../../types/legalProduct';
+import { SOPDocument } from '../../types/sop';
 import {
+  convertSopDocumentToLegalProduct,
   createBlankLegalProductDraft,
   deleteLegalProduct,
   duplicateLegalProduct,
@@ -32,9 +35,18 @@ import {
   seedOfficialLegalProductPresets,
   updateLegalProductStatus,
 } from '../../lib/legalProductEngine';
+import {
+  deleteSopDocument,
+  duplicateSopDocument,
+  saveSopDocument,
+  updateSopStatus,
+} from '../../lib/sopEngine';
 import { LegalProductDocumentView } from './LegalProductDocumentView';
 import { LegalProductBuilderModal } from './LegalProductBuilderModal';
 import { LegalProductUploadModal } from './LegalProductUploadModal';
+import { SOPPermenpanView } from '../sop/SOPPermenpanView';
+import { SOPBuilderModal } from '../sop/SOPBuilderModal';
+import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
 import { collectTableSearchText } from '../../lib/legalTableParser';
 
 export const LegalProductsModule: React.FC = () => {
@@ -45,8 +57,10 @@ export const LegalProductsModule: React.FC = () => {
   const actorRole = userProfile?.role || 'VIEWER';
 
   const [docsList, setDocsList] = useState<LegalProductDocument[]>([]);
+  const [sopDocs, setSopDocs] = useState<SOPDocument[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedCategory, setSelectedCategory] = useState<'ALL' | LegalProductCategory>('ALL');
+  const [sopOnlyFilter, setSopOnlyFilter] = useState(false);
   const [selectedStatus, setSelectedStatus] = useState<'ALL' | LegalProductStatus>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
@@ -60,6 +74,14 @@ export const LegalProductsModule: React.FC = () => {
     docItem: LegalProductDocument | null;
   }>({ isOpen: false, isNew: false, docItem: null });
 
+  const [sopBuilderState, setSopBuilderState] = useState<{
+    isOpen: boolean;
+    isNew: boolean;
+    sop: SOPDocument | null;
+  }>({ isOpen: false, isNew: false, sop: null });
+
+  const [printSop, setPrintSop] = useState<SOPDocument | null>(null);
+
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [confirmDeleteDoc, setConfirmDeleteDoc] = useState<LegalProductDocument | null>(null);
   const [isSeeding, setIsSeeding] = useState(false);
@@ -71,20 +93,13 @@ export const LegalProductsModule: React.FC = () => {
   const printableRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const unsub = onSnapshot(
+    const unsubLegal = onSnapshot(
       collection(db, 'legal_products'),
       (snap) => {
         const items = snap.docs.map((d) => ({
           id: d.id,
           ...(d.data() as Omit<LegalProductDocument, 'id'>),
         })) as LegalProductDocument[];
-        items.sort(
-          (a, b) =>
-            getLegalCategoryMeta(a.category).order -
-              getLegalCategoryMeta(b.category).order ||
-            (b.year || 0) - (a.year || 0) ||
-            (a.docNumber || '').localeCompare(b.docNumber || '')
-        );
         setDocsList(items);
         setIsLoading(false);
       },
@@ -93,13 +108,54 @@ export const LegalProductsModule: React.FC = () => {
         setIsLoading(false);
       }
     );
-    return () => unsub();
+
+    const unsubSop = onSnapshot(
+      collection(db, 'sop_documents'),
+      (snap) => {
+        const items = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<SOPDocument, 'id'>),
+        })) as SOPDocument[];
+        items.sort(
+          (a, b) =>
+            (a.group || '').localeCompare(b.group || '') ||
+            (a.sopNumber || '').localeCompare(b.sopNumber || '')
+        );
+        setSopDocs(items);
+      },
+      (err) => {
+        console.error('Failed to subscribe sop_documents in LegalProductsModule:', err);
+      }
+    );
+
+    return () => {
+      unsubLegal();
+      unsubSop();
+    };
   }, []);
 
+  const mergedDocs = useMemo(() => {
+    const mappedSops = sopDocs.map(convertSopDocumentToLegalProduct);
+    const combined = [...docsList, ...mappedSops];
+    combined.sort(
+      (a, b) =>
+        getLegalCategoryMeta(a.category).order -
+          getLegalCategoryMeta(b.category).order ||
+        (b.year || 0) - (a.year || 0) ||
+        (a.docNumber || '').localeCompare(b.docNumber || '')
+    );
+    return combined;
+  }, [docsList, sopDocs]);
+
   const roleVisibleDocs = useMemo(() => {
-    if (canManageLegal) return docsList;
-    return docsList.filter((d) => d.status === 'Berlaku / Disahkan');
-  }, [docsList, canManageLegal]);
+    if (canManageLegal) return mergedDocs;
+    return mergedDocs.filter((d) => d.status === 'Berlaku / Disahkan');
+  }, [mergedDocs, canManageLegal]);
+
+  const visibleSopCount = useMemo(
+    () => roleVisibleDocs.filter((d) => Boolean(d.linkedSop)).length,
+    [roleVisibleDocs]
+  );
 
   const countsByCategory = useMemo(() => {
     const map = new Map<LegalProductCategory, number>();
@@ -114,6 +170,7 @@ export const LegalProductsModule: React.FC = () => {
     const q = searchQuery.trim().toLowerCase();
     return roleVisibleDocs.filter((d) => {
       if (selectedCategory !== 'ALL' && d.category !== selectedCategory) return false;
+      if (sopOnlyFilter && !d.linkedSop) return false;
       if (canManageLegal && selectedStatus !== 'ALL' && d.status !== selectedStatus) {
         return false;
       }
@@ -135,12 +192,15 @@ export const LegalProductsModule: React.FC = () => {
         ),
         d.convertedPlainText || '',
         d.sourceFileName || '',
+        d.linkedSop?.group || '',
+        d.linkedSop?.ownerUnit || '',
+        ...(d.linkedSop?.steps || []).map((s) => s.activity),
       ]
         .join(' ')
         .toLowerCase();
       return bodyHaystack.includes(q);
     });
-  }, [roleVisibleDocs, selectedCategory, selectedStatus, searchQuery, canManageLegal]);
+  }, [roleVisibleDocs, selectedCategory, sopOnlyFilter, selectedStatus, searchQuery, canManageLegal]);
 
   const activeDoc = useMemo(() => {
     if (selectedDocId) {
@@ -210,9 +270,33 @@ export const LegalProductsModule: React.FC = () => {
     }
   };
 
+  const handleSaveSop = async (sop: SOPDocument) => {
+    await saveSopDocument(sop);
+    setSelectedDocId(`sop-legal-${sop.id}`);
+    setSopBuilderState({ isOpen: false, isNew: false, sop: null });
+    showToast('success', `SOP ${sop.sopNumber} berhasil disimpan dan tersinkron di Produk Hukum & Modul SOP.`);
+  };
+
+  const handleEditItem = (item: LegalProductDocument) => {
+    if (!canManageLegal) return;
+    if (item.linkedSop) {
+      setSopBuilderState({ isOpen: true, isNew: false, sop: item.linkedSop });
+      return;
+    }
+    setBuilderState({ isOpen: true, isNew: false, docItem: item });
+  };
+
   const handleTogglePublish = async (item: LegalProductDocument) => {
     if (!canManageLegal) return;
     try {
+      if (item.linkedSop) {
+        await updateSopStatus(item.linkedSop, 'Berlaku / Disahkan', actorName);
+        showToast(
+          'success',
+          `SOP ${item.linkedSop.sopNumber} disahkan dan dapat dilihat semua akun.`
+        );
+        return;
+      }
       await updateLegalProductStatus(item, 'Berlaku / Disahkan', actorName);
       const label = item.numberLineDisplay || item.titleSubject;
       showToast('success', `${label} disahkan dan dapat dilihat semua akun.`);
@@ -224,6 +308,18 @@ export const LegalProductsModule: React.FC = () => {
   const handleDuplicate = async (item: LegalProductDocument) => {
     if (!canManageLegal) return;
     try {
+      if (item.linkedSop) {
+        const count = sopDocs.filter((s) => s.group === item.linkedSop!.group).length;
+        const clonedSop = await duplicateSopDocument(
+          item.linkedSop,
+          actorName,
+          actorRole,
+          count
+        );
+        setSelectedDocId(`sop-legal-${clonedSop.id}`);
+        showToast('success', `Salinan SOP dibuat: ${clonedSop.sopNumber}.`);
+        return;
+      }
       const count = docsList.filter((d) => d.category === item.category).length;
       const cloned = await duplicateLegalProduct(item, actorName, actorRole, count);
       setSelectedDocId(cloned.id);
@@ -236,6 +332,14 @@ export const LegalProductsModule: React.FC = () => {
   const handleConfirmDelete = async () => {
     if (!canManageLegal || !confirmDeleteDoc) return;
     try {
+      if (confirmDeleteDoc.linkedSop) {
+        const num = confirmDeleteDoc.linkedSop.sopNumber;
+        await deleteSopDocument(confirmDeleteDoc.linkedSop.id);
+        if (selectedDocId === confirmDeleteDoc.id) setSelectedDocId(null);
+        setConfirmDeleteDoc(null);
+        showToast('success', `SOP ${num} berhasil dihapus dari Produk Hukum & Modul SOP.`);
+        return;
+      }
       const num = confirmDeleteDoc.numberLineDisplay;
       await deleteLegalProduct(confirmDeleteDoc.id);
       if (selectedDocId === confirmDeleteDoc.id) setSelectedDocId(null);
@@ -421,9 +525,10 @@ export const LegalProductsModule: React.FC = () => {
               <button
                 key={cat.id}
                 type="button"
-                onClick={() =>
-                  setSelectedCategory((curr) => (curr === cat.id ? 'ALL' : cat.id))
-                }
+                onClick={() => {
+                  setSopOnlyFilter(false);
+                  setSelectedCategory((curr) => (curr === cat.id ? 'ALL' : cat.id));
+                }}
                 className={`text-left border rounded-xl p-3 transition-colors flex flex-col justify-between gap-1.5 ${
                   isSelected
                     ? 'bg-slate-900 border-slate-900 text-white'
@@ -471,21 +576,44 @@ export const LegalProductsModule: React.FC = () => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari UU/PP/Perda/Perdir/SK, pedoman, atau isi teks..."
+              placeholder="Cari UU/PP/Perda/Perdir/SK, SOP PermenPAN-RB, atau isi teks..."
               className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-teal-500"
             />
           </div>
 
           <button
             type="button"
-            onClick={() => setSelectedCategory('ALL')}
+            onClick={() => {
+              setSelectedCategory('ALL');
+              setSopOnlyFilter(false);
+            }}
             className={`px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 border ${
-              selectedCategory === 'ALL'
+              selectedCategory === 'ALL' && !sopOnlyFilter
                 ? 'bg-slate-900 text-white border-slate-900'
                 : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
             }`}
           >
             Semua Jenis ({roleVisibleDocs.length})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (sopOnlyFilter) {
+                setSopOnlyFilter(false);
+              } else {
+                setSelectedCategory('EDARAN_INSTRUKSI');
+                setSopOnlyFilter(true);
+              }
+            }}
+            className={`px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 border inline-flex items-center gap-1.5 ${
+              sopOnlyFilter
+                ? 'bg-teal-700 text-white border-teal-700'
+                : 'bg-white text-teal-800 border-teal-300 hover:bg-teal-50'
+            }`}
+          >
+            <GitBranch className="w-3.5 h-3.5" />
+            Bagian SOP PermenPAN-RB ({visibleSopCount})
           </button>
         </div>
 
@@ -600,15 +728,24 @@ export const LegalProductsModule: React.FC = () => {
                     </div>
 
                     <div className="mt-1.5 text-[11px] text-slate-600">
-                      {catMeta.order}. {catMeta.shortLabel} ·{' '}
-                      {item.structureMode === 'TEKS_ASLI'
-                        ? `Teks Asli (${(item.convertedPlainText || '').length.toLocaleString(
-                            'id-ID'
-                          )} karakter)`
-                        : item.structureMode === 'BAB_PASAL'
-                        ? `${item.chapters?.length || 0} Bab`
-                        : `${item.dictums?.length || 0} Diktum`}
-                      {item.attachments?.length ? ` · ${item.attachments.length} Lampiran` : ''}
+                      {item.linkedSop ? (
+                        <>
+                          {catMeta.order}. SOP PermenPAN-RB · {item.linkedSop.group} ·{' '}
+                          {item.linkedSop.steps?.length || 0} Langkah
+                        </>
+                      ) : (
+                        <>
+                          {catMeta.order}. {catMeta.shortLabel} ·{' '}
+                          {item.structureMode === 'TEKS_ASLI'
+                            ? `Teks Asli (${(item.convertedPlainText || '').length.toLocaleString(
+                                'id-ID'
+                              )} karakter)`
+                            : item.structureMode === 'BAB_PASAL'
+                            ? `${item.chapters?.length || 0} Bab`
+                            : `${item.dictums?.length || 0} Diktum`}
+                          {item.attachments?.length ? ` · ${item.attachments.length} Lampiran` : ''}
+                        </>
+                      )}
                     </div>
 
                     {canManageLegal && (
@@ -618,9 +755,7 @@ export const LegalProductsModule: React.FC = () => {
                       >
                         <button
                           type="button"
-                          onClick={() =>
-                            setBuilderState({ isOpen: true, isNew: false, docItem: item })
-                          }
+                          onClick={() => handleEditItem(item)}
                           className="px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 border border-slate-200 rounded inline-flex items-center gap-1"
                         >
                           <Edit3 className="w-3 h-3" /> Sunting
@@ -663,15 +798,27 @@ export const LegalProductsModule: React.FC = () => {
                 <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="text-[11px] text-slate-500 font-medium">
-                      Tingkat {getLegalCategoryMeta(activeDoc.category).order} ·{' '}
-                      {getLegalCategoryMeta(activeDoc.category).label}
-                      {activeDoc.closingLocation && activeDoc.closingDateText
-                        ? ` · Ditetapkan ${activeDoc.closingLocation}, ${activeDoc.closingDateText}`
-                        : ''}
-                      {activeDoc.sourceFileName ? ` · Sumber: ${activeDoc.sourceFileName}` : ''}
+                      {activeDoc.linkedSop ? (
+                        <>
+                          Tingkat {getLegalCategoryMeta(activeDoc.category).order} · Bagian SOP
+                          (PermenPAN-RB 35/2012) · {activeDoc.linkedSop.group} · Unit:{' '}
+                          {activeDoc.linkedSop.ownerUnit}
+                        </>
+                      ) : (
+                        <>
+                          Tingkat {getLegalCategoryMeta(activeDoc.category).order} ·{' '}
+                          {getLegalCategoryMeta(activeDoc.category).label}
+                          {activeDoc.closingLocation && activeDoc.closingDateText
+                            ? ` · Ditetapkan ${activeDoc.closingLocation}, ${activeDoc.closingDateText}`
+                            : ''}
+                          {activeDoc.sourceFileName ? ` · Sumber: ${activeDoc.sourceFileName}` : ''}
+                        </>
+                      )}
                     </div>
                     <h3 className="text-sm font-bold text-slate-900 truncate">
-                      {activeDoc.structureMode === 'TEKS_ASLI'
+                      {activeDoc.linkedSop
+                        ? `${activeDoc.linkedSop.sopNumber} — ${activeDoc.linkedSop.title}`
+                        : activeDoc.structureMode === 'TEKS_ASLI'
                         ? activeDoc.titleSubject
                         : `${activeDoc.documentHeading} ${activeDoc.numberLineDisplay}`}
                     </h3>
@@ -688,7 +835,9 @@ export const LegalProductsModule: React.FC = () => {
                             : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
-                        {activeDoc.structureMode === 'TEKS_ASLI'
+                        {activeDoc.linkedSop
+                          ? 'Tampilan SOP Resmi'
+                          : activeDoc.structureMode === 'TEKS_ASLI'
                           ? 'Dokumen Sesuai Margin'
                           : 'Naskah Resmi'}
                       </button>
@@ -705,7 +854,9 @@ export const LegalProductsModule: React.FC = () => {
                       </button>
                     </div>
 
-                    {viewMode === 'official' && activeDoc.structureMode !== 'TEKS_ASLI' ? (
+                    {viewMode === 'official' &&
+                    !activeDoc.linkedSop &&
+                    activeDoc.structureMode !== 'TEKS_ASLI' ? (
                       <select
                         value={kopMode}
                         onChange={(e) =>
@@ -731,13 +882,7 @@ export const LegalProductsModule: React.FC = () => {
                     {canManageLegal && (
                       <button
                         type="button"
-                        onClick={() =>
-                          setBuilderState({
-                            isOpen: true,
-                            isNew: false,
-                            docItem: activeDoc,
-                          })
-                        }
+                        onClick={() => handleEditItem(activeDoc)}
                         className="px-3 py-1.5 border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                       >
                         <Edit3 className="w-3.5 h-3.5" /> Sunting
@@ -747,6 +892,10 @@ export const LegalProductsModule: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => {
+                        if (activeDoc.linkedSop) {
+                          setPrintSop(activeDoc.linkedSop);
+                          return;
+                        }
                         if (viewMode !== 'official') setViewMode('official');
                         window.setTimeout(handlePrintPdf, 80);
                       }}
@@ -779,9 +928,15 @@ export const LegalProductsModule: React.FC = () => {
                     viewMode === 'plain_text' ? 'hidden' : ''
                   }`}
                 >
-                  <div ref={printableRef}>
-                    <LegalProductDocumentView docItem={activeDoc} kopMode={kopMode} />
-                  </div>
+                  {activeDoc.linkedSop ? (
+                    <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-sm">
+                      <SOPPermenpanView sop={activeDoc.linkedSop} />
+                    </div>
+                  ) : (
+                    <div ref={printableRef}>
+                      <LegalProductDocumentView docItem={activeDoc} kopMode={kopMode} />
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -797,6 +952,41 @@ export const LegalProductsModule: React.FC = () => {
           onClose={() => setBuilderState({ isOpen: false, isNew: false, docItem: null })}
           onSave={handleSaveDoc}
         />
+      )}
+
+      {/* SOP Builder Modal untuk SOP PermenPAN-RB yang tersinkron */}
+      {canManageLegal && sopBuilderState.isOpen && sopBuilderState.sop && (
+        <SOPBuilderModal
+          initialSop={sopBuilderState.sop}
+          isNew={sopBuilderState.isNew}
+          existingCountInGroup={
+            sopDocs.filter((s) => s.group === sopBuilderState.sop?.group).length
+          }
+          actorName={actorName}
+          onClose={() => setSopBuilderState({ isOpen: false, isNew: false, sop: null })}
+          onSave={handleSaveSop}
+        />
+      )}
+
+      {/* Official Print / PDF Modal untuk SOP PermenPAN-RB (Flowchart otomatis Landscape) */}
+      {printSop && (
+        <DocumentPrintPreviewModal
+          isOpen={true}
+          onClose={() => setPrintSop(null)}
+          documentTitle={`STANDAR OPERASIONAL PROSEDUR (${printSop.group})`}
+          documentSubtitle={printSop.title}
+          documentNumber={printSop.sopNumber}
+          initialSignatory1Role="Kepala Satuan Pengawasan Intern"
+          initialSignatory2Role="Direktur Perumda Air Minum Tirta Saiyo"
+          defaultShowSignatory2={true}
+          maxSheetWidthClass="max-w-6xl"
+        >
+          {() => (
+            <div className="space-y-6">
+              <SOPPermenpanView sop={printSop} compactForPrint={true} />
+            </div>
+          )}
+        </DocumentPrintPreviewModal>
       )}
 
       {/* Upload & Convert to Text Modal (Superuser Only) */}
@@ -827,7 +1017,7 @@ export const LegalProductsModule: React.FC = () => {
               </div>
               <div>
                 <h4 className="text-sm font-bold text-slate-900">
-                  Hapus Produk Hukum?
+                  {confirmDeleteDoc.linkedSop ? 'Hapus Dokumen SOP?' : 'Hapus Produk Hukum?'}
                 </h4>
                 <p className="mt-1 text-xs text-slate-600 leading-relaxed">
                   Anda akan menghapus{' '}
@@ -835,6 +1025,8 @@ export const LegalProductsModule: React.FC = () => {
                     {confirmDeleteDoc.documentHeading} {confirmDeleteDoc.numberLineDisplay}
                   </span>{' '}
                   tentang {confirmDeleteDoc.titleSubject}.
+                  {confirmDeleteDoc.linkedSop &&
+                    ' Dokumen ini tersinkron dengan fitur SOP PermenPAN-RB dan akan terhapus di kedua modul.'}
                 </p>
               </div>
             </div>

@@ -147,7 +147,10 @@ export const SOPManagementModule: React.FC = () => {
     await saveSopDocument(docData);
     setSelectedSopId(docData.id);
     setBuilderState({ isOpen: false, isNew: false, sop: null });
-    showToast('success', `Dokumen ${docData.sopNumber} berhasil disimpan.`);
+    showToast(
+      'success',
+      `Dokumen ${docData.sopNumber} berhasil disimpan dan otomatis masuk ke Produk Hukum (Bagian SOP).`
+    );
   };
 
   const handleSeedPresets = async () => {
@@ -242,7 +245,7 @@ export const SOPManagementModule: React.FC = () => {
           </h2>
           <p className="text-xs text-slate-600 max-w-3xl leading-relaxed">
             {canManageSop
-              ? 'Kelola dokumen Standar Operasional Prosedur lengkap dengan Identitas Baku, 6 Unsur Kualifikasi, Flowchart Swimlane 5 Simbol, dan Mutu Baku. Hanya Kepala SPI & Admin Sistem yang memiliki hak buat/sunting.'
+              ? 'Kelola dokumen Standar Operasional Prosedur lengkap dengan Identitas Baku, 6 Unsur Kualifikasi, Flowchart Swimlane 5 Simbol (cetak otomatis Landscape), dan Mutu Baku. Seluruh SOP otomatis terintegrasi ke Produk Hukum bagian SOP.'
               : 'Pusat akses Standar Operasional Prosedur (SOP) resmi yang telah disahkan dan berlaku pada seluruh unit kerja Perumda Air Minum Tirta Saiyo.'}
           </p>
         </div>
@@ -616,7 +619,7 @@ export const SOPManagementModule: React.FC = () => {
         </div>
       )}
 
-      {/* Print / PDF Preview Modal Standar Tata Naskah Dinas */}
+      {/* Print / PDF Preview Modal Standar Tata Naskah Dinas (Flowchart Swimlane otomatis halaman Landscape) */}
       {printSop && (
         <DocumentPrintPreviewModal
           isOpen={true}
@@ -627,21 +630,10 @@ export const SOPManagementModule: React.FC = () => {
           initialSignatory1Role="Kepala Satuan Pengawasan Intern"
           initialSignatory2Role="Direktur Perumda Air Minum Tirta Saiyo"
           defaultShowSignatory2={true}
+          maxSheetWidthClass="max-w-6xl"
         >
           {() => (
             <div className="space-y-6">
-              <div className="text-center border-b-2 border-slate-900 pb-3">
-                <div className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                  STANDAR OPERASIONAL PROSEDUR (PERMENPAN-RB NOMOR 35 TAHUN 2012)
-                </div>
-                <div className="text-base font-bold text-slate-900 mt-1">
-                  {printSop.title}
-                </div>
-                <div className="text-xs font-mono font-semibold text-slate-700 mt-0.5">
-                  Nomor: {printSop.sopNumber} · Kelompok: {printSop.group}
-                </div>
-              </div>
-
               <SOPPermenpanView sop={printSop} compactForPrint={true} />
             </div>
           )}

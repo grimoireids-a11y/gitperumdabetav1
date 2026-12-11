@@ -1,3 +1,5 @@
+import { SOPDocument } from './sop';
+
 export type LegalProductCategory =
   | 'UNDANG_UNDANG'
   | 'PERATURAN_PEMERINTAH'
@@ -131,4 +133,8 @@ export interface LegalProductDocument {
   updatedBy: string;
   updatedAt: string;
   approvedAt?: string;
+
+  // Sinkronisasi otomatis dari fitur SOP PermenPAN-RB (koleksi sop_documents)
+  sourceSopId?: string;
+  linkedSop?: SOPDocument;
 }

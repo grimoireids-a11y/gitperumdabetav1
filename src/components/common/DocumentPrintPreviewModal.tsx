@@ -34,6 +34,7 @@ interface DocumentPrintPreviewModalProps {
   initialSignatory2Role?: string;
   defaultShowSignatory2?: boolean;
   defaultShowSignatory3?: boolean;
+  maxSheetWidthClass?: string;
   children: (config: DocumentSignatureConfig) => React.ReactNode;
 }
 
@@ -47,6 +48,7 @@ export const DocumentPrintPreviewModal: React.FC<DocumentPrintPreviewModalProps>
   initialSignatory2Role = 'Direktur Perumda Air Minum Tirta Saiyo',
   defaultShowSignatory2 = false,
   defaultShowSignatory3 = false,
+  maxSheetWidthClass = 'max-w-4xl',
   children,
 }) => {
   const { branding } = useAppBranding();
@@ -255,6 +257,17 @@ export const DocumentPrintPreviewModal: React.FC<DocumentPrintPreviewModalProps>
     const noPrints = clone.querySelectorAll('.no-print');
     noPrints.forEach((el) => el.remove());
 
+    // Auto-fit wide SOP flowchart tables into A4 Landscape printable width (~1036px at 96dpi with 10mm margins)
+    const landscapePrintableWidthPx = 1036;
+    const fitBoxes = clone.querySelectorAll<HTMLElement>('.sop-flowchart-fit-box[data-print-table-width]');
+    fitBoxes.forEach((box) => {
+      const tableWidth = parseFloat(box.getAttribute('data-print-table-width') || '0');
+      if (tableWidth > landscapePrintableWidthPx) {
+        const scale = Math.max(0.55, Math.min(1, landscapePrintableWidthPx / tableWidth));
+        box.style.setProperty('zoom', scale.toFixed(4));
+      }
+    });
+
     doc.open();
     doc.write(`
       <!DOCTYPE html>
@@ -268,6 +281,10 @@ export const DocumentPrintPreviewModal: React.FC<DocumentPrintPreviewModalProps>
               size: A4 portrait;
               margin: 1.5cm 2cm 2cm 2cm;
             }
+            @page sop-landscape {
+              size: A4 landscape;
+              margin: 10mm 10mm 10mm 10mm;
+            }
             body {
               margin: 0;
               padding: 0;
@@ -280,18 +297,49 @@ export const DocumentPrintPreviewModal: React.FC<DocumentPrintPreviewModalProps>
             .no-print {
               display: none !important;
             }
-            table {
+            .sop-landscape-page {
+              page: sop-landscape;
+              break-before: page !important;
+              page-break-before: always !important;
+              break-after: page !important;
+              page-break-after: always !important;
+              width: 100% !important;
+              max-width: none !important;
+            }
+            .sop-flowchart-scroll {
+              overflow: visible !important;
+            }
+            table:not(.sop-flowchart-table) {
               border-collapse: collapse !important;
               width: 100% !important;
               margin-top: 8px;
               margin-bottom: 8px;
             }
-            th, td {
+            table:not(.sop-flowchart-table) th,
+            table:not(.sop-flowchart-table) td {
               padding: 6px 8px !important;
             }
+            table.sop-flowchart-table {
+              border-collapse: collapse !important;
+              margin: 0 !important;
+            }
+            table.sop-flowchart-table thead {
+              display: table-header-group !important;
+            }
+            table.sop-flowchart-table tr {
+              break-inside: avoid !important;
+              page-break-inside: avoid !important;
+            }
+            table.sop-flowchart-table th,
+            table.sop-flowchart-table td {
+              border: 1px solid #334155 !important;
+            }
+            table.sop-flowchart-table td.sop-swimlane-cell {
+              padding: 0 !important;
+            }
             /* Default borders for data tables */
-            table:not(.borderless):not(.table-borderless) th,
-            table:not(.borderless):not(.table-borderless) td {
+            table:not(.borderless):not(.table-borderless):not(.sop-flowchart-table) th,
+            table:not(.borderless):not(.table-borderless):not(.sop-flowchart-table) td {
               border: 1px solid #64748b !important;
             }
             /* Borderless tables for metadata & signature layouts */
@@ -362,13 +410,22 @@ export const DocumentPrintPreviewModal: React.FC<DocumentPrintPreviewModalProps>
         <title>${documentTitle}</title>
         <style>
           @page WordSection1 {
-            size: 595.3pt 841.9pt; /* A4 */
+            size: 595.3pt 841.9pt; /* A4 Portrait */
             margin: 54pt 54pt 54pt 54pt;
             mso-header-margin: 36pt;
             mso-footer-margin: 36pt;
             mso-paper-source: 0;
           }
+          @page WordSectionLandscape {
+            size: 841.9pt 595.3pt; /* A4 Landscape */
+            mso-page-orientation: landscape;
+            margin: 36pt 36pt 36pt 36pt;
+            mso-header-margin: 24pt;
+            mso-footer-margin: 24pt;
+            mso-paper-source: 0;
+          }
           div.WordSection1 { page: WordSection1; }
+          div.sop-landscape-page { page: WordSectionLandscape; }
           body {
             font-family: Calibri, Arial, "Segoe UI", sans-serif;
             font-size: 11pt;
@@ -849,7 +906,7 @@ export const DocumentPrintPreviewModal: React.FC<DocumentPrintPreviewModalProps>
         <div className="flex-1 p-6 sm:p-10 overflow-y-auto bg-slate-100/70">
           <div
             id="printable-document-content"
-            className="max-w-4xl mx-auto bg-white p-8 sm:p-14 shadow-lg border border-slate-200 rounded-xl print:m-0 print:p-0 print:border-none print:shadow-none text-slate-900 font-serif leading-relaxed text-xs"
+            className={`${maxSheetWidthClass} mx-auto bg-white p-8 sm:p-12 shadow-lg border border-slate-200 rounded-xl print:m-0 print:p-0 print:border-none print:shadow-none text-slate-900 font-serif leading-relaxed text-xs`}
           >
             {/* KOP SURAT RESMI: MODE DIGITAL ATAU MANUAL */}
             {kopMode === 'digital' ? (

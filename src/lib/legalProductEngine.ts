@@ -7,12 +7,13 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
-import { stripUndefined } from './sopEngine';
+import { computeTotalDurationSummary, stripUndefined } from './sopEngine';
 import {
   LegalProductCategory,
   LegalProductDocument,
   LegalProductStatus,
 } from '../types/legalProduct';
+import { SOPDocument, SOPStatus } from '../types/sop';
 import {
   formatLegalTablesAsPlainText,
   unwrapLegalParagraphText,
@@ -122,12 +123,12 @@ export const LEGAL_PRODUCT_CATEGORIES: LegalProductCategoryMeta[] = [
     id: 'EDARAN_INSTRUKSI',
     order: 9,
     tierLabel: 'Internal BUMD',
-    label: 'Instruksi / SOP / Pedoman Kerja',
-    shortLabel: 'Instruksi / SOP / Pedoman',
-    defaultHeading: 'PEDOMAN KERJA / INSTRUKSI',
+    label: 'SOP / Instruksi / Pedoman Kerja',
+    shortLabel: 'SOP / Instruksi / Pedoman',
+    defaultHeading: 'STANDAR OPERASIONAL PROSEDUR / PEDOMAN KERJA',
     defaultStructure: 'TEKS_ASLI',
     description:
-      'Buku pedoman, panduan kerja, instruksi direktur, atau surat edaran operasional (dapat berbentuk teks langsung tanpa pasal).',
+      'Standar Operasional Prosedur (SOP PermenPAN-RB 35/2012 otomatis tersinkron), buku pedoman, panduan kerja, atau instruksi direktur.',
   },
   {
     id: 'LAINNYA',
@@ -704,7 +705,192 @@ export function buildOfficialLegalProductPresets(
   return [perdirKepegawaian, skTimOperasional];
 }
 
+export function mapSopStatusToLegalStatus(status: SOPStatus): LegalProductStatus {
+  switch (status) {
+    case 'Berlaku / Disahkan':
+      return 'Berlaku / Disahkan';
+    case 'Review Kepala SPI':
+      return 'Review';
+    case 'Diarsipkan':
+      return 'Dicabut / Diarsipkan';
+    case 'Draft':
+    default:
+      return 'Draft';
+  }
+}
+
+export function formatSopDocumentAsPlainText(sop: SOPDocument): string {
+  const lines: string[] = [];
+  const actorMap = new Map(
+    (sop.actors || []).map((a) => [a.id, a.name || a.shortLabel || 'Pelaksana'])
+  );
+
+  lines.push((sop.institutionName || 'PERUMDA AIR MINUM TIRTA SAIYO').toUpperCase());
+  lines.push(`UNIT PENGAMPU : ${sop.ownerUnit || '-'}`);
+  lines.push('================================================================');
+  lines.push('STANDAR OPERASIONAL PROSEDUR (SOP PERMENPAN-RB NO. 35 TAHUN 2012)');
+  lines.push(`NOMOR SOP       : ${sop.sopNumber || '-'}`);
+  lines.push(`JUDUL SOP       : ${sop.title || '-'}`);
+  lines.push(`KELOMPOK SOP    : ${sop.group || '-'}`);
+  lines.push(`STATUS          : ${sop.status || '-'}`);
+  lines.push(`TGL PEMBUATAN   : ${sop.createdDate || '-'}`);
+  lines.push(`TGL REVISI      : ${sop.revisionDate || '-'}`);
+  lines.push(`TGL EFEKTIF     : ${sop.effectiveDate || '-'}`);
+  lines.push(`REVISI KE       : ${sop.revisionNumber || '00'}`);
+  lines.push(`DISAHKAN OLEH   : ${sop.approvedByPosition || '-'} — ${sop.approvedByName || '-'}${sop.approvedByNip ? ` (NIP. ${sop.approvedByNip})` : ''}`);
+  if (sop.summaryObjective) {
+    lines.push('');
+    lines.push('TUJUAN / RINGKASAN:');
+    lines.push(sop.summaryObjective);
+  }
+
+  lines.push('');
+  lines.push('1. DASAR HUKUM:');
+  if (sop.legalBasis?.length) {
+    sop.legalBasis.forEach((item, idx) => lines.push(`   ${idx + 1}. ${item}`));
+  } else {
+    lines.push('   -');
+  }
+
+  lines.push('');
+  lines.push('2. KUALIFIKASI PELAKSANA:');
+  if (sop.executorQualifications?.length) {
+    sop.executorQualifications.forEach((item, idx) => lines.push(`   ${idx + 1}. ${item}`));
+  } else {
+    lines.push('   -');
+  }
+
+  lines.push('');
+  lines.push('3. KETERKAITAN:');
+  if (sop.relatedSops?.length) {
+    sop.relatedSops.forEach((item, idx) => lines.push(`   ${idx + 1}. ${item}`));
+  } else {
+    lines.push('   -');
+  }
+
+  lines.push('');
+  lines.push('4. PERALATAN / PERLENGKAPAN:');
+  if (sop.equipmentAndTools?.length) {
+    sop.equipmentAndTools.forEach((item, idx) => lines.push(`   ${idx + 1}. ${item}`));
+  } else {
+    lines.push('   -');
+  }
+
+  lines.push('');
+  lines.push(`5. PERINGATAN:`);
+  lines.push(`   ${sop.warnings || '-'}`);
+
+  lines.push('');
+  lines.push(`6. PENCATATAN DAN PENDATAAN:`);
+  lines.push(`   ${sop.recordingAndFiling || '-'}`);
+
+  lines.push('');
+  lines.push('PELAKSANA (SWIMLANE):');
+  (sop.actors || [])
+    .slice()
+    .sort((a, b) => a.order - b.order)
+    .forEach((a, idx) => {
+      lines.push(`   ${idx + 1}. ${a.name}${a.unitOrPosition ? ` (${a.unitOrPosition})` : ''}`);
+    });
+
+  lines.push('');
+  lines.push(
+    `URAIAN PROSEDUR & MUTU BAKU (${(sop.steps || []).length} Langkah | Est. Waktu: ${
+      sop.estimatedTotalDurationLabel || computeTotalDurationSummary(sop.steps || [])
+    }):`
+  );
+  (sop.steps || [])
+    .slice()
+    .sort((a, b) => a.stepNumber - b.stepNumber)
+    .forEach((step) => {
+      const actorName = actorMap.get(step.actorId) || '-';
+      lines.push(`   ${step.stepNumber}. [${actorName}] ${step.activity}`);
+      lines.push(
+        `      Kelengkapan: ${step.mutuBaku?.kelengkapan || '-'} | Waktu: ${
+          step.mutuBaku?.waktu || '-'
+        } | Output: ${step.mutuBaku?.output || '-'}`
+      );
+      if (step.symbolType === 'DECISION') {
+        lines.push(
+          `      Keputusan: ${step.branchYesLabel || 'Ya'} -> Langkah ${
+            step.branchYesTarget ?? step.stepNumber + 1
+          } | ${step.branchNoLabel || 'Tidak'} -> Langkah ${
+            step.branchNoTarget ?? Math.max(1, step.stepNumber - 1)
+          }`
+        );
+      }
+      if (step.notes) {
+        lines.push(`      Keterangan: ${step.notes}`);
+      }
+    });
+
+  if (sop.distributionUnits?.length) {
+    lines.push('');
+    lines.push(`DISTRIBUSI UNIT: ${sop.distributionUnits.join(', ')}`);
+  }
+
+  if (sop.revisions?.length) {
+    lines.push('');
+    lines.push('RIWAYAT REVISI:');
+    sop.revisions.forEach((r) => {
+      lines.push(`   - Rev. ${r.revisionNumber} (${r.date}): ${r.summary} [${r.updatedBy}]`);
+    });
+  }
+
+  return lines.join('\n').trim();
+}
+
+export function convertSopDocumentToLegalProduct(sop: SOPDocument): LegalProductDocument {
+  const yearMatch = (sop.effectiveDate || sop.createdDate || '').match(/\b(20\d{2}|19\d{2})\b/);
+  const parsedYear = yearMatch ? Number(yearMatch[1]) : new Date().getFullYear();
+
+  return {
+    id: `sop-legal-${sop.id}`,
+    category: 'EDARAN_INSTRUKSI',
+    status: mapSopStatusToLegalStatus(sop.status),
+    structureMode: 'TEKS_ASLI',
+    kopLine1: 'PEMERINTAH KABUPATEN PASAMAN',
+    kopLine2: sop.institutionName || 'PERUSAHAAN UMUM DAERAH AIR MINUM TIRTA SAIYO',
+    kopAddress:
+      'Jln. Pemandian Puti Sangka Bulan No. 12 Telp (0753) 20463 Fax (0753) 321899',
+    kopCity: 'LUBUK SIKAPING',
+    documentHeading: 'STANDAR OPERASIONAL PROSEDUR',
+    institutionTitleLine: sop.institutionName || 'PERUMDA AIR MINUM TIRTA SAIYO',
+    docNumber: sop.sopNumber || sop.id,
+    year: parsedYear,
+    numberLineDisplay: sop.sopNumber || `SOP/${parsedYear}`,
+    titleSubject: sop.title || 'Standar Operasional Prosedur',
+    summaryNote: sop.summaryObjective || `${sop.group} — ${sop.ownerUnit}`,
+    enactingOfficerHeading: sop.approvedByPosition || 'DIREKTUR PERUMDA AIR MINUM TIRTA SAIYO,',
+    menimbang: [],
+    mengingat: sop.legalBasis || [],
+    memperhatikan: [],
+    menetapkanText: sop.title || '',
+    chapters: [],
+    dictums: [],
+    closingLocation: 'Lubuk Sikaping',
+    closingDateText: sop.effectiveDate || sop.createdDate || '',
+    signerPositionLabel: sop.approvedByPosition || 'DIREKTUR,',
+    signerName: sop.approvedByName || '',
+    signerNip: sop.approvedByNip || '',
+    attachments: [],
+    convertedPlainText: formatSopDocumentAsPlainText(sop),
+    effectiveDate: sop.effectiveDate || sop.createdDate,
+    createdBy: sop.createdBy || 'Admin',
+    createdByRole: sop.createdByRole || 'ADMIN_SISTEM',
+    createdAt: sop.createdAt || new Date().toISOString(),
+    updatedBy: sop.updatedBy || sop.createdBy || 'Admin',
+    updatedAt: sop.updatedAt || sop.createdAt || new Date().toISOString(),
+    approvedAt: sop.approvedAt,
+    sourceSopId: sop.id,
+    linkedSop: sop,
+  };
+}
+
 export function formatLegalProductAsPlainText(docData: LegalProductDocument): string {
+  if (docData.linkedSop) {
+    return formatSopDocumentAsPlainText(docData.linkedSop);
+  }
   if (
     docData.structureMode === 'TEKS_ASLI' &&
     docData.convertedPlainText &&
@@ -824,8 +1010,10 @@ export async function saveLegalProduct(docData: LegalProductDocument): Promise<v
       typeof docData.convertedPlainText === 'string' && docData.convertedPlainText.trim()
         ? docData.convertedPlainText.replace(/\s+$/, '').slice(0, 350_000)
         : undefined;
+    const { linkedSop: _omitLinkedSop, ...persistableDoc } = docData;
+    void _omitLinkedSop;
     const cleanPayload = stripUndefined({
-      ...docData,
+      ...persistableDoc,
       convertedPlainText: safeConvertedPlainText,
       updatedAt: new Date().toISOString(),
     });

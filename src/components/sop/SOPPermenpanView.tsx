@@ -10,7 +10,7 @@ interface SOPPermenpanViewProps {
   showDistributionSection?: boolean;
 }
 
-const ACTOR_COL_WIDTH = 86;
+const DEFAULT_ACTOR_COL_WIDTH = 86;
 
 interface RowMetric {
   centerY: number;
@@ -31,26 +31,35 @@ function getSymbolHalfHeight(type: SOPSymbolType): number {
   }
 }
 
-function getSymbolHalfWidth(type: SOPSymbolType): number {
+function getSymbolHalfWidth(type: SOPSymbolType, actorColWidth: number): number {
+  const maxHalf = Math.max(16, Math.floor(actorColWidth / 2) - 5);
   switch (type) {
     case 'START_END':
-      return 25;
+      return Math.min(25, maxHalf);
     case 'PROCESS':
-      return 26;
+      return Math.min(26, maxHalf);
     case 'DECISION':
-      return 24;
+      return Math.min(24, maxHalf);
     case 'OFF_PAGE':
-      return 16;
+      return Math.min(16, maxHalf);
   }
 }
 
-export const SOPSymbolLegend: React.FC = () => {
+export const SOPSymbolLegend: React.FC<{ compactForPrint?: boolean }> = ({
+  compactForPrint = false,
+}) => {
   return (
-    <div className="border border-slate-300 bg-slate-50/70 rounded-lg px-3 py-2.5 text-[11px] text-slate-700">
-      <div className="font-semibold text-slate-900 mb-2 uppercase tracking-wide text-[10px]">
+    <div className="border border-slate-300 bg-slate-50/70 rounded-lg px-3 py-2 text-[10.5px] text-slate-700 avoid-break">
+      <div className="font-semibold text-slate-900 mb-1.5 uppercase tracking-wide text-[10px]">
         Keterangan 5 Simbol Baku Flowchart (PermenPAN-RB Nomor 35 Tahun 2012)
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+      <div
+        className={
+          compactForPrint
+            ? 'grid grid-cols-5 gap-2'
+            : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5'
+        }
+      >
         <div className="flex items-center gap-2">
           <svg width="38" height="22" viewBox="0 0 38 22" className="shrink-0">
             <rect x="3" y="3" width="32" height="16" rx="8" fill="#ecfdf5" stroke="#047857" strokeWidth="1.5" />
@@ -180,14 +189,40 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
     };
   }, [measureGeometry]);
 
-  const totalSwimlaneWidth = Math.max(ACTOR_COL_WIDTH, sortedActors.length * ACTOR_COL_WIDTH);
+  const actorColWidth = useMemo(() => {
+    if (!compactForPrint) return DEFAULT_ACTOR_COL_WIDTH;
+    const count = Math.max(1, sortedActors.length);
+    if (count <= 4) return 80;
+    if (count === 5) return 74;
+    if (count === 6) return 68;
+    return 62;
+  }, [compactForPrint, sortedActors.length]);
+
+  const totalSwimlaneWidth = Math.max(actorColWidth, sortedActors.length * actorColWidth);
+  const printColWidths = {
+    no: 30,
+    activity: 200,
+    kelengkapan: 112,
+    waktu: 68,
+    output: 112,
+    ket: 88,
+  };
+  const printTableWidthPx =
+    printColWidths.no +
+    printColWidths.activity +
+    totalSwimlaneWidth +
+    printColWidths.kelengkapan +
+    printColWidths.waktu +
+    printColWidths.output +
+    printColWidths.ket;
+
   const totalSlaLabel = sop.estimatedTotalDurationLabel || computeTotalDurationSummary(sortedSteps);
 
   const getStepCenter = (idx: number): { x: number; y: number } => {
     const step = sortedSteps[idx];
     const actorIdx = step ? actorIndexMap.get(step.actorId) ?? 0 : 0;
-    const x = (actorIdx + 0.5) * ACTOR_COL_WIDTH;
-    const y = rowMetrics[idx]?.centerY ?? idx * 74 + 37;
+    const x = (actorIdx + 0.5) * actorColWidth;
+    const y = rowMetrics[idx]?.centerY ?? idx * (compactForPrint ? 68 : 74) + (compactForPrint ? 34 : 37);
     return { x, y };
   };
 
@@ -199,7 +234,7 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
     sortedSteps.forEach((step: SOPStep, idx: number) => {
       const from = getStepCenter(idx);
       const fromHalfH = getSymbolHalfHeight(step.symbolType);
-      const fromHalfW = getSymbolHalfWidth(step.symbolType);
+      const fromHalfW = getSymbolHalfWidth(step.symbolType, actorColWidth);
 
       if (step.symbolType === 'DECISION') {
         // 1) Branch YA (default to next step)
@@ -257,7 +292,7 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
           const noIdx = stepIndexByNumber.get(step.branchNoTarget);
           if (noIdx !== undefined && noIdx !== idx) {
             const to = getStepCenter(noIdx);
-            const toHalfW = getSymbolHalfWidth(sortedSteps[noIdx].symbolType);
+            const toHalfW = getSymbolHalfWidth(sortedSteps[noIdx].symbolType, actorColWidth);
             const toHalfH = getSymbolHalfHeight(sortedSteps[noIdx].symbolType);
             const goLeft = to.x < from.x;
             const channelShift = 8 + (idx % 3) * 5;
@@ -361,15 +396,17 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
   const renderSymbolNode = (step: SOPStep, idx: number) => {
     const { x, y } = getStepCenter(idx);
     const labelText = String(step.stepNumber);
+    const halfW = getSymbolHalfWidth(step.symbolType, actorColWidth);
+    const isNarrow = actorColWidth < 74;
 
     switch (step.symbolType) {
       case 'START_END':
         return (
           <g key={`sym-${step.id}`}>
             <rect
-              x={x - 25}
+              x={x - halfW}
               y={y - 12}
-              width={50}
+              width={halfW * 2}
               height={24}
               rx={12}
               fill="#ecfdf5"
@@ -380,7 +417,7 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
               x={x}
               y={y + 3.5}
               textAnchor="middle"
-              fontSize="9.5"
+              fontSize={isNarrow ? '8.5' : '9.5'}
               fontWeight="700"
               fill="#065f46"
             >
@@ -392,9 +429,9 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
         return (
           <g key={`sym-${step.id}`}>
             <rect
-              x={x - 26}
+              x={x - halfW}
               y={y - 13}
-              width={52}
+              width={halfW * 2}
               height={26}
               rx={2}
               fill="#eff6ff"
@@ -405,11 +442,11 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
               x={x}
               y={y + 3.5}
               textAnchor="middle"
-              fontSize="9.5"
+              fontSize={isNarrow ? '8.5' : '9.5'}
               fontWeight="700"
               fill="#1e3a8a"
             >
-              Proses {labelText}
+              {isNarrow ? `P.${labelText}` : `Proses ${labelText}`}
             </text>
           </g>
         );
@@ -417,7 +454,7 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
         return (
           <g key={`sym-${step.id}`}>
             <polygon
-              points={`${x},${y - 17} ${x + 24},${y} ${x},${y + 17} ${x - 24},${y}`}
+              points={`${x},${y - 17} ${x + halfW},${y} ${x},${y + 17} ${x - halfW},${y}`}
               fill="#fffbeb"
               stroke="#b45309"
               strokeWidth="1.6"
@@ -426,7 +463,7 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
               x={x}
               y={y + 3.5}
               textAnchor="middle"
-              fontSize="9"
+              fontSize={isNarrow ? '8' : '9'}
               fontWeight="700"
               fill="#92400e"
             >
@@ -438,7 +475,7 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
         return (
           <g key={`sym-${step.id}`}>
             <polygon
-              points={`${x - 16},${y - 13} ${x + 16},${y - 13} ${x + 16},${y + 4} ${x},${y + 14} ${x - 16},${y + 4}`}
+              points={`${x - halfW},${y - 13} ${x + halfW},${y - 13} ${x + halfW},${y + 4} ${x},${y + 14} ${x - halfW},${y + 4}`}
               fill="#f5f3ff"
               stroke="#6d28d9"
               strokeWidth="1.6"
@@ -447,7 +484,7 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
               x={x}
               y={y + 2}
               textAnchor="middle"
-              fontSize="9"
+              fontSize={isNarrow ? '8' : '9'}
               fontWeight="700"
               fill="#5b21b6"
             >
@@ -623,49 +660,97 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
         </div>
       )}
 
-      {/* BLOK 2: MATRIKS PROSEDUR & FLOWCHART SWIMLANE */}
+      {/* BLOK 2: MATRIKS PROSEDUR & FLOWCHART SWIMLANE (HALAMAN KHUSUS LANDSCAPE SAAT CETAK) */}
       {showFlowchartSection && (
-        <div className="space-y-2.5">
+        <div
+          className={
+            compactForPrint
+              ? 'sop-landscape-page space-y-2.5 pt-1'
+              : 'space-y-2.5'
+          }
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
+              {compactForPrint && (
+                <div className="text-[10px] font-mono font-semibold text-slate-600 mb-0.5">
+                  {sop.sopNumber} · {sop.title} ({sop.group})
+                </div>
+              )}
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900">
-                Uraian Prosedur, Pelaksana (Flowchart Swimlane) & Mutu Baku
+                Uraian Prosedur, Pelaksana (Flowchart Swimlane) &amp; Mutu Baku
               </h4>
               <p className="text-[11px] text-slate-600">
                 Format Matriks Standar PermenPAN-RB Nomor 35 Tahun 2012 · {sortedSteps.length} Langkah Aktivitas · {sortedActors.length} Aktor Pelaksana
               </p>
             </div>
+            {compactForPrint && (
+              <span className="no-print text-[10px] font-semibold text-teal-800 bg-teal-50 border border-teal-200 px-2.5 py-1 rounded">
+                Halaman Khusus Landscape (A4 Mendatar saat Cetak / PDF)
+              </span>
+            )}
           </div>
 
-          <div className="overflow-x-auto border border-slate-800 bg-white">
-            <div className="relative min-w-max">
-              <table className="w-full border-collapse text-[11px]">
+          <div className="sop-flowchart-scroll overflow-x-auto border border-slate-800 bg-white">
+            <div
+              className="sop-flowchart-fit-box relative min-w-max"
+              data-print-table-width={compactForPrint ? printTableWidthPx : undefined}
+              style={compactForPrint ? { width: printTableWidthPx } : undefined}
+            >
+              <table
+                className="sop-flowchart-table w-full border-collapse text-[11px]"
+                style={
+                  compactForPrint
+                    ? { width: printTableWidthPx, tableLayout: 'fixed' }
+                    : undefined
+                }
+              >
                 <thead>
                   <tr className="bg-slate-100 text-slate-900 font-bold text-center">
                     <th
                       rowSpan={2}
-                      className="border-b border-r border-slate-800 px-2 py-2 w-9 align-middle"
+                      style={compactForPrint ? { width: printColWidths.no } : undefined}
+                      className="border-b border-r border-slate-800 px-1.5 py-2 w-9 align-middle"
                     >
                       No
                     </th>
                     <th
                       rowSpan={2}
-                      className="border-b border-r border-slate-800 px-2.5 py-2 min-w-[220px] max-w-[270px] align-middle text-left"
+                      style={compactForPrint ? { width: printColWidths.activity } : undefined}
+                      className={`border-b border-r border-slate-800 px-2 py-2 align-middle text-left ${
+                        compactForPrint ? '' : 'min-w-[220px] max-w-[270px]'
+                      }`}
                     >
                       Aktivitas / Uraian Kegiatan
                     </th>
                     <th
                       colSpan={Math.max(1, sortedActors.length)}
+                      style={compactForPrint ? { width: totalSwimlaneWidth } : undefined}
                       className="border-b border-r border-slate-800 px-2 py-1.5"
                     >
                       Pelaksana
                     </th>
-                    <th colSpan={3} className="border-b border-r border-slate-800 px-2 py-1.5">
+                    <th
+                      colSpan={3}
+                      style={
+                        compactForPrint
+                          ? {
+                              width:
+                                printColWidths.kelengkapan +
+                                printColWidths.waktu +
+                                printColWidths.output,
+                            }
+                          : undefined
+                      }
+                      className="border-b border-r border-slate-800 px-2 py-1.5"
+                    >
                       Mutu Baku
                     </th>
                     <th
                       rowSpan={2}
-                      className="border-b border-slate-800 px-2 py-2 min-w-[100px] max-w-[140px] align-middle"
+                      style={compactForPrint ? { width: printColWidths.ket } : undefined}
+                      className={`border-b border-slate-800 px-2 py-2 align-middle ${
+                        compactForPrint ? '' : 'min-w-[100px] max-w-[140px]'
+                      }`}
                     >
                       Ket.
                     </th>
@@ -674,19 +759,38 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
                     {sortedActors.map((actor) => (
                       <th
                         key={actor.id}
-                        style={{ width: ACTOR_COL_WIDTH, minWidth: ACTOR_COL_WIDTH, maxWidth: ACTOR_COL_WIDTH }}
-                        className="border-b border-r border-slate-800 px-1 py-1.5 leading-tight"
+                        style={{
+                          width: actorColWidth,
+                          minWidth: actorColWidth,
+                          maxWidth: actorColWidth,
+                        }}
+                        className="border-b border-r border-slate-800 px-1 py-1.5 leading-tight break-words"
                       >
                         {actor.shortLabel || actor.name}
                       </th>
                     ))}
-                    <th className="border-b border-r border-slate-800 px-2 py-1.5 min-w-[115px] max-w-[150px]">
+                    <th
+                      style={compactForPrint ? { width: printColWidths.kelengkapan } : undefined}
+                      className={`border-b border-r border-slate-800 px-1.5 py-1.5 ${
+                        compactForPrint ? '' : 'min-w-[115px] max-w-[150px]'
+                      }`}
+                    >
                       Kelengkapan
                     </th>
-                    <th className="border-b border-r border-slate-800 px-2 py-1.5 w-[76px]">
+                    <th
+                      style={compactForPrint ? { width: printColWidths.waktu } : undefined}
+                      className={`border-b border-r border-slate-800 px-1.5 py-1.5 ${
+                        compactForPrint ? '' : 'w-[76px]'
+                      }`}
+                    >
                       Waktu
                     </th>
-                    <th className="border-b border-r border-slate-800 px-2 py-1.5 min-w-[115px] max-w-[155px]">
+                    <th
+                      style={compactForPrint ? { width: printColWidths.output } : undefined}
+                      className={`border-b border-r border-slate-800 px-1.5 py-1.5 ${
+                        compactForPrint ? '' : 'min-w-[115px] max-w-[155px]'
+                      }`}
+                    >
                       Output
                     </th>
                   </tr>
@@ -698,12 +802,16 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
                       ref={(el) => {
                         rowRefs.current[idx] = el;
                       }}
-                      className="align-middle"
+                      className="align-middle break-inside-avoid"
                     >
-                      <td className="border-b border-r border-slate-300 px-2 py-3 text-center font-bold tabular-nums text-slate-800">
+                      <td className="border-b border-r border-slate-300 px-1.5 py-2.5 text-center font-bold tabular-nums text-slate-800">
                         {step.stepNumber}
                       </td>
-                      <td className="border-b border-r border-slate-300 px-2.5 py-3 text-slate-800 leading-relaxed min-w-[220px] max-w-[270px]">
+                      <td
+                        className={`border-b border-r border-slate-300 px-2 py-2.5 text-slate-800 leading-snug break-words ${
+                          compactForPrint ? 'text-[10.5px]' : 'min-w-[220px] max-w-[270px] leading-relaxed'
+                        }`}
+                      >
                         {step.activity}
                       </td>
 
@@ -712,12 +820,12 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
                         <td
                           key={`${step.id}-${actor.id}`}
                           style={{
-                            width: ACTOR_COL_WIDTH,
-                            minWidth: ACTOR_COL_WIDTH,
-                            maxWidth: ACTOR_COL_WIDTH,
+                            width: actorColWidth,
+                            minWidth: actorColWidth,
+                            maxWidth: actorColWidth,
                             height: compactForPrint ? 68 : 74,
                           }}
-                          className="border-b border-r border-slate-300 p-0 relative"
+                          className="sop-swimlane-cell border-b border-r border-slate-300 p-0 relative"
                         >
                           {idx === 0 && aIdx === 0 && (
                             <div
@@ -777,16 +885,16 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
                         </td>
                       ))}
 
-                      <td className="border-b border-r border-slate-300 px-2 py-2.5 text-slate-700 leading-snug">
+                      <td className="border-b border-r border-slate-300 px-1.5 py-2 text-slate-700 leading-snug text-[10.5px] break-words">
                         {step.mutuBaku?.kelengkapan || '-'}
                       </td>
-                      <td className="border-b border-r border-slate-300 px-2 py-2.5 text-center font-medium tabular-nums text-slate-800 whitespace-nowrap">
+                      <td className="border-b border-r border-slate-300 px-1.5 py-2 text-center font-medium tabular-nums text-slate-800 text-[10.5px] break-words">
                         {step.mutuBaku?.waktu || '-'}
                       </td>
-                      <td className="border-b border-r border-slate-300 px-2 py-2.5 text-slate-700 leading-snug">
+                      <td className="border-b border-r border-slate-300 px-1.5 py-2 text-slate-700 leading-snug text-[10.5px] break-words">
                         {step.mutuBaku?.output || '-'}
                       </td>
-                      <td className="border-b border-slate-300 px-2 py-2.5 text-slate-600 leading-snug text-[10.5px]">
+                      <td className="border-b border-slate-300 px-1.5 py-2 text-slate-600 leading-snug text-[10px] break-words">
                         {step.notes || '-'}
                       </td>
                     </tr>
@@ -796,7 +904,7 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
             </div>
           </div>
 
-          <SOPSymbolLegend />
+          <SOPSymbolLegend compactForPrint={compactForPrint} />
         </div>
       )}
 
