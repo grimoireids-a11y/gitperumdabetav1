@@ -1,4 +1,4 @@
-import { UserRole } from './audit';
+import { RKAAccountingScope, RKABalanceSheetGroup, UserRole } from './audit';
 
 export type FinanceAccountType = 'Aset' | 'Kewajiban' | 'Ekuitas' | 'Pendapatan' | 'Beban';
 
@@ -119,6 +119,9 @@ export interface FinanceTransaction {
   rkaSubProgramName?: string;
   rkaBudgetSnapshot?: number;
   rkaPrevRealizationSnapshot?: number;
+  rkaAccountingScope?: RKAAccountingScope;
+  rkaBalanceSheetGroup?: RKABalanceSheetGroup;
+  rkaCashFlowGroup?: FinanceCashFlowGroup;
   // Status & Approval
   status: FinanceTransactionStatus;
   attachments: FinanceAttachment[];

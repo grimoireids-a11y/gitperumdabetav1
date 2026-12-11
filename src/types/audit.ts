@@ -88,6 +88,12 @@ export interface RiskRegister {
 
 export type RKACategory = string;
 
+export type RKAAccountingScope = 'LABA_RUGI' | 'NERACA_ARUS_KAS';
+
+export type RKABalanceSheetGroup = 'ASET_LANCAR' | 'ASET_TETAP' | 'KEWAJIBAN' | 'EKUITAS';
+
+export type RKACashFlowCategory = 'Operasional' | 'Investasi' | 'Pendanaan';
+
 export const DEFAULT_RKA_CATEGORIES = [
   'Operasional & Produksi',
   'Distribusi & Pemeliharaan',
@@ -102,6 +108,9 @@ export interface RKACategoryItem {
   name: string;
   order?: number;
   isDefaultSeed?: boolean;
+  accountingScope?: RKAAccountingScope;
+  defaultBalanceSheetGroup?: RKABalanceSheetGroup;
+  defaultCashFlowGroup?: RKACashFlowCategory;
   createdBy?: string;
   createdAt?: string;
   updatedBy?: string;
@@ -112,6 +121,9 @@ export interface RKAGroupCategoryItem {
   id: string;
   name: string;
   order?: number;
+  accountingScope?: RKAAccountingScope;
+  defaultBalanceSheetGroup?: RKABalanceSheetGroup;
+  defaultCashFlowGroup?: RKACashFlowCategory;
   createdBy?: string;
   createdAt?: string;
   updatedBy?: string;
@@ -137,6 +149,9 @@ export interface RKAItem {
   code: string;
   entryType?: RKAEntryType; // 'BELANJA' (default legacy) vs 'PENDAPATAN' (Program Penghasil Uang)
   parentCategory?: string;
+  accountingScope?: RKAAccountingScope; // 'LABA_RUGI' (default) vs 'NERACA_ARUS_KAS' (dikecualikan dari Laba Rugi)
+  balanceSheetGroup?: RKABalanceSheetGroup; // Pos Neraca target jika NERACA_ARUS_KAS
+  cashFlowGroup?: RKACashFlowCategory; // Kelompok Arus Kas
   unitId: string;
   unitName: string;
   programName: string;
@@ -188,6 +203,9 @@ export interface RKASubItem {
   year: number;
   subCode: string;
   entryType?: RKAEntryType; // Inherits from parent RKA
+  accountingScope?: RKAAccountingScope; // Inherits from parent RKA / category
+  balanceSheetGroup?: RKABalanceSheetGroup;
+  cashFlowGroup?: RKACashFlowCategory;
   programName: string;
   executionMonth: string;
   locationUnitId?: string;
@@ -230,6 +248,7 @@ export interface RKARevisionRecord {
   subCode?: string;
   year: number;
   entryType: RKAEntryType;
+  accountingScope?: RKAAccountingScope;
   level: 'INDUK' | 'SUB';
   programName: string;
   revisionNumber: number;

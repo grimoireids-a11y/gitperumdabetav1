@@ -15,7 +15,12 @@ import {
   Package,
   Droplets,
 } from 'lucide-react';
-import { RKAItem, RKASubItem } from '../../types/audit';
+import {
+  RKACategoryItem,
+  RKAGroupCategoryItem,
+  RKAItem,
+  RKASubItem,
+} from '../../types/audit';
 import {
   FinanceCashBankAccount,
   FinanceGlobalFilter,
@@ -34,7 +39,12 @@ import {
   matchesGlobalFilter,
   resolveMonthScopedReceivablesPayables,
 } from '../../lib/financeEngine';
-import { getRkaBudgetBreakdown, resolveRkaEntryType } from '../../lib/rkaAnalytics';
+import {
+  RKA_BALANCE_SHEET_SHORT_LABELS,
+  getRkaBudgetBreakdown,
+  resolveRkaAccountingClassification,
+  resolveRkaEntryType,
+} from '../../lib/rkaAnalytics';
 import { FISCAL_MONTHS } from '../../lib/featureCatalog';
 
 export type FinanceSubTabId =
@@ -69,6 +79,8 @@ interface FinanceDashboardTabProps {
   receivablesPayables: FinanceReceivablePayable[];
   rkaItems: RKAItem[];
   rkaSubItems: RKASubItem[];
+  rkaCategories?: RKACategoryItem[];
+  rkaGroupCategories?: RKAGroupCategoryItem[];
   analysis: FinancialAnalysisResult;
   pdamSnapshots?: FinancePdamMonthlySnapshot[];
   inventory?: FinanceInventoryItem[];
@@ -85,6 +97,8 @@ export const FinanceDashboardTab: React.FC<FinanceDashboardTabProps> = ({
   receivablesPayables,
   rkaItems,
   rkaSubItems,
+  rkaCategories = [],
+  rkaGroupCategories = [],
   analysis,
   pdamSnapshots = [],
   inventory = [],
@@ -188,33 +202,61 @@ export const FinanceDashboardTab: React.FC<FinanceDashboardTabProps> = ({
         });
         const entryType = resolveRkaEntryType(r);
         const breakdown = getRkaBudgetBreakdown(r);
+        const classification = resolveRkaAccountingClassification(
+          r,
+          rkaCategories,
+          rkaGroupCategories
+        );
         return {
           rka: r,
           subCount: subs.length,
           abs,
           entryType,
           breakdown,
+          classification,
         };
       })
       .sort((a, b) => b.abs.budgetAmount - a.abs.budgetAmount);
-  }, [rkaItems, rkaSubItems, allTransactions, filter.year, filter.bidang, filter.unitId]);
+  }, [
+    rkaItems,
+    rkaSubItems,
+    rkaCategories,
+    rkaGroupCategories,
+    allTransactions,
+    filter.year,
+    filter.bidang,
+    filter.unitId,
+  ]);
 
   const rkaTotals = useMemo(() => {
     const base = {
       belanja: { pagu: 0, realized: 0, remaining: 0, count: 0 },
       pendapatan: { target: 0, realized: 0, remaining: 0, count: 0 },
+      labaRugiPendapatan: 0,
+      labaRugiBelanja: 0,
+      nonPlCount: 0,
+      nonPlBudget: 0,
+      nonPlRealized: 0,
     };
     rkaRows.forEach((row) => {
+      const isNonPl = row.classification.accountingScope === 'NERACA_ARUS_KAS';
       if (row.entryType === 'PENDAPATAN') {
         base.pendapatan.target += row.abs.budgetAmount;
         base.pendapatan.realized += row.abs.totalRealization;
         base.pendapatan.remaining += row.abs.remainingBudget;
         base.pendapatan.count += 1;
+        if (!isNonPl) base.labaRugiPendapatan += row.abs.budgetAmount;
       } else {
         base.belanja.pagu += row.abs.budgetAmount;
         base.belanja.realized += row.abs.totalRealization;
         base.belanja.remaining += row.abs.remainingBudget;
         base.belanja.count += 1;
+        if (!isNonPl) base.labaRugiBelanja += row.abs.budgetAmount;
+      }
+      if (isNonPl) {
+        base.nonPlCount += 1;
+        base.nonPlBudget += row.abs.budgetAmount;
+        base.nonPlRealized += row.abs.totalRealization;
       }
     });
     const belanjaPct =
@@ -229,7 +271,7 @@ export const FinanceDashboardTab: React.FC<FinanceDashboardTabProps> = ({
       ...base,
       belanjaPct,
       pendapatanPct,
-      proyeksiNet: base.pendapatan.target - base.belanja.pagu,
+      proyeksiNet: base.labaRugiPendapatan - base.labaRugiBelanja,
     };
   }, [rkaRows]);
 
@@ -769,15 +811,29 @@ export const FinanceDashboardTab: React.FC<FinanceDashboardTabProps> = ({
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                <span className="text-slate-600 font-medium">Proyeksi Surplus / (Defisit) RKA</span>
-                <span
-                  className={`font-bold font-mono tabular-nums ${
-                    rkaTotals.proyeksiNet >= 0 ? 'text-emerald-800' : 'text-rose-700'
-                  }`}
-                >
-                  {formatRp(rkaTotals.proyeksiNet)}
-                </span>
+              <div className="pt-2 border-t border-slate-100 space-y-1.5 text-[11px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-600 font-medium">
+                    Proyeksi Laba / (Rugi) RKA <span className="text-[10px] text-slate-400">(Khusus Laba Rugi)</span>
+                  </span>
+                  <span
+                    className={`font-bold font-mono tabular-nums ${
+                      rkaTotals.proyeksiNet >= 0 ? 'text-emerald-800' : 'text-rose-700'
+                    }`}
+                  >
+                    {formatRp(rkaTotals.proyeksiNet)}
+                  </span>
+                </div>
+                {rkaTotals.nonPlCount > 0 && (
+                  <div className="flex items-center justify-between gap-2 px-2 py-1.5 bg-indigo-50/70 border border-indigo-200/80 rounded-lg text-[10px]">
+                    <span className="font-semibold text-indigo-950">
+                      Non-Laba Rugi → Neraca &amp; Arus Kas ({rkaTotals.nonPlCount} pos)
+                    </span>
+                    <span className="font-bold font-mono tabular-nums text-indigo-900">
+                      {formatRp(rkaTotals.nonPlBudget)}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -845,10 +901,10 @@ export const FinanceDashboardTab: React.FC<FinanceDashboardTabProps> = ({
                   </td>
                 </tr>
               ) : (
-                rkaRows.slice(0, 14).map(({ rka, abs, entryType, breakdown }) => (
+                rkaRows.slice(0, 14).map(({ rka, abs, entryType, breakdown, classification }) => (
                   <tr key={rka.id} className="hover:bg-slate-50/80">
                     <td className="py-2.5 px-3">
-                      <div className="font-mono text-[11px] font-bold text-slate-800">
+                      <div className="font-mono text-[11px] font-bold text-slate-800 flex flex-wrap items-center gap-1">
                         <span className={entryType === 'PENDAPATAN' ? 'text-teal-700' : 'text-emerald-800'}>
                           {rka.code}
                         </span>
@@ -863,6 +919,15 @@ export const FinanceDashboardTab: React.FC<FinanceDashboardTabProps> = ({
                           </>
                         )}
                         <span className="text-slate-400 font-sans font-normal"> · {rka.status}</span>
+                        {classification.accountingScope === 'NERACA_ARUS_KAS' && (
+                          <span className="px-1.5 py-0.5 text-[10px] font-sans font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-xs">
+                            Non-LR ·{' '}
+                            {classification.balanceSheetGroup
+                              ? RKA_BALANCE_SHEET_SHORT_LABELS[classification.balanceSheetGroup]
+                              : 'Neraca'}{' '}
+                            · Kas {classification.cashFlowGroup}
+                          </span>
+                        )}
                       </div>
                       <div className="font-medium text-slate-900 line-clamp-1">
                         {rka.programName}

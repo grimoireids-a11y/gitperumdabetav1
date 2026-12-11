@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Plus,
   Search,
@@ -16,7 +16,14 @@ import {
 } from 'lucide-react';
 import { doc, writeBatch } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
-import { RKAItem, RKASubItem, Unit } from '../../types/audit';
+import {
+  RKABalanceSheetGroup,
+  RKACategoryItem,
+  RKAGroupCategoryItem,
+  RKAItem,
+  RKASubItem,
+  Unit,
+} from '../../types/audit';
 import {
   FinanceAccount,
   FinanceAttachment,
@@ -45,7 +52,12 @@ import {
   resolveMonthScopedCoa,
   sanitizeFirestoreRecord,
 } from '../../lib/financeEngine';
-import { resolveRkaEntryType } from '../../lib/rkaAnalytics';
+import {
+  RKA_BALANCE_SHEET_SHORT_LABELS,
+  RKA_CASH_FLOW_LABELS,
+  resolveRkaAccountingClassification,
+  resolveRkaEntryType,
+} from '../../lib/rkaAnalytics';
 import {
   FinanceActor,
   FinancePermissions,
@@ -65,6 +77,8 @@ interface FinanceTransactionsTabProps {
   periodCloses: FinancePeriodClose[];
   rkaItems: RKAItem[];
   rkaSubItems: RKASubItem[];
+  rkaCategories?: RKACategoryItem[];
+  rkaGroupCategories?: RKAGroupCategoryItem[];
   units: Unit[];
   actor: FinanceActor;
   permissions: FinancePermissions;
@@ -81,6 +95,8 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
   periodCloses,
   rkaItems,
   rkaSubItems,
+  rkaCategories = [],
+  rkaGroupCategories = [],
   units,
   actor,
   permissions,
@@ -131,19 +147,6 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
   const [actionNotes, setActionNotes] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<FinanceTransaction | null>(null);
 
-  const eligibleCoaList = useMemo(() => {
-    const targetTypes = isReceipt
-      ? ['Pendapatan', 'Aset', 'Kewajiban', 'Ekuitas']
-      : ['Beban', 'Aset', 'Kewajiban', 'Ekuitas'];
-    const scopedAccounts = resolveMonthScopedCoa(accounts, filter.year, filter.month).accounts;
-    const scoped = scopedAccounts.filter(
-      (a) => a.isActive !== false && targetTypes.includes(a.type)
-    );
-    return (scoped.length > 0 ? scoped : scopedAccounts.filter((a) => targetTypes.includes(a.type))).sort(
-      (a, b) => a.code.localeCompare(b.code)
-    );
-  }, [accounts, isReceipt, filter.year, filter.month]);
-
   const txYear = useMemo(() => {
     const parsed = parseInt(transactionDate.slice(0, 4), 10);
     return Number.isFinite(parsed) ? parsed : new Date().getFullYear();
@@ -179,6 +182,96 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
     () => rkaSubItems.find((s) => s.id === rkaSubId) || null,
     [rkaSubItems, rkaSubId]
   );
+
+  const selectedRkaClassification = useMemo(() => {
+    if (!selectedParentRka) return null;
+    return resolveRkaAccountingClassification(
+      selectedParentRka,
+      rkaCategories,
+      rkaGroupCategories
+    );
+  }, [selectedParentRka, rkaCategories, rkaGroupCategories]);
+
+  const isSelectedRkaNonPl =
+    selectedRkaClassification?.accountingScope === 'NERACA_ARUS_KAS';
+
+  const pickBestBalanceSheetCoa = (
+    bsGroup: RKABalanceSheetGroup | undefined,
+    coaPool: FinanceAccount[]
+  ): FinanceAccount | undefined => {
+    const nonCashPool = coaPool.filter((a) => a.cashFlowGroup !== 'Kas');
+    const candidates = nonCashPool.length > 0 ? nonCashPool : coaPool;
+    if (bsGroup === 'ASET_TETAP') {
+      return (
+        candidates.find(
+          (a) =>
+            a.type === 'Aset' &&
+            !(a.subCategory || '').toLowerCase().includes('lancar') &&
+            !(a.name || '').toLowerCase().includes('akumulasi')
+        ) || candidates.find((a) => a.type === 'Aset')
+      );
+    }
+    if (bsGroup === 'ASET_LANCAR') {
+      return (
+        candidates.find(
+          (a) =>
+            a.type === 'Aset' &&
+            (a.subCategory || '').toLowerCase().includes('lancar') &&
+            !(a.name || '').toLowerCase().includes('penyisihan')
+        ) || candidates.find((a) => a.type === 'Aset')
+      );
+    }
+    if (bsGroup === 'KEWAJIBAN') {
+      return candidates.find((a) => a.type === 'Kewajiban');
+    }
+    if (bsGroup === 'EKUITAS') {
+      return candidates.find((a) => a.type === 'Ekuitas');
+    }
+    return candidates[0];
+  };
+
+  const eligibleCoaList = useMemo(() => {
+    const targetTypes = isSelectedRkaNonPl
+      ? ['Aset', 'Kewajiban', 'Ekuitas']
+      : isReceipt
+      ? ['Pendapatan', 'Aset', 'Kewajiban', 'Ekuitas']
+      : ['Beban', 'Aset', 'Kewajiban', 'Ekuitas'];
+    const scopedAccounts = resolveMonthScopedCoa(accounts, filter.year, filter.month).accounts;
+    const activeScoped = scopedAccounts.filter(
+      (a) => a.isActive !== false && targetTypes.includes(a.type)
+    );
+    const pool =
+      activeScoped.length > 0
+        ? activeScoped
+        : scopedAccounts.filter((a) => targetTypes.includes(a.type));
+
+    if (isSelectedRkaNonPl) {
+      const nonCash = pool.filter((a) => a.cashFlowGroup !== 'Kas');
+      const finalPool = nonCash.length > 0 ? nonCash : pool;
+      return [...finalPool].sort((a, b) => a.code.localeCompare(b.code));
+    }
+    return [...pool].sort((a, b) => a.code.localeCompare(b.code));
+  }, [accounts, isReceipt, isSelectedRkaNonPl, filter.year, filter.month]);
+
+  useEffect(() => {
+    if (!isModalOpen || !isSelectedRkaNonPl) return;
+    const currentCoa = eligibleCoaList.find((a) => a.id === coaId);
+    if (!currentCoa) {
+      const recommended = pickBestBalanceSheetCoa(
+        selectedRkaClassification?.balanceSheetGroup,
+        eligibleCoaList
+      );
+      if (recommended) {
+        setCoaId(recommended.id);
+      }
+    }
+  }, [
+    isModalOpen,
+    isSelectedRkaNonPl,
+    selectedRkaClassification?.balanceSheetGroup,
+    eligibleCoaList,
+    coaId,
+  ]);
 
   // Real-time RKA Absorption panel inside form
   const formRkaAbsorption = useMemo(() => {
@@ -536,7 +629,23 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
       const txId = editingTx?.id || `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const selectedUnit = units.find((u) => u.id === unitId);
       const selectedCb = cashBankAccounts.find((c) => c.id === cashBankId);
-      const selectedCoa = eligibleCoaList.find((a) => a.id === coaId);
+      const selectedCoa =
+        eligibleCoaList.find((a) => a.id === coaId) ||
+        accounts.find((a) => a.id === coaId);
+
+      if (
+        isSelectedRkaNonPl &&
+        selectedCoa &&
+        (selectedCoa.type === 'Pendapatan' || selectedCoa.type === 'Beban')
+      ) {
+        setFeedback({
+          type: 'error',
+          message:
+            'Pos RKA terpilih berklasifikasi Non-Laba Rugi (Neraca & Arus Kas). Gunakan Kode Rekening Neraca (Aset, Kewajiban, atau Ekuitas), bukan akun Pendapatan/Beban.',
+        });
+        setSubmitting(false);
+        return;
+      }
 
       const shouldAutoPost =
         submitStatus === 'Disetujui / Diposting' && permissions.canApprove;
@@ -579,6 +688,12 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
         rkaSubProgramName: selectedSubRka ? selectedSubRka.programName : undefined,
         rkaBudgetSnapshot: formRkaAbsorption?.budgetAmount,
         rkaPrevRealizationSnapshot: formRkaAbsorption?.previousRealization,
+        rkaAccountingScope: selectedRkaClassification?.accountingScope,
+        rkaBalanceSheetGroup:
+          selectedRkaClassification?.accountingScope === 'NERACA_ARUS_KAS'
+            ? selectedRkaClassification.balanceSheetGroup
+            : undefined,
+        rkaCashFlowGroup: selectedRkaClassification?.cashFlowGroup,
         status: finalStatus,
         attachments,
         duplicateKey: buildDuplicateKey({
@@ -947,17 +1062,41 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
                         {tx.coaCode} · {tx.coaName}
                       </div>
                     </td>
-                    <td className="py-2.5 px-3 max-w-[210px]">
+                    <td className="py-2.5 px-3 max-w-[220px]">
                       {tx.rkaCode ? (
-                        <div>
-                          <div className="font-mono text-[11px] font-bold text-teal-800">
-                            {tx.rkaCode}
-                            {tx.rkaSubCode ? ` › ${tx.rkaSubCode}` : ''}
-                          </div>
-                          <div className="text-[11px] text-slate-600 line-clamp-2">
-                            {tx.rkaSubProgramName || tx.rkaProgramName}
-                          </div>
-                        </div>
+                        (() => {
+                          const linkedRka = rkaItems.find((r) => r.id === tx.rkaId);
+                          const txCls = linkedRka
+                            ? resolveRkaAccountingClassification(
+                                linkedRka,
+                                rkaCategories,
+                                rkaGroupCategories
+                              )
+                            : null;
+                          const isNonPl =
+                            tx.rkaAccountingScope === 'NERACA_ARUS_KAS' ||
+                            txCls?.accountingScope === 'NERACA_ARUS_KAS';
+                          const bsGroup = tx.rkaBalanceSheetGroup || txCls?.balanceSheetGroup;
+                          const cfGroup = tx.rkaCashFlowGroup || txCls?.cashFlowGroup;
+                          return (
+                            <div>
+                              <div className="font-mono text-[11px] font-bold text-teal-800">
+                                {tx.rkaCode}
+                                {tx.rkaSubCode ? ` › ${tx.rkaSubCode}` : ''}
+                              </div>
+                              <div className="text-[11px] text-slate-600 line-clamp-2">
+                                {tx.rkaSubProgramName || tx.rkaProgramName}
+                              </div>
+                              {isNonPl && (
+                                <div className="mt-1 inline-block px-1.5 py-0.5 text-[10px] font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-xs">
+                                  Non-LR ·{' '}
+                                  {bsGroup ? RKA_BALANCE_SHEET_SHORT_LABELS[bsGroup] : 'Neraca'} · Kas{' '}
+                                  {cfGroup || 'Investasi'}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()
                       ) : (
                         <span className="text-[11px] text-slate-400">Non-RKA / Umum</span>
                       )}
@@ -1210,11 +1349,20 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
                     Akun COA (Kode Rekening) *
+                    {isSelectedRkaNonPl && (
+                      <span className="ml-1.5 text-[10px] font-bold text-indigo-700">
+                        (Khusus Akun Neraca)
+                      </span>
+                    )}
                   </label>
                   <select
                     value={coaId}
                     onChange={(e) => setCoaId(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                    className={`w-full px-3 py-2 border rounded-lg ${
+                      isSelectedRkaNonPl
+                        ? 'bg-indigo-50/50 border-indigo-300 font-semibold text-indigo-950'
+                        : 'bg-white border-slate-300'
+                    }`}
                   >
                     <option value="">-- Pilih Kode Rekening Akun --</option>
                     {eligibleCoaList.map((a) => (
@@ -1278,22 +1426,63 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
                     <select
                       value={rkaId}
                       onChange={(e) => {
-                        setRkaId(e.target.value);
+                        const nextId = e.target.value;
+                        setRkaId(nextId);
                         setRkaSubId('');
-                        const found = rkaItems.find((r) => r.id === e.target.value);
+                        const found = rkaItems.find((r) => r.id === nextId);
                         if (found) {
                           setBidangName(found.category);
                           if (found.unitId) setUnitId(found.unitId);
+                          const cls = resolveRkaAccountingClassification(
+                            found,
+                            rkaCategories,
+                            rkaGroupCategories
+                          );
+                          if (cls.accountingScope === 'NERACA_ARUS_KAS') {
+                            const scopedAccounts = resolveMonthScopedCoa(
+                              accounts,
+                              filter.year,
+                              filter.month
+                            ).accounts.filter(
+                              (a) =>
+                                a.isActive !== false &&
+                                (a.type === 'Aset' ||
+                                  a.type === 'Kewajiban' ||
+                                  a.type === 'Ekuitas')
+                            );
+                            const recommended = pickBestBalanceSheetCoa(
+                              cls.balanceSheetGroup,
+                              scopedAccounts
+                            );
+                            if (recommended) {
+                              setCoaId(recommended.id);
+                            }
+                          }
                         }
                       }}
                       className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
                     >
                       <option value="">-- Non-RKA / Tidak Terkait Pos RKA --</option>
-                      {availableRkaParents.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.code} - {r.programName} ({formatRp(r.budgetAmount)})
-                        </option>
-                      ))}
+                      {availableRkaParents.map((r) => {
+                        const cls = resolveRkaAccountingClassification(
+                          r,
+                          rkaCategories,
+                          rkaGroupCategories
+                        );
+                        const scopeTag =
+                          cls.accountingScope === 'NERACA_ARUS_KAS'
+                            ? ` [Non-LR · ${
+                                cls.balanceSheetGroup
+                                  ? RKA_BALANCE_SHEET_SHORT_LABELS[cls.balanceSheetGroup]
+                                  : 'Neraca'
+                              } & Arus Kas]`
+                            : '';
+                        return (
+                          <option key={r.id} value={r.id}>
+                            {r.code} - {r.programName} ({formatRp(r.budgetAmount)}){scopeTag}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
 
@@ -1316,6 +1505,31 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
                     </select>
                   </div>
                 </div>
+
+                {isSelectedRkaNonPl && selectedRkaClassification && (
+                  <div className="p-2.5 bg-indigo-50 border border-indigo-200 rounded-lg text-[11px] text-indigo-950 space-y-1">
+                    <div className="font-bold flex flex-wrap items-center gap-2">
+                      <span>Pos RKA Non-Laba Rugi — Masuk Neraca &amp; Arus Kas</span>
+                      <span className="px-1.5 py-0.5 text-[10px] font-bold bg-white border border-indigo-200 rounded-xs">
+                        Pos Neraca:{' '}
+                        {selectedRkaClassification.balanceSheetGroup
+                          ? RKA_BALANCE_SHEET_SHORT_LABELS[
+                              selectedRkaClassification.balanceSheetGroup
+                            ]
+                          : 'Neraca'}
+                      </span>
+                      <span className="px-1.5 py-0.5 text-[10px] font-bold bg-white border border-indigo-200 rounded-xs">
+                        {RKA_CASH_FLOW_LABELS[selectedRkaClassification.cashFlowGroup]}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-indigo-900 leading-relaxed">
+                      Transaksi ini <strong>dikecualikan dari Laporan Laba Rugi Perusahaan</strong>.
+                      Pilihan Akun COA lawan otomatis dibatasi hanya pada rekening{' '}
+                      <strong>Neraca (Aset / Kewajiban / Ekuitas)</strong> dan arus kasnya tercatat
+                      di kelompok <strong>{selectedRkaClassification.cashFlowGroup}</strong>.
+                    </p>
+                  </div>
+                )}
 
                 {formRkaAbsorption && (
                   <div className="bg-white border border-slate-200 rounded-lg p-3 grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-[11px]">

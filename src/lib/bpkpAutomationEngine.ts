@@ -438,6 +438,8 @@ export function runBpkpCrossModuleAutomation(input: BPKPAutomationInput): BPKPAu
     transactions: txYtd,
     yearFilter: year,
     monthFilter: bpkpMonthFilter,
+    rkaItems,
+    rkaSubItems,
   });
 
   const cashBankSummary = computeCashBankBalances(

@@ -6,6 +6,7 @@ import {
   setDoc,
   updateDoc,
   deleteDoc,
+  deleteField,
   writeBatch,
 } from 'firebase/firestore';
 import {
@@ -53,6 +54,9 @@ import {
   RKARevisionRecord,
   RKAEntryType,
   RKABudgetStage,
+  RKAAccountingScope,
+  RKABalanceSheetGroup,
+  RKACashFlowCategory,
   RKAVerificationStatus,
   RKACategory,
   RKACategoryItem,
@@ -72,6 +76,11 @@ import {
 } from '../../lib/featureCatalog';
 import {
   resolveRkaEntryType,
+  resolveRkaAccountingClassification,
+  inferDefaultNonPlGroups,
+  RKA_BALANCE_SHEET_GROUP_LABELS,
+  RKA_BALANCE_SHEET_SHORT_LABELS,
+  RKA_CASH_FLOW_LABELS,
   getRkaBudgetBreakdown,
   getSubBudgetBreakdown,
   sanitizeFirestoreObj,
@@ -141,6 +150,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
 
   const [selectedYear, setSelectedYear] = useState<number>(activeYear);
   const [selectedEntryType, setSelectedEntryType] = useState<'ALL' | RKAEntryType>('ALL');
+  const [selectedAccountingScope, setSelectedAccountingScope] = useState<'ALL' | RKAAccountingScope>('ALL');
   const [selectedBudgetStage, setSelectedBudgetStage] = useState<'ALL' | RKABudgetStage>('ALL');
   const [selectedGroupCategory, setSelectedGroupCategory] = useState<string>('ALL');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
@@ -180,6 +190,9 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
   const [isManualGroupCategoryMode, setIsManualGroupCategoryMode] = useState(false);
   const [formManualGroupCategory, setFormManualGroupCategory] = useState('');
   const [saveNewGroupCategoryToMaster, setSaveNewGroupCategoryToMaster] = useState(true);
+  const [formAccountingScope, setFormAccountingScope] = useState<RKAAccountingScope>('LABA_RUGI');
+  const [formBalanceSheetGroup, setFormBalanceSheetGroup] = useState<RKABalanceSheetGroup>('ASET_TETAP');
+  const [formCashFlowGroup, setFormCashFlowGroup] = useState<RKACashFlowCategory>('Operasional');
   const [formUnitId, setFormUnitId] = useState('');
   const [formProposingUnitId, setFormProposingUnitId] = useState('');
   const [formProgramName, setFormProgramName] = useState('');
@@ -254,15 +267,27 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
 
   // Category CRUD modal states (Super User)
   const [newMasterCategoryName, setNewMasterCategoryName] = useState('');
+  const [newMasterCatScope, setNewMasterCatScope] = useState<RKAAccountingScope>('LABA_RUGI');
+  const [newMasterCatBsGroup, setNewMasterCatBsGroup] = useState<RKABalanceSheetGroup>('ASET_TETAP');
+  const [newMasterCatCfGroup, setNewMasterCatCfGroup] = useState<RKACashFlowCategory>('Investasi');
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [editingCatName, setEditingCatName] = useState('');
+  const [editingCatScope, setEditingCatScope] = useState<RKAAccountingScope>('LABA_RUGI');
+  const [editingCatBsGroup, setEditingCatBsGroup] = useState<RKABalanceSheetGroup>('ASET_TETAP');
+  const [editingCatCfGroup, setEditingCatCfGroup] = useState<RKACashFlowCategory>('Investasi');
   const [syncEditedCategoryToRka, setSyncEditedCategoryToRka] = useState(true);
   const [catSaving, setCatSaving] = useState(false);
 
   // Top-level Parent Kategori CRUD modal states
   const [newGroupCategoryName, setNewGroupCategoryName] = useState('');
+  const [newGroupCatScope, setNewGroupCatScope] = useState<RKAAccountingScope>('LABA_RUGI');
+  const [newGroupCatBsGroup, setNewGroupCatBsGroup] = useState<RKABalanceSheetGroup>('ASET_TETAP');
+  const [newGroupCatCfGroup, setNewGroupCatCfGroup] = useState<RKACashFlowCategory>('Investasi');
   const [editingGroupCatId, setEditingGroupCatId] = useState<string | null>(null);
   const [editingGroupCatName, setEditingGroupCatName] = useState('');
+  const [editingGroupCatScope, setEditingGroupCatScope] = useState<RKAAccountingScope>('LABA_RUGI');
+  const [editingGroupCatBsGroup, setEditingGroupCatBsGroup] = useState<RKABalanceSheetGroup>('ASET_TETAP');
+  const [editingGroupCatCfGroup, setEditingGroupCatCfGroup] = useState<RKACashFlowCategory>('Investasi');
   const [syncEditedGroupCatToRka, setSyncEditedGroupCatToRka] = useState(true);
   const [groupCatSaving, setGroupCatSaving] = useState(false);
 
@@ -483,39 +508,62 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
     [effectiveUnits]
   );
 
+  const applyScopeFromCategories = (
+    parentCatName: string,
+    catName: string,
+    entryType: RKAEntryType
+  ) => {
+    const resolved = resolveRkaAccountingClassification(
+      { parentCategory: parentCatName, category: catName, entryType },
+      masterCategories,
+      masterGroupCategories
+    );
+    setFormAccountingScope(resolved.accountingScope);
+    if (resolved.accountingScope === 'NERACA_ARUS_KAS') {
+      const inferred = inferDefaultNonPlGroups(parentCatName || catName, entryType);
+      setFormBalanceSheetGroup(resolved.balanceSheetGroup || inferred.balanceSheetGroup);
+      setFormCashFlowGroup(resolved.cashFlowGroup || inferred.cashFlowGroup);
+    } else {
+      const inferred = inferDefaultNonPlGroups(parentCatName || catName, entryType);
+      setFormBalanceSheetGroup(inferred.balanceSheetGroup);
+      setFormCashFlowGroup('Operasional');
+    }
+  };
+
   const openAddModal = (initialEntryType: RKAEntryType = 'BELANJA') => {
     const targetYr = selectedYear === 0 ? activeYear : selectedYear;
     const seq = rkaList.filter((r) => r.year === targetYr).length + 1;
     const myUnit =
       effectiveUnits.find((u) => u.id === userProfile?.unitId) || effectiveUnits[0];
+    const initialParentCat =
+      initialEntryType === 'PENDAPATAN'
+        ? groupCategoryOptions.find((g) => g.toLowerCase().includes('pendapatan')) ||
+            'Pendapatan Usaha'
+        : groupCategoryOptions[0] || '';
+    const initialCat =
+      initialEntryType === 'PENDAPATAN'
+        ? categoryOptions.find((c) => c.toLowerCase().includes('keuangan')) ||
+            categoryOptions[0] ||
+            'Keuangan & Penagihan'
+        : categoryOptions[0] || '';
     setEditingItem(null);
     setFormYear(targetYr);
     setFormEntryType(initialEntryType);
     setFormCode(
       `${initialEntryType === 'PENDAPATAN' ? 'RKA-PDPT' : 'RKA'}-${targetYr}-${String(seq).padStart(3, '0')}`
     );
-    setFormParentCategory(
-      initialEntryType === 'PENDAPATAN'
-        ? groupCategoryOptions.find((g) => g.toLowerCase().includes('pendapatan')) ||
-            'Pendapatan Usaha'
-        : groupCategoryOptions[0] || ''
-    );
+    setFormParentCategory(initialParentCat);
     setIsManualGroupCategoryMode(false);
     setFormManualGroupCategory('');
     setSaveNewGroupCategoryToMaster(true);
     setFormUnitId(myUnit?.id || '');
     setFormProposingUnitId(myUnit?.id || '');
     setFormProgramName('');
-    setFormCategory(
-      initialEntryType === 'PENDAPATAN'
-        ? categoryOptions.find((c) => c.toLowerCase().includes('keuangan')) ||
-            categoryOptions[0] ||
-            'Keuangan & Penagihan'
-        : categoryOptions[0] || ''
-    );
+    setFormCategory(initialCat);
     setIsManualCategoryMode(categoryOptions.length === 0);
     setFormManualCategory('');
     setSaveNewCategoryToMaster(true);
+    applyScopeFromCategories(initialParentCat, initialCat, initialEntryType);
     setFormBudgetAmount(150000000);
     setFormVolume(0);
     setFormUnitMeasure(initialEntryType === 'PENDAPATAN' ? 'SR / m3' : 'Paket');
@@ -530,14 +578,31 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
   };
 
   const openEditModal = (item: RKAItem) => {
+    const entryType = resolveRkaEntryType(item);
+    const resolvedScope = resolveRkaAccountingClassification(
+      item,
+      masterCategories,
+      masterGroupCategories
+    );
+    const inferred = inferDefaultNonPlGroups(
+      item.parentCategory || item.category || item.programName,
+      entryType
+    );
     setEditingItem(item);
     setFormYear(item.year);
-    setFormEntryType(resolveRkaEntryType(item));
+    setFormEntryType(entryType);
     setFormCode(item.code);
     setFormParentCategory((item.parentCategory || '').trim());
     setIsManualGroupCategoryMode(false);
     setFormManualGroupCategory('');
     setSaveNewGroupCategoryToMaster(true);
+    setFormAccountingScope(resolvedScope.accountingScope);
+    setFormBalanceSheetGroup(resolvedScope.balanceSheetGroup || inferred.balanceSheetGroup);
+    setFormCashFlowGroup(
+      resolvedScope.accountingScope === 'NERACA_ARUS_KAS'
+        ? resolvedScope.cashFlowGroup
+        : 'Operasional'
+    );
     setFormUnitId(item.unitId);
     setFormProposingUnitId(item.proposingUnitId || item.unitId);
     setFormProgramName(item.programName);
@@ -567,7 +632,10 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
       (c) => c.name.trim().toLowerCase() === cleanName.toLowerCase()
     );
     if (alreadyExists) {
-      alert('Bidang / kategori program ini sudah tersedia dalam daftar.');
+      setFeedbackBanner({
+        type: 'error',
+        message: 'Bidang / kategori program ini sudah tersedia dalam daftar.',
+      });
       return;
     }
 
@@ -576,50 +644,67 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
       const catId = 'rka-cat-' + Date.now();
       const nextOrder =
         masterCategories.reduce((max, c) => Math.max(max, c.order ?? 0), 0) + 1;
-      await setDoc(doc(db, 'rka_categories', catId), {
-        id: catId,
-        name: cleanName,
-        order: nextOrder,
-        isDefaultSeed: false,
-        createdBy: userProfile?.displayName || 'Super User',
-        createdAt: new Date().toISOString(),
-      });
+      await setDoc(
+        doc(db, 'rka_categories', catId),
+        sanitizeFirestoreObj({
+          id: catId,
+          name: cleanName,
+          order: nextOrder,
+          isDefaultSeed: false,
+          accountingScope: newMasterCatScope,
+          defaultBalanceSheetGroup:
+            newMasterCatScope === 'NERACA_ARUS_KAS' ? newMasterCatBsGroup : undefined,
+          defaultCashFlowGroup:
+            newMasterCatScope === 'NERACA_ARUS_KAS' ? newMasterCatCfGroup : 'Operasional',
+          createdBy: userProfile?.displayName || 'Super User',
+          createdAt: new Date().toISOString(),
+        })
+      );
       await setDoc(
         doc(db, 'app_settings', 'rka_categories_meta'),
         { initialized: true, updatedAt: new Date().toISOString() },
         { merge: true }
       );
       setNewMasterCategoryName('');
+      setNewMasterCatScope('LABA_RUGI');
     } catch (err) {
       console.error('Error adding RKA category:', err);
-      alert('Gagal menambahkan bidang / kategori baru.');
+      setFeedbackBanner({
+        type: 'error',
+        message: 'Gagal menambahkan bidang / kategori baru.',
+      });
     } finally {
       setCatSaving(false);
     }
   };
 
   const startEditCategory = (cat: RKACategoryItem) => {
+    const inferred = inferDefaultNonPlGroups(cat.name);
     setEditingCatId(cat.id);
     setEditingCatName(cat.name);
+    setEditingCatScope(cat.accountingScope || 'LABA_RUGI');
+    setEditingCatBsGroup(cat.defaultBalanceSheetGroup || inferred.balanceSheetGroup);
+    setEditingCatCfGroup(cat.defaultCashFlowGroup || inferred.cashFlowGroup);
   };
 
   const handleSaveEditCategory = async (cat: RKACategoryItem) => {
     if (!isSuperUser) return;
     const newName = editingCatName.trim();
     if (!newName) {
-      alert('Nama Bidang / Kategori Program tidak boleh kosong.');
-      return;
-    }
-    if (newName === cat.name.trim()) {
-      setEditingCatId(null);
-      setEditingCatName('');
+      setFeedbackBanner({
+        type: 'error',
+        message: 'Nama Bidang / Kategori Program tidak boleh kosong.',
+      });
       return;
     }
     const duplicate = masterCategories.some(
       (c) => c.id !== cat.id && c.name.trim().toLowerCase() === newName.toLowerCase()
     );
     if (duplicate) {
-      alert(`Bidang / kategori "${newName}" sudah terdaftar.`);
+      setFeedbackBanner({
+        type: 'error',
+        message: `Bidang / kategori "${newName}" sudah terdaftar.`,
+      });
       return;
     }
 
@@ -627,19 +712,49 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
     try {
       const nowIso = new Date().toISOString();
       const batch = writeBatch(db);
-      batch.update(doc(db, 'rka_categories', cat.id), {
-        name: newName,
-        updatedBy: userProfile?.displayName || 'Super User',
-        updatedAt: nowIso,
-      });
+      const nextBsGroup: RKABalanceSheetGroup | undefined =
+        editingCatScope === 'NERACA_ARUS_KAS' ? editingCatBsGroup : undefined;
+      const nextCfGroup: RKACashFlowCategory =
+        editingCatScope === 'NERACA_ARUS_KAS' ? editingCatCfGroup : 'Operasional';
+
+      batch.update(
+        doc(db, 'rka_categories', cat.id),
+        sanitizeFirestoreObj({
+          name: newName,
+          accountingScope: editingCatScope,
+          defaultBalanceSheetGroup: nextBsGroup ?? deleteField(),
+          defaultCashFlowGroup: nextCfGroup,
+          updatedBy: userProfile?.displayName || 'Super User',
+          updatedAt: nowIso,
+        })
+      );
 
       if (syncEditedCategoryToRka) {
         rkaList.forEach((item) => {
           if ((item.category || '').trim().toLowerCase() === cat.name.trim().toLowerCase()) {
-            batch.update(doc(db, 'rka_items', item.id), {
-              category: newName,
-              updatedAt: nowIso,
-            });
+            batch.update(
+              doc(db, 'rka_items', item.id),
+              sanitizeFirestoreObj({
+                category: newName,
+                accountingScope: editingCatScope,
+                balanceSheetGroup: nextBsGroup ?? deleteField(),
+                cashFlowGroup: nextCfGroup,
+                updatedAt: nowIso,
+              })
+            );
+            subItems
+              .filter((s) => s.parentRkaId === item.id)
+              .forEach((s) => {
+                batch.update(
+                  doc(db, 'rka_sub_items', s.id),
+                  sanitizeFirestoreObj({
+                    accountingScope: editingCatScope,
+                    balanceSheetGroup: nextBsGroup ?? deleteField(),
+                    cashFlowGroup: nextCfGroup,
+                    updatedAt: nowIso,
+                  })
+                );
+              });
           }
         });
       }
@@ -653,9 +768,16 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
       }
       setEditingCatId(null);
       setEditingCatName('');
+      setFeedbackBanner({
+        type: 'success',
+        message: `Bidang "${newName}" (${editingCatScope === 'NERACA_ARUS_KAS' ? 'Non-Laba Rugi → Neraca & Arus Kas' : 'Masuk Laba Rugi'}) berhasil disimpan.`,
+      });
     } catch (err) {
       console.error('Error updating RKA category:', err);
-      alert('Gagal memperbarui nama bidang / kategori.');
+      setFeedbackBanner({
+        type: 'error',
+        message: 'Gagal memperbarui bidang / kategori.',
+      });
     } finally {
       setCatSaving(false);
     }
@@ -689,7 +811,10 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
       }
     } catch (err) {
       console.error('Error deleting RKA category:', err);
-      alert('Gagal menghapus bidang / kategori.');
+      setFeedbackBanner({
+        type: 'error',
+        message: 'Gagal menghapus bidang / kategori.',
+      });
     } finally {
       setCatSaving(false);
     }
@@ -700,7 +825,10 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
     const existingLower = new Set(masterCategories.map((c) => c.name.trim().toLowerCase()));
     const missing = DEFAULT_RKA_CATEGORIES.filter((d) => !existingLower.has(d.toLowerCase()));
     if (missing.length === 0) {
-      alert('Seluruh 6 Bidang / Kategori Program standar sudah tersedia dalam daftar.');
+      setFeedbackBanner({
+        type: 'info',
+        message: 'Seluruh 6 Bidang / Kategori Program standar sudah tersedia dalam daftar.',
+      });
       return;
     }
 
@@ -723,7 +851,10 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
       await batch.commit();
     } catch (err) {
       console.error('Error restoring default RKA categories:', err);
-      alert('Gagal memulihkan daftar bidang standar.');
+      setFeedbackBanner({
+        type: 'error',
+        message: 'Gagal memulihkan daftar bidang standar.',
+      });
     } finally {
       setCatSaving(false);
     }
@@ -738,7 +869,10 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
       (c) => c.name.trim().toLowerCase() === cleanName.toLowerCase()
     );
     if (alreadyExists) {
-      alert('Kategori ini sudah tersedia dalam daftar.');
+      setFeedbackBanner({
+        type: 'error',
+        message: 'Kategori ini sudah tersedia dalam daftar.',
+      });
       return;
     }
 
@@ -747,17 +881,29 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
       const groupId = 'rka-grp-' + Date.now();
       const nextOrder =
         masterGroupCategories.reduce((max, c) => Math.max(max, c.order ?? 0), 0) + 1;
-      await setDoc(doc(db, 'rka_group_categories', groupId), {
-        id: groupId,
-        name: cleanName,
-        order: nextOrder,
-        createdBy: userProfile?.displayName || 'SPI',
-        createdAt: new Date().toISOString(),
-      });
+      await setDoc(
+        doc(db, 'rka_group_categories', groupId),
+        sanitizeFirestoreObj({
+          id: groupId,
+          name: cleanName,
+          order: nextOrder,
+          accountingScope: newGroupCatScope,
+          defaultBalanceSheetGroup:
+            newGroupCatScope === 'NERACA_ARUS_KAS' ? newGroupCatBsGroup : undefined,
+          defaultCashFlowGroup:
+            newGroupCatScope === 'NERACA_ARUS_KAS' ? newGroupCatCfGroup : 'Operasional',
+          createdBy: userProfile?.displayName || 'SPI',
+          createdAt: new Date().toISOString(),
+        })
+      );
       setNewGroupCategoryName('');
+      setNewGroupCatScope('LABA_RUGI');
     } catch (err) {
       console.error('Error adding RKA group category:', err);
-      alert('Gagal menambahkan kategori baru.');
+      setFeedbackBanner({
+        type: 'error',
+        message: 'Gagal menambahkan kategori baru.',
+      });
     } finally {
       setGroupCatSaving(false);
     }
@@ -767,19 +913,20 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
     if (!canManage) return;
     const newName = editingGroupCatName.trim().slice(0, 128);
     if (!newName) {
-      alert('Nama Kategori tidak boleh kosong.');
-      return;
-    }
-    if (newName === cat.name.trim()) {
-      setEditingGroupCatId(null);
-      setEditingGroupCatName('');
+      setFeedbackBanner({
+        type: 'error',
+        message: 'Nama Kategori tidak boleh kosong.',
+      });
       return;
     }
     const duplicate = masterGroupCategories.some(
       (c) => c.id !== cat.id && c.name.trim().toLowerCase() === newName.toLowerCase()
     );
     if (duplicate) {
-      alert(`Kategori "${newName}" sudah terdaftar.`);
+      setFeedbackBanner({
+        type: 'error',
+        message: `Kategori "${newName}" sudah terdaftar.`,
+      });
       return;
     }
 
@@ -787,19 +934,49 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
     try {
       const nowIso = new Date().toISOString();
       const batch = writeBatch(db);
-      batch.update(doc(db, 'rka_group_categories', cat.id), {
-        name: newName,
-        updatedBy: userProfile?.displayName || 'SPI',
-        updatedAt: nowIso,
-      });
+      const nextBsGroup: RKABalanceSheetGroup | undefined =
+        editingGroupCatScope === 'NERACA_ARUS_KAS' ? editingGroupCatBsGroup : undefined;
+      const nextCfGroup: RKACashFlowCategory =
+        editingGroupCatScope === 'NERACA_ARUS_KAS' ? editingGroupCatCfGroup : 'Operasional';
+
+      batch.update(
+        doc(db, 'rka_group_categories', cat.id),
+        sanitizeFirestoreObj({
+          name: newName,
+          accountingScope: editingGroupCatScope,
+          defaultBalanceSheetGroup: nextBsGroup ?? deleteField(),
+          defaultCashFlowGroup: nextCfGroup,
+          updatedBy: userProfile?.displayName || 'SPI',
+          updatedAt: nowIso,
+        })
+      );
 
       if (syncEditedGroupCatToRka) {
         rkaList.forEach((item) => {
           if ((item.parentCategory || '').trim().toLowerCase() === cat.name.trim().toLowerCase()) {
-            batch.update(doc(db, 'rka_items', item.id), {
-              parentCategory: newName,
-              updatedAt: nowIso,
-            });
+            batch.update(
+              doc(db, 'rka_items', item.id),
+              sanitizeFirestoreObj({
+                parentCategory: newName,
+                accountingScope: editingGroupCatScope,
+                balanceSheetGroup: nextBsGroup ?? deleteField(),
+                cashFlowGroup: nextCfGroup,
+                updatedAt: nowIso,
+              })
+            );
+            subItems
+              .filter((s) => s.parentRkaId === item.id)
+              .forEach((s) => {
+                batch.update(
+                  doc(db, 'rka_sub_items', s.id),
+                  sanitizeFirestoreObj({
+                    accountingScope: editingGroupCatScope,
+                    balanceSheetGroup: nextBsGroup ?? deleteField(),
+                    cashFlowGroup: nextCfGroup,
+                    updatedAt: nowIso,
+                  })
+                );
+              });
           }
         });
       }
@@ -813,9 +990,16 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
       }
       setEditingGroupCatId(null);
       setEditingGroupCatName('');
+      setFeedbackBanner({
+        type: 'success',
+        message: `Kategori "${newName}" (${editingGroupCatScope === 'NERACA_ARUS_KAS' ? 'Non-Laba Rugi → Neraca & Arus Kas' : 'Masuk Laba Rugi'}) berhasil diperbarui.`,
+      });
     } catch (err) {
       console.error('Error updating RKA group category:', err);
-      alert('Gagal memperbarui nama kategori.');
+      setFeedbackBanner({
+        type: 'error',
+        message: 'Gagal memperbarui kategori.',
+      });
     } finally {
       setGroupCatSaving(false);
     }
@@ -841,7 +1025,10 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
       }
     } catch (err) {
       console.error('Error deleting RKA group category:', err);
-      alert('Gagal menghapus kategori.');
+      setFeedbackBanner({
+        type: 'error',
+        message: 'Gagal menghapus kategori.',
+      });
     } finally {
       setGroupCatSaving(false);
     }
@@ -909,6 +1096,11 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
       code: formCode.trim().toUpperCase(),
       entryType: formEntryType,
       parentCategory: chosenGroupCategory,
+      accountingScope: formAccountingScope,
+      balanceSheetGroup:
+        formAccountingScope === 'NERACA_ARUS_KAS' ? formBalanceSheetGroup : undefined,
+      cashFlowGroup:
+        formAccountingScope === 'NERACA_ARUS_KAS' ? formCashFlowGroup : 'Operasional',
       unitId: formUnitId,
       unitName,
       programName: formProgramName.trim(),
@@ -973,13 +1165,21 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
         const groupId = 'rka-grp-' + Date.now();
         const nextOrder =
           masterGroupCategories.reduce((max, c) => Math.max(max, c.order ?? 0), 0) + 1;
-        await setDoc(doc(db, 'rka_group_categories', groupId), {
-          id: groupId,
-          name: chosenGroupCategory,
-          order: nextOrder,
-          createdBy: userProfile?.displayName || 'SPI',
-          createdAt: new Date().toISOString(),
-        });
+        await setDoc(
+          doc(db, 'rka_group_categories', groupId),
+          sanitizeFirestoreObj({
+            id: groupId,
+            name: chosenGroupCategory,
+            order: nextOrder,
+            accountingScope: formAccountingScope,
+            defaultBalanceSheetGroup:
+              formAccountingScope === 'NERACA_ARUS_KAS' ? formBalanceSheetGroup : undefined,
+            defaultCashFlowGroup:
+              formAccountingScope === 'NERACA_ARUS_KAS' ? formCashFlowGroup : 'Operasional',
+            createdBy: userProfile?.displayName || 'SPI',
+            createdAt: new Date().toISOString(),
+          })
+        );
       }
 
       // Save custom category to master list if Super User typed a new one
@@ -992,27 +1192,48 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
         const catId = 'rka-cat-' + Date.now();
         const nextOrder =
           masterCategories.reduce((max, c) => Math.max(max, c.order ?? 0), 0) + 1;
-        await setDoc(doc(db, 'rka_categories', catId), {
-          id: catId,
-          name: chosenCategory,
-          order: nextOrder,
-          isDefaultSeed: false,
-          createdBy: userProfile?.displayName || 'Super User',
-          createdAt: new Date().toISOString(),
-        });
+        await setDoc(
+          doc(db, 'rka_categories', catId),
+          sanitizeFirestoreObj({
+            id: catId,
+            name: chosenCategory,
+            order: nextOrder,
+            isDefaultSeed: false,
+            accountingScope: formAccountingScope,
+            defaultBalanceSheetGroup:
+              formAccountingScope === 'NERACA_ARUS_KAS' ? formBalanceSheetGroup : undefined,
+            defaultCashFlowGroup:
+              formAccountingScope === 'NERACA_ARUS_KAS' ? formCashFlowGroup : 'Operasional',
+            createdBy: userProfile?.displayName || 'Super User',
+            createdAt: new Date().toISOString(),
+          })
+        );
       }
 
       if (editingItem) {
         const batch = writeBatch(db);
-        batch.update(doc(db, 'rka_items', editingItem.id), payload);
+        const updatePayload: Record<string, unknown> = {
+          ...payload,
+          balanceSheetGroup:
+            formAccountingScope === 'NERACA_ARUS_KAS' ? formBalanceSheetGroup : deleteField(),
+        };
+        batch.update(doc(db, 'rka_items', editingItem.id), updatePayload);
         if (existingChildren.length > 0) {
           existingChildren.forEach((child) => {
-            batch.update(doc(db, 'rka_sub_items', child.id), {
-              parentRkaCode: formCode.trim().toUpperCase(),
-              entryType: formEntryType,
-              year: validYear,
-              updatedAt: new Date().toISOString(),
-            });
+            batch.update(
+              doc(db, 'rka_sub_items', child.id),
+              sanitizeFirestoreObj({
+                parentRkaCode: formCode.trim().toUpperCase(),
+                entryType: formEntryType,
+                accountingScope: formAccountingScope,
+                balanceSheetGroup:
+                  formAccountingScope === 'NERACA_ARUS_KAS' ? formBalanceSheetGroup : deleteField(),
+                cashFlowGroup:
+                  formAccountingScope === 'NERACA_ARUS_KAS' ? formCashFlowGroup : 'Operasional',
+                year: validYear,
+                updatedAt: new Date().toISOString(),
+              })
+            );
           });
         }
         await batch.commit();
@@ -1400,6 +1621,12 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
       ? numericAlloc - originalAllocatedBudget
       : 0;
 
+    const parentCls = resolveRkaAccountingClassification(
+      subParentItem,
+      masterCategories,
+      masterGroupCategories
+    );
+
     const subPayload: RKASubItem = sanitizeFirestoreObj<RKASubItem>({
       id: subId,
       parentRkaId: subParentItem.id,
@@ -1407,6 +1634,9 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
       year: subParentItem.year,
       subCode: subFormCode.trim().toUpperCase(),
       entryType: resolveRkaEntryType(subParentItem),
+      accountingScope: parentCls.accountingScope,
+      balanceSheetGroup: parentCls.balanceSheetGroup,
+      cashFlowGroup: parentCls.cashFlowGroup,
       programName: subFormProgramName.trim(),
       executionMonth: subFormExecutionMonth,
       locationUnitId: (selectedLocUnit?.id || subFormLocationUnitId || '').slice(0, 64),
@@ -1733,9 +1963,16 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
       const summary = getParentSummary(r);
       const entryType = resolveRkaEntryType(r);
       const breakdown = getRkaBudgetBreakdown(r);
+      const accCls = resolveRkaAccountingClassification(
+        r,
+        masterCategories,
+        masterGroupCategories
+      );
 
       const matchYear = selectedYear === 0 || r.year === selectedYear;
       const matchEntryType = selectedEntryType === 'ALL' || entryType === selectedEntryType;
+      const matchAccScope =
+        selectedAccountingScope === 'ALL' || accCls.accountingScope === selectedAccountingScope;
       const matchBudgetStage =
         selectedBudgetStage === 'ALL' || breakdown.stage === selectedBudgetStage;
       const parentGroupName = (r.parentCategory || '').trim() || 'Tanpa Kategori';
@@ -1780,6 +2017,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
       return (
         matchYear &&
         matchEntryType &&
+        matchAccScope &&
         matchBudgetStage &&
         matchGroupCat &&
         matchCat &&
@@ -1796,6 +2034,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
     subItemsByParentMap,
     selectedYear,
     selectedEntryType,
+    selectedAccountingScope,
     selectedBudgetStage,
     selectedGroupCategory,
     selectedCategory,
@@ -1806,6 +2045,8 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
     selectedVerificationFilter,
     searchTerm,
     linkedPkptSubMap,
+    masterCategories,
+    masterGroupCategories,
   ]);
 
   const filteredRka = useMemo(() => {
@@ -1940,6 +2181,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
 
   const hasActiveFilters =
     selectedEntryType !== 'ALL' ||
+    selectedAccountingScope !== 'ALL' ||
     selectedBudgetStage !== 'ALL' ||
     selectedGroupCategory !== 'ALL' ||
     selectedCategory !== 'ALL' ||
@@ -1954,6 +2196,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
   const resetAllFilters = () => {
     setSearchTerm('');
     setSelectedEntryType('ALL');
+    setSelectedAccountingScope('ALL');
     setSelectedBudgetStage('ALL');
     setSelectedGroupCategory('ALL');
     setSelectedCategory('ALL');
@@ -1971,10 +2214,12 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
         rkaItems: filteredRka,
         rkaSubItems: subItems,
         pkptList,
+        rkaCategories: masterCategories,
+        rkaGroupCategories: masterGroupCategories,
         year: selectedYear,
         unitId: 'ALL',
       }),
-    [filteredRka, subItems, pkptList, selectedYear]
+    [filteredRka, subItems, pkptList, masterCategories, masterGroupCategories, selectedYear]
   );
 
   const totalSubProgramsCount = filteredRka.reduce(
@@ -2062,6 +2307,16 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
       rowIdx += 1;
       const summary = getParentSummary(r);
       const bd = getRkaBudgetBreakdown(r);
+      const cls = resolveRkaAccountingClassification(r, masterCategories, masterGroupCategories);
+      const scopeLabel =
+        cls.accountingScope === 'NERACA_ARUS_KAS'
+          ? 'Non-Laba Rugi (Masuk Neraca & Arus Kas)'
+          : 'Masuk Laba Rugi';
+      const bsLabel =
+        cls.accountingScope === 'NERACA_ARUS_KAS' && cls.balanceSheetGroup
+          ? RKA_BALANCE_SHEET_SHORT_LABELS[cls.balanceSheetGroup]
+          : 'Laba Rugi';
+      const cfLabel = cls.cashFlowGroup;
       const entryLabel =
         resolveRkaEntryType(r) === 'PENDAPATAN'
           ? 'Pendapatan (Penghasil Uang)'
@@ -2069,6 +2324,9 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
       rows.push({
         No: rowIdx,
         Jenis: entryLabel,
+        'Perlakuan Laporan': scopeLabel,
+        'Pos Neraca': bsLabel,
+        'Kelompok Arus Kas': cfLabel,
         Tahap: bd.stage,
         Kategori: (r.parentCategory || '').trim() || 'Tanpa Kategori',
         Tingkat: 'Pos Anggaran Induk',
@@ -2106,6 +2364,9 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
         rows.push({
           No: rowIdx,
           Jenis: entryLabel,
+          'Perlakuan Laporan': scopeLabel,
+          'Pos Neraca': bsLabel,
+          'Kelompok Arus Kas': cfLabel,
           Tahap: subBd.stage,
           Kategori: (r.parentCategory || '').trim() || 'Tanpa Kategori',
           Tingkat: 'Sub-Program Kerja',
@@ -2148,7 +2409,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
 
     const summaryRows = [
       {
-        Indikator: 'Target Pendapatan (Penghasil Uang)',
+        Indikator: 'Target Pendapatan RKA — Total',
         'RKA Murni (Rp)': rkaSummary.pendapatan.murniTarget,
         'Perubahan (+/- Rp)': rkaSummary.pendapatan.changeDelta,
         'Setelah Perubahan (Rp)': rkaSummary.pendapatan.effectiveTarget,
@@ -2156,7 +2417,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
         'Capaian / Serapan (%)': `${rkaSummary.pendapatan.achievementPct}%`,
       },
       {
-        Indikator: 'Pagu Belanja (Program Kerja Unit)',
+        Indikator: 'Pagu Belanja / Pengeluaran RKA — Total',
         'RKA Murni (Rp)': rkaSummary.belanja.murniBudget,
         'Perubahan (+/- Rp)': rkaSummary.belanja.changeDelta,
         'Setelah Perubahan (Rp)': rkaSummary.belanja.effectiveBudget,
@@ -2164,11 +2425,35 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
         'Capaian / Serapan (%)': `${rkaSummary.belanja.absorptionPct}%`,
       },
       {
-        Indikator: 'Proyeksi Surplus / (Defisit) RKA',
-        'RKA Murni (Rp)': rkaSummary.netSurplusDeficit.murniPlan,
-        'Perubahan (+/- Rp)': rkaSummary.netSurplusDeficit.effectivePlan - rkaSummary.netSurplusDeficit.murniPlan,
-        'Setelah Perubahan (Rp)': rkaSummary.netSurplusDeficit.effectivePlan,
-        'Realisasi (Rp)': rkaSummary.netSurplusDeficit.realizedNet,
+        Indikator: 'Proyeksi Laba / (Rugi) RKA (Khusus Kategori Laba Rugi)',
+        'RKA Murni (Rp)': rkaSummary.labaRugi.proyeksiMurni,
+        'Perubahan (+/- Rp)': rkaSummary.labaRugi.proyeksiEfektif - rkaSummary.labaRugi.proyeksiMurni,
+        'Setelah Perubahan (Rp)': rkaSummary.labaRugi.proyeksiEfektif,
+        'Realisasi (Rp)': rkaSummary.labaRugi.realizedLabaRugi,
+        'Capaian / Serapan (%)': '-',
+      },
+      {
+        Indikator: 'Pos Non-Laba Rugi (Dikecualikan dari Laba/Rugi → Masuk Neraca & Arus Kas)',
+        'RKA Murni (Rp)': rkaSummary.neracaArusKas.penerimaanMurni - rkaSummary.neracaArusKas.pengeluaranMurni,
+        'Perubahan (+/- Rp)': rkaSummary.neracaArusKas.netCashImpactPlan - (rkaSummary.neracaArusKas.penerimaanMurni - rkaSummary.neracaArusKas.pengeluaranMurni),
+        'Setelah Perubahan (Rp)': rkaSummary.neracaArusKas.netCashImpactPlan,
+        'Realisasi (Rp)': rkaSummary.neracaArusKas.netCashImpactRealized,
+        'Capaian / Serapan (%)': `${rkaSummary.neracaArusKas.programCount} Pos`,
+      },
+      {
+        Indikator: '  • Pos Non-Laba Rugi — Pengeluaran (Investasi Aset / Pelunasan Kewajiban)',
+        'RKA Murni (Rp)': rkaSummary.neracaArusKas.pengeluaranMurni,
+        'Perubahan (+/- Rp)': rkaSummary.neracaArusKas.pengeluaranEfektif - rkaSummary.neracaArusKas.pengeluaranMurni,
+        'Setelah Perubahan (Rp)': rkaSummary.neracaArusKas.pengeluaranEfektif,
+        'Realisasi (Rp)': rkaSummary.neracaArusKas.pengeluaranRealized,
+        'Capaian / Serapan (%)': '-',
+      },
+      {
+        Indikator: '  • Pos Non-Laba Rugi — Penerimaan (Pendanaan / Modal / Pinjaman)',
+        'RKA Murni (Rp)': rkaSummary.neracaArusKas.penerimaanMurni,
+        'Perubahan (+/- Rp)': rkaSummary.neracaArusKas.penerimaanEfektif - rkaSummary.neracaArusKas.penerimaanMurni,
+        'Setelah Perubahan (Rp)': rkaSummary.neracaArusKas.penerimaanEfektif,
+        'Realisasi (Rp)': rkaSummary.neracaArusKas.penerimaanRealized,
         'Capaian / Serapan (%)': '-',
       },
     ];
@@ -2425,7 +2710,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
         <div className="p-4 bg-white rounded-xl border border-slate-200">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold text-slate-500">
-              Proyeksi Surplus / (Defisit) RKA
+              Proyeksi Laba / (Rugi) RKA
             </span>
             {rkaSummary.proposals.usulanCount > 0 && (
               <span className="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-sm tabular-nums">
@@ -2435,22 +2720,32 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
           </div>
           <p
             className={`text-xl font-extrabold mt-1.5 font-mono tabular-nums ${
-              rkaSummary.netSurplusDeficit.effectivePlan >= 0 ? 'text-emerald-800' : 'text-rose-700'
+              rkaSummary.labaRugi.proyeksiEfektif >= 0 ? 'text-emerald-800' : 'text-rose-700'
             }`}
           >
-            {rkaSummary.netSurplusDeficit.effectivePlan < 0 ? '(' : ''}
-            Rp {Math.abs(rkaSummary.netSurplusDeficit.effectivePlan).toLocaleString('id-ID')}
-            {rkaSummary.netSurplusDeficit.effectivePlan < 0 ? ')' : ''}
+            {rkaSummary.labaRugi.proyeksiEfektif < 0 ? '(' : ''}
+            Rp {Math.abs(rkaSummary.labaRugi.proyeksiEfektif).toLocaleString('id-ID')}
+            {rkaSummary.labaRugi.proyeksiEfektif < 0 ? ')' : ''}
           </p>
           <div className="mt-1 space-y-0.5 text-[10px] text-slate-500 font-mono tabular-nums">
             <p>
-              Neto Realisasi:{' '}
-              {rkaSummary.netSurplusDeficit.realizedNet < 0 ? '-' : ''}Rp{' '}
-              {Math.abs(rkaSummary.netSurplusDeficit.realizedNet).toLocaleString('id-ID')}
+              Realisasi L/R:{' '}
+              {rkaSummary.labaRugi.realizedLabaRugi < 0 ? '-' : ''}Rp{' '}
+              {Math.abs(rkaSummary.labaRugi.realizedLabaRugi).toLocaleString('id-ID')}
             </p>
-            <p className="font-sans">
-              Verifikasi Keuangan: {verifiedProgramsCount}/{filteredRka.length} · {highPriorityCount} prioritas tinggi
-            </p>
+            {rkaSummary.neracaArusKas.programCount > 0 ? (
+              <p className="font-sans text-indigo-800 font-semibold">
+                Non-Laba Rugi ({rkaSummary.neracaArusKas.programCount} Pos → Neraca &amp; Arus Kas): Rp{' '}
+                {(
+                  rkaSummary.neracaArusKas.pengeluaranEfektif +
+                  rkaSummary.neracaArusKas.penerimaanEfektif
+                ).toLocaleString('id-ID')}
+              </p>
+            ) : (
+              <p className="font-sans">
+                Verifikasi: {verifiedProgramsCount}/{filteredRka.length} · {highPriorityCount} prioritas tinggi
+              </p>
+            )}
           </div>
         </div>
 
@@ -2930,6 +3225,16 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
             <option value="Perlu Revisi">Perlu Revisi</option>
             <option value="HAS_SUB">Memiliki Sub-Program Berjenjang</option>
           </select>
+
+          <select
+            value={selectedAccountingScope}
+            onChange={(e) => setSelectedAccountingScope(e.target.value as 'ALL' | RKAAccountingScope)}
+            className="px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-lg text-slate-800"
+          >
+            <option value="ALL">Semua Perlakuan Laporan Keuangan</option>
+            <option value="LABA_RUGI">Masuk Laba Rugi (Operasional)</option>
+            <option value="NERACA_ARUS_KAS">Non-Laba Rugi (Neraca &amp; Arus Kas)</option>
+          </select>
         </div>
       </div>
 
@@ -3078,6 +3383,37 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                           </span>
                           {' · '}
                           <span>{groupTotalSub} Sub-Program</span>
+                          {(() => {
+                            const grpMeta = masterGroupCategories.find(
+                              (g) => g.name.trim().toLowerCase() === group.categoryName.trim().toLowerCase()
+                            );
+                            const nonPlItems = group.items.filter(
+                              (it) =>
+                                resolveRkaAccountingClassification(
+                                  it,
+                                  masterCategories,
+                                  masterGroupCategories
+                                ).accountingScope === 'NERACA_ARUS_KAS'
+                            );
+                            if (
+                              grpMeta?.accountingScope === 'NERACA_ARUS_KAS' ||
+                              (nonPlItems.length > 0 && nonPlItems.length === group.items.length)
+                            ) {
+                              return (
+                                <span className="ml-2 text-indigo-800 font-semibold">
+                                  · Dikecualikan dari Laba Rugi (Masuk Neraca &amp; Arus Kas)
+                                </span>
+                              );
+                            }
+                            if (nonPlItems.length > 0) {
+                              return (
+                                <span className="ml-2 text-indigo-800 font-semibold">
+                                  · {nonPlItems.length} Pos Non-Laba Rugi (Neraca &amp; Arus Kas)
+                                </span>
+                              );
+                            }
+                            return null;
+                          })()}
                           {isHidden && (
                             <span className="ml-2 text-amber-800 font-semibold">
                               · Hierarki disembunyikan
@@ -3144,6 +3480,12 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                         group.items.map((item) => {
                           const entryType = resolveRkaEntryType(item);
                           const isRevenue = entryType === 'PENDAPATAN';
+                          const accCls = resolveRkaAccountingClassification(
+                            item,
+                            masterCategories,
+                            masterGroupCategories
+                          );
+                          const isNonLabaRugi = accCls.accountingScope === 'NERACA_ARUS_KAS';
                           const bd = getRkaBudgetBreakdown(item);
                           const weight = calculateRkaWeightScore(
                             bd.effectiveBudget,
@@ -3184,12 +3526,25 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                                     >
                                       {isRevenue ? 'Pendapatan' : 'Belanja'}
                                     </span>
+                                    {isNonLabaRugi && (
+                                      <span
+                                        className="inline-block px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide rounded-sm bg-indigo-50 text-indigo-800 border border-indigo-200"
+                                        title={`Dikecualikan dari Laba Rugi · Pos ${accCls.balanceSheetGroup ? RKA_BALANCE_SHEET_SHORT_LABELS[accCls.balanceSheetGroup] : 'Neraca'} · Arus Kas ${accCls.cashFlowGroup}`}
+                                      >
+                                        Neraca &amp; Arus Kas
+                                      </span>
+                                    )}
                                     {bd.stage === 'PERUBAHAN' && (
                                       <span className="inline-block px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide rounded-sm bg-amber-50 text-amber-800 border border-amber-200">
                                         Perubahan #{bd.revisionNumber || 1}
                                       </span>
                                     )}
                                   </div>
+                                  {isNonLabaRugi && (
+                                    <p className="mt-1 text-[10px] text-indigo-700 font-medium">
+                                      Non-LR · {accCls.balanceSheetGroup ? RKA_BALANCE_SHEET_SHORT_LABELS[accCls.balanceSheetGroup] : 'Neraca'} · Kas {accCls.cashFlowGroup}
+                                    </p>
+                                  )}
                                 </td>
 
                                 <td className="py-3 px-4 align-top">
@@ -3817,7 +4172,17 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => setFormEntryType('BELANJA')}
+                    onClick={() => {
+                      setFormEntryType('BELANJA');
+                      if (!editingItem) {
+                        const activeParentCat = isManualGroupCategoryMode
+                          ? formManualGroupCategory
+                          : formParentCategory;
+                        const activeCat =
+                          isSuperUser && isManualCategoryMode ? formManualCategory : formCategory;
+                        applyScopeFromCategories(activeParentCat, activeCat, 'BELANJA');
+                      }
+                    }}
                     className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
                       formEntryType === 'BELANJA'
                         ? 'bg-emerald-50 border-emerald-600 text-emerald-950 ring-1 ring-emerald-600'
@@ -3831,7 +4196,17 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                   </button>
                   <button
                     type="button"
-                    onClick={() => setFormEntryType('PENDAPATAN')}
+                    onClick={() => {
+                      setFormEntryType('PENDAPATAN');
+                      if (!editingItem) {
+                        const activeParentCat = isManualGroupCategoryMode
+                          ? formManualGroupCategory
+                          : formParentCategory;
+                        const activeCat =
+                          isSuperUser && isManualCategoryMode ? formManualCategory : formCategory;
+                        applyScopeFromCategories(activeParentCat, activeCat, 'PENDAPATAN');
+                      }
+                    }}
                     className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
                       formEntryType === 'PENDAPATAN'
                         ? 'bg-teal-50 border-teal-600 text-teal-950 ring-1 ring-teal-600'
@@ -3936,17 +4311,28 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                         setIsManualGroupCategoryMode(true);
                         setFormManualGroupCategory('');
                       } else {
-                        setFormParentCategory(e.target.value);
+                        const nextVal = e.target.value;
+                        setFormParentCategory(nextVal);
+                        const activeCat =
+                          isSuperUser && isManualCategoryMode ? formManualCategory : formCategory;
+                        applyScopeFromCategories(nextVal, activeCat, formEntryType);
                       }
                     }}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-semibold text-slate-900"
                   >
                     <option value="">-- Pilih / Tanpa Kategori --</option>
-                    {groupCategoryOptions.map((gc) => (
-                      <option key={gc} value={gc}>
-                        {gc}
-                      </option>
-                    ))}
+                    {groupCategoryOptions.map((gc) => {
+                      const gcMeta = masterGroupCategories.find(
+                        (m) => m.name.trim().toLowerCase() === gc.trim().toLowerCase()
+                      );
+                      const isNonPl = gcMeta?.accountingScope === 'NERACA_ARUS_KAS';
+                      return (
+                        <option key={gc} value={gc}>
+                          {gc}
+                          {isNonPl ? ' [Non-Laba Rugi → Neraca & Arus Kas]' : ''}
+                        </option>
+                      );
+                    })}
                     <option value="__MANUAL_GROUP__">+ Tambah Kategori Baru...</option>
                   </select>
                 )}
@@ -4074,16 +4460,28 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                           setIsManualCategoryMode(true);
                           setFormManualCategory('');
                         } else {
-                          setFormCategory(e.target.value);
+                          const nextVal = e.target.value;
+                          setFormCategory(nextVal);
+                          const activeParentCat = isManualGroupCategoryMode
+                            ? formManualGroupCategory
+                            : formParentCategory;
+                          applyScopeFromCategories(activeParentCat, nextVal, formEntryType);
                         }
                       }}
                       className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
                     >
-                      {modalCategoryOptions.map((cat) => (
-                        <option key={cat} value={cat}>
-                          {cat}
-                        </option>
-                      ))}
+                      {modalCategoryOptions.map((cat) => {
+                        const catMeta = masterCategories.find(
+                          (m) => m.name.trim().toLowerCase() === cat.trim().toLowerCase()
+                        );
+                        const isNonPl = catMeta?.accountingScope === 'NERACA_ARUS_KAS';
+                        return (
+                          <option key={cat} value={cat}>
+                            {cat}
+                            {isNonPl ? ' [Non-Laba Rugi → Neraca & Arus Kas]' : ''}
+                          </option>
+                        );
+                      })}
                       {isSuperUser && (
                         <option value="__MANUAL__">+ Input Bidang / Kategori Manual...</option>
                       )}
@@ -4107,6 +4505,144 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
                   />
                 </div>
+              </div>
+
+              {/* Perlakuan Laporan Keuangan: Laba Rugi vs Neraca & Arus Kas */}
+              <div
+                className={`p-3.5 rounded-xl border space-y-2.5 ${
+                  formAccountingScope === 'NERACA_ARUS_KAS'
+                    ? 'bg-indigo-50/70 border-indigo-200'
+                    : 'bg-slate-50 border-slate-200'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-bold text-slate-800">
+                      Perlakuan Laporan Keuangan (Integrasi Manajemen Keuangan)
+                    </p>
+                    <p className="text-[10px] text-slate-500">
+                      Tentukan apakah kategori/pos ini dihitung ke Laba Rugi Perusahaan atau dikecualikan ke Neraca &amp; Arus Kas.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const activeParentCat = isManualGroupCategoryMode
+                        ? formManualGroupCategory
+                        : formParentCategory;
+                      const activeCat =
+                        isSuperUser && isManualCategoryMode ? formManualCategory : formCategory;
+                      applyScopeFromCategories(activeParentCat, activeCat, formEntryType);
+                    }}
+                    className="text-[10px] font-semibold text-emerald-700 hover:text-emerald-900 underline cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    Ikuti Default Kategori
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFormAccountingScope('LABA_RUGI');
+                      setFormCashFlowGroup('Operasional');
+                    }}
+                    className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                      formAccountingScope === 'LABA_RUGI'
+                        ? 'bg-white border-emerald-600 text-emerald-950 ring-1 ring-emerald-600'
+                        : 'bg-white/70 border-slate-200 text-slate-700 hover:bg-white'
+                    }`}
+                  >
+                    <p className="font-bold text-[11px]">Masuk Laba Rugi (Operasional)</p>
+                    <p className="text-[10px] text-slate-500 mt-0.5">
+                      Dihitung dalam Proyeksi Laba/(Rugi) RKA &amp; Laporan Laba Rugi Perusahaan.
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFormAccountingScope('NERACA_ARUS_KAS');
+                      const hint =
+                        (isManualGroupCategoryMode
+                          ? formManualGroupCategory
+                          : formParentCategory) ||
+                        (isSuperUser && isManualCategoryMode ? formManualCategory : formCategory) ||
+                        formProgramName;
+                      const inferred = inferDefaultNonPlGroups(hint, formEntryType);
+                      if (!formBalanceSheetGroup) {
+                        setFormBalanceSheetGroup(inferred.balanceSheetGroup);
+                      }
+                      if (formCashFlowGroup === 'Operasional') {
+                        setFormCashFlowGroup(inferred.cashFlowGroup);
+                      }
+                    }}
+                    className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                      formAccountingScope === 'NERACA_ARUS_KAS'
+                        ? 'bg-white border-indigo-600 text-indigo-950 ring-1 ring-indigo-600'
+                        : 'bg-white/70 border-slate-200 text-slate-700 hover:bg-white'
+                    }`}
+                  >
+                    <p className="font-bold text-[11px]">Non-Laba Rugi — Masuk Neraca &amp; Arus Kas</p>
+                    <p className="text-[10px] text-slate-500 mt-0.5">
+                      Tidak dihitung ke Laba/Rugi; dicatat ke Pos Neraca &amp; Laporan Arus Kas.
+                    </p>
+                  </button>
+                </div>
+
+                {formAccountingScope === 'NERACA_ARUS_KAS' && (
+                  <div className="space-y-2 pt-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-indigo-950 mb-1">
+                          Pos Neraca Target
+                        </label>
+                        <select
+                          value={formBalanceSheetGroup}
+                          onChange={(e) =>
+                            setFormBalanceSheetGroup(e.target.value as RKABalanceSheetGroup)
+                          }
+                          className="w-full px-2.5 py-1.5 bg-white border border-indigo-300 rounded-lg text-xs font-semibold text-slate-800"
+                        >
+                          <option value="ASET_TETAP">
+                            {RKA_BALANCE_SHEET_GROUP_LABELS.ASET_TETAP}
+                          </option>
+                          <option value="ASET_LANCAR">
+                            {RKA_BALANCE_SHEET_GROUP_LABELS.ASET_LANCAR}
+                          </option>
+                          <option value="KEWAJIBAN">
+                            {RKA_BALANCE_SHEET_GROUP_LABELS.KEWAJIBAN}
+                          </option>
+                          <option value="EKUITAS">
+                            {RKA_BALANCE_SHEET_GROUP_LABELS.EKUITAS}
+                          </option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-indigo-950 mb-1">
+                          Kelompok Arus Kas Target
+                        </label>
+                        <select
+                          value={formCashFlowGroup}
+                          onChange={(e) =>
+                            setFormCashFlowGroup(e.target.value as RKACashFlowCategory)
+                          }
+                          className="w-full px-2.5 py-1.5 bg-white border border-indigo-300 rounded-lg text-xs font-semibold text-slate-800"
+                        >
+                          <option value="Investasi">{RKA_CASH_FLOW_LABELS.Investasi}</option>
+                          <option value="Pendanaan">{RKA_CASH_FLOW_LABELS.Pendanaan}</option>
+                          <option value="Operasional">{RKA_CASH_FLOW_LABELS.Operasional}</option>
+                        </select>
+                      </div>
+                    </div>
+                    <p className="text-[10px] text-indigo-900 bg-white/80 border border-indigo-200 rounded-lg px-2.5 py-1.5 leading-relaxed">
+                      <strong>Penyelarasan Otomatis:</strong> Pos ini dikecualikan dari perhitungan{' '}
+                      <strong>Laba/Rugi Perusahaan</strong>. Saat direalisasikan melalui BKM/BKK di{' '}
+                      <strong>Manajemen Keuangan</strong>, akun lawan otomatis diarahkan ke COA{' '}
+                      <strong>Neraca ({RKA_BALANCE_SHEET_SHORT_LABELS[formBalanceSheetGroup]})</strong> dan diklasifikasikan sebagai{' '}
+                      <strong>{RKA_CASH_FLOW_LABELS[formCashFlowGroup]}</strong>.
+                    </p>
+                  </div>
+                )}
               </div>
 
               {/* Kalkulator Volume & Satuan -> Pagu/Target */}
@@ -4984,38 +5520,58 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
         >
           {() => (
             <div className="space-y-4 text-xs font-sans">
-              <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 grid grid-cols-4 gap-3">
+              <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 grid grid-cols-2 sm:grid-cols-5 gap-3">
                 <div>
                   <p className="text-slate-500">Target Pendapatan:</p>
-                  <p className="font-bold text-teal-800 font-mono">
+                  <p className="font-bold text-teal-800 font-mono tabular-nums">
                     Rp {rkaSummary.pendapatan.effectiveTarget.toLocaleString('id-ID')}
                   </p>
-                  <p className="text-[10px] text-slate-500 font-mono">
+                  <p className="text-[10px] text-slate-500 font-mono tabular-nums">
                     Realisasi: Rp {rkaSummary.pendapatan.realization.toLocaleString('id-ID')} (
                     {rkaSummary.pendapatan.achievementPct}%)
                   </p>
                 </div>
                 <div>
                   <p className="text-slate-500">Pagu Belanja:</p>
-                  <p className="font-bold text-slate-900 font-mono">
+                  <p className="font-bold text-slate-900 font-mono tabular-nums">
                     Rp {rkaSummary.belanja.effectiveBudget.toLocaleString('id-ID')}
                   </p>
-                  <p className="text-[10px] text-slate-500 font-mono">
+                  <p className="text-[10px] text-slate-500 font-mono tabular-nums">
                     Serapan: Rp {rkaSummary.belanja.realization.toLocaleString('id-ID')} (
                     {rkaSummary.belanja.absorptionPct}%)
                   </p>
                 </div>
                 <div>
-                  <p className="text-slate-500">Proyeksi Surplus/(Defisit):</p>
-                  <p className="font-bold text-emerald-800 font-mono">
-                    {rkaSummary.netSurplusDeficit.effectivePlan < 0 ? '(' : ''}Rp{' '}
-                    {Math.abs(rkaSummary.netSurplusDeficit.effectivePlan).toLocaleString('id-ID')}
-                    {rkaSummary.netSurplusDeficit.effectivePlan < 0 ? ')' : ''}
+                  <p className="text-slate-500">Proyeksi Laba/(Rugi) RKA:</p>
+                  <p
+                    className={`font-bold font-mono tabular-nums ${
+                      rkaSummary.labaRugi.proyeksiEfektif >= 0
+                        ? 'text-emerald-800'
+                        : 'text-rose-700'
+                    }`}
+                  >
+                    {rkaSummary.labaRugi.proyeksiEfektif < 0 ? '(' : ''}Rp{' '}
+                    {Math.abs(rkaSummary.labaRugi.proyeksiEfektif).toLocaleString('id-ID')}
+                    {rkaSummary.labaRugi.proyeksiEfektif < 0 ? ')' : ''}
+                  </p>
+                  <p className="text-[9px] text-slate-500">Khusus pos Laba Rugi</p>
+                </div>
+                <div>
+                  <p className="text-slate-500">Non-LR (Neraca &amp; Arus Kas):</p>
+                  <p className="font-bold text-indigo-800 font-mono tabular-nums">
+                    Rp{' '}
+                    {(
+                      rkaSummary.neracaArusKas.penerimaanEfektif +
+                      rkaSummary.neracaArusKas.pengeluaranEfektif
+                    ).toLocaleString('id-ID')}
+                  </p>
+                  <p className="text-[9px] text-slate-500">
+                    {rkaSummary.neracaArusKas.programCount} Pos · Dikecualikan dari LR
                   </p>
                 </div>
                 <div>
                   <p className="text-slate-500">Cakupan PKPT Sub-Program:</p>
-                  <p className="font-bold text-slate-900 font-mono">
+                  <p className="font-bold text-slate-900 font-mono tabular-nums">
                     {rkaSummary.pkptCoverage.linkedSubProgramsCount}/
                     {rkaSummary.pkptCoverage.totalSubPrograms} Sub ({rkaSummary.pkptCoverage.coveragePct}%)
                   </p>
@@ -5026,7 +5582,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                 <thead>
                   <tr className="bg-slate-100 font-bold text-slate-800">
                     <th className="p-2 border border-slate-300 w-8 text-center">No</th>
-                    <th className="p-2 border border-slate-300">Jenis &amp; Kategori</th>
+                    <th className="p-2 border border-slate-300">Jenis, Kategori &amp; Perlakuan</th>
                     <th className="p-2 border border-slate-300">Kode &amp; Uraian Program (Pos Induk / Sub-Program)</th>
                     <th className="p-2 border border-slate-300">Waktu</th>
                     <th className="p-2 border border-slate-300">Unit / PIC</th>
@@ -5041,6 +5597,12 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                     const bd = getRkaBudgetBreakdown(r);
                     const entryLabel =
                       resolveRkaEntryType(r) === 'PENDAPATAN' ? 'Pendapatan' : 'Belanja';
+                    const cls = resolveRkaAccountingClassification(
+                      r,
+                      masterCategories,
+                      masterGroupCategories
+                    );
+                    const isNonPl = cls.accountingScope === 'NERACA_ARUS_KAS';
                     return (
                       <React.Fragment key={r.id}>
                         <tr className={summary.hasChildren ? 'bg-slate-50/90 font-semibold' : ''}>
@@ -5050,6 +5612,13 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                             <p className="text-[9px] font-bold uppercase text-slate-500">
                               {entryLabel} · {bd.stage}
                             </p>
+                            {isNonPl ? (
+                              <p className="text-[9px] font-bold text-indigo-800 mt-0.5">
+                                Non-LR → {cls.balanceSheetGroup ? RKA_BALANCE_SHEET_SHORT_LABELS[cls.balanceSheetGroup] : 'Neraca'} · Kas {cls.cashFlowGroup}
+                              </p>
+                            ) : (
+                              <p className="text-[9px] text-emerald-800">Masuk Laba Rugi</p>
+                            )}
                           </td>
                           <td className="p-2 border border-slate-300 align-top">
                             <p className="font-bold text-slate-900">{r.programName}</p>
@@ -5217,7 +5786,10 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
 
             <div className="p-6 space-y-5 text-xs overflow-y-auto flex-1">
               {/* Tambah Bidang Baru */}
-              <form onSubmit={handleAddMasterCategory} className="space-y-2">
+              <form
+                onSubmit={handleAddMasterCategory}
+                className="space-y-2.5 p-3.5 bg-slate-50 border border-slate-200 rounded-xl"
+              >
                 <label className="block font-semibold text-slate-700">
                   Tambah Bidang / Kategori Program Baru
                 </label>
@@ -5226,21 +5798,89 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                     type="text"
                     required
                     value={newMasterCategoryName}
-                    onChange={(e) => setNewMasterCategoryName(e.target.value)}
-                    placeholder="Contoh: Digitalisasi Layanan & IT, Pengadaan Meter Induk..."
-                    className="flex-1 px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg focus:outline-hidden focus:ring-1 focus:ring-emerald-600"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setNewMasterCategoryName(val);
+                      if (newMasterCatScope === 'NERACA_ARUS_KAS') {
+                        const inf = inferDefaultNonPlGroups(val);
+                        setNewMasterCatBsGroup(inf.balanceSheetGroup);
+                        setNewMasterCatCfGroup(inf.cashFlowGroup);
+                      }
+                    }}
+                    placeholder="Contoh: Belanja Modal / Investasi Jaringan, Penyertaan Modal..."
+                    className="flex-1 px-3 py-2 bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:ring-1 focus:ring-emerald-600"
                   />
                   <button
                     type="submit"
                     disabled={catSaving}
-                    className="px-3.5 py-2 font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shrink-0 cursor-pointer disabled:opacity-60"
+                    className="px-3.5 py-2 font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                   >
                     + Tambah
                   </button>
                 </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                      Perlakuan Laba Rugi / Neraca
+                    </label>
+                    <select
+                      value={newMasterCatScope}
+                      onChange={(e) => {
+                        const nextScope = e.target.value as RKAAccountingScope;
+                        setNewMasterCatScope(nextScope);
+                        if (nextScope === 'NERACA_ARUS_KAS') {
+                          const inf = inferDefaultNonPlGroups(newMasterCategoryName);
+                          setNewMasterCatBsGroup(inf.balanceSheetGroup);
+                          setNewMasterCatCfGroup(inf.cashFlowGroup);
+                        }
+                      }}
+                      className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-[11px] font-semibold text-slate-800"
+                    >
+                      <option value="LABA_RUGI">Masuk Laba Rugi</option>
+                      <option value="NERACA_ARUS_KAS">Non-LR → Neraca &amp; Arus Kas</option>
+                    </select>
+                  </div>
+                  {newMasterCatScope === 'NERACA_ARUS_KAS' && (
+                    <>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-indigo-900 mb-1">
+                          Pos Neraca Default
+                        </label>
+                        <select
+                          value={newMasterCatBsGroup}
+                          onChange={(e) =>
+                            setNewMasterCatBsGroup(e.target.value as RKABalanceSheetGroup)
+                          }
+                          className="w-full px-2.5 py-1.5 bg-indigo-50/70 border border-indigo-300 rounded-lg text-[11px] font-semibold text-indigo-950"
+                        >
+                          <option value="ASET_TETAP">Aset Tetap / Investasi</option>
+                          <option value="ASET_LANCAR">Aset Lancar</option>
+                          <option value="KEWAJIBAN">Kewajiban / Utang</option>
+                          <option value="EKUITAS">Ekuitas / Modal</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-indigo-900 mb-1">
+                          Arus Kas Default
+                        </label>
+                        <select
+                          value={newMasterCatCfGroup}
+                          onChange={(e) =>
+                            setNewMasterCatCfGroup(e.target.value as RKACashFlowCategory)
+                          }
+                          className="w-full px-2.5 py-1.5 bg-indigo-50/70 border border-indigo-300 rounded-lg text-[11px] font-semibold text-indigo-950"
+                        >
+                          <option value="Investasi">Aktivitas Investasi</option>
+                          <option value="Pendanaan">Aktivitas Pendanaan</option>
+                          <option value="Operasional">Aktivitas Operasional</option>
+                        </select>
+                      </div>
+                    </>
+                  )}
+                </div>
               </form>
 
-              {/* Opsi Sinkronisasi Rename */}
+              {/* Opsi Sinkronisasi Rename & Scope */}
               <div className="flex items-center justify-between gap-3 p-3 bg-slate-50 border border-slate-200 rounded-lg">
                 <label className="flex items-center gap-2 text-[11px] text-slate-700 cursor-pointer">
                   <input
@@ -5249,7 +5889,9 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                     onChange={(e) => setSyncEditedCategoryToRka(e.target.checked)}
                     className="rounded-xs text-emerald-700 focus:ring-emerald-600"
                   />
-                  <span>Saat mengubah (Edit) nama bidang, perbarui juga data RKA yang memakai bidang tersebut</span>
+                  <span>
+                    Saat mengubah (Edit) bidang atau perlakuan Laba Rugi / Neraca, sinkronkan otomatis ke seluruh pos &amp; sub-program RKA terkait
+                  </span>
                 </label>
               </div>
 
@@ -5280,6 +5922,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                     {masterCategories.map((cat) => {
                       const isEditing = editingCatId === cat.id;
                       const usageCount = categoryUsageCounts.get(cat.name.trim().toLowerCase()) || 0;
+                      const isNonPl = cat.accountingScope === 'NERACA_ARUS_KAS';
 
                       return (
                         <li
@@ -5287,46 +5930,112 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                           className="px-3.5 py-2.5 bg-white flex items-center justify-between gap-2 hover:bg-slate-50/70"
                         >
                           {isEditing ? (
-                            <div className="flex-1 flex items-center gap-2">
-                              <input
-                                type="text"
-                                value={editingCatName}
-                                onChange={(e) => setEditingCatName(e.target.value)}
-                                autoFocus
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.preventDefault();
-                                    handleSaveEditCategory(cat);
-                                  } else if (e.key === 'Escape') {
-                                    setEditingCatId(null);
-                                  }
-                                }}
-                                className="flex-1 px-2.5 py-1.5 text-xs font-semibold bg-emerald-50/60 border border-emerald-400 rounded-lg focus:outline-hidden focus:ring-1 focus:ring-emerald-600"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => handleSaveEditCategory(cat)}
-                                disabled={catSaving}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md cursor-pointer"
-                                title="Simpan perubahan nama bidang"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                                <span>Simpan</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setEditingCatId(null)}
-                                className="p-1.5 text-slate-500 hover:text-slate-800 bg-slate-100 rounded-md cursor-pointer"
-                                title="Batal edit"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                              </button>
+                            <div className="flex-1 space-y-2">
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="text"
+                                  value={editingCatName}
+                                  onChange={(e) => setEditingCatName(e.target.value)}
+                                  autoFocus
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      handleSaveEditCategory(cat);
+                                    } else if (e.key === 'Escape') {
+                                      setEditingCatId(null);
+                                    }
+                                  }}
+                                  className="flex-1 px-2.5 py-1.5 text-xs font-semibold bg-emerald-50/60 border border-emerald-400 rounded-lg focus:outline-hidden focus:ring-1 focus:ring-emerald-600"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleSaveEditCategory(cat)}
+                                  disabled={catSaving}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
+                                  title="Simpan perubahan bidang & perlakuan akuntansi"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>Simpan</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingCatId(null)}
+                                  className="p-1.5 text-slate-500 hover:text-slate-800 bg-slate-100 rounded-md cursor-pointer"
+                                  title="Batal edit"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                <select
+                                  value={editingCatScope}
+                                  onChange={(e) => {
+                                    const nextScope = e.target.value as RKAAccountingScope;
+                                    setEditingCatScope(nextScope);
+                                    if (nextScope === 'NERACA_ARUS_KAS') {
+                                      const inf = inferDefaultNonPlGroups(editingCatName);
+                                      setEditingCatBsGroup(inf.balanceSheetGroup);
+                                      setEditingCatCfGroup(inf.cashFlowGroup);
+                                    }
+                                  }}
+                                  className="px-2 py-1.5 bg-white border border-slate-300 rounded-md text-[11px] font-semibold text-slate-800"
+                                >
+                                  <option value="LABA_RUGI">Masuk Laba Rugi</option>
+                                  <option value="NERACA_ARUS_KAS">Non-LR → Neraca &amp; Arus Kas</option>
+                                </select>
+                                {editingCatScope === 'NERACA_ARUS_KAS' && (
+                                  <>
+                                    <select
+                                      value={editingCatBsGroup}
+                                      onChange={(e) =>
+                                        setEditingCatBsGroup(
+                                          e.target.value as RKABalanceSheetGroup
+                                        )
+                                      }
+                                      className="px-2 py-1.5 bg-indigo-50/70 border border-indigo-300 rounded-md text-[11px] font-semibold text-indigo-950"
+                                    >
+                                      <option value="ASET_TETAP">Aset Tetap / Investasi</option>
+                                      <option value="ASET_LANCAR">Aset Lancar</option>
+                                      <option value="KEWAJIBAN">Kewajiban / Utang</option>
+                                      <option value="EKUITAS">Ekuitas / Modal</option>
+                                    </select>
+                                    <select
+                                      value={editingCatCfGroup}
+                                      onChange={(e) =>
+                                        setEditingCatCfGroup(
+                                          e.target.value as RKACashFlowCategory
+                                        )
+                                      }
+                                      className="px-2 py-1.5 bg-indigo-50/70 border border-indigo-300 rounded-md text-[11px] font-semibold text-indigo-950"
+                                    >
+                                      <option value="Investasi">Arus Kas Investasi</option>
+                                      <option value="Pendanaan">Arus Kas Pendanaan</option>
+                                      <option value="Operasional">Arus Kas Operasional</option>
+                                    </select>
+                                  </>
+                                )}
+                              </div>
                             </div>
                           ) : (
                             <>
                               <div className="min-w-0 flex-1">
-                                <p className="font-semibold text-slate-800 truncate">{cat.name}</p>
-                                <p className="text-[10px] text-slate-400">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p className="font-semibold text-slate-800 truncate">{cat.name}</p>
+                                  {isNonPl ? (
+                                    <span className="px-1.5 py-0.5 text-[10px] font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-xs whitespace-nowrap">
+                                      Non-LR ·{' '}
+                                      {cat.defaultBalanceSheetGroup
+                                        ? RKA_BALANCE_SHEET_SHORT_LABELS[cat.defaultBalanceSheetGroup]
+                                        : 'Neraca'}{' '}
+                                      · Kas {cat.defaultCashFlowGroup || 'Investasi'}
+                                    </span>
+                                  ) : (
+                                    <span className="px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xs whitespace-nowrap">
+                                      Masuk Laba Rugi
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[10px] text-slate-400 mt-0.5">
                                   Dipakai oleh <strong className="font-mono text-slate-600">{usageCount}</strong> program RKA ·{' '}
                                   {cat.updatedBy
                                     ? `Diubah oleh ${cat.updatedBy}`
@@ -5339,7 +6048,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                                   onClick={() => startEditCategory(cat)}
                                   disabled={catSaving}
                                   className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-md transition-colors cursor-pointer"
-                                  title="Edit nama bidang / kategori"
+                                  title="Edit nama bidang & perlakuan Laba Rugi / Neraca"
                                 >
                                   <Edit2 className="w-3.5 h-3.5" />
                                 </button>
@@ -5399,26 +6108,97 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
             </div>
 
             <div className="p-6 space-y-5 text-xs overflow-y-auto flex-1">
-              <form onSubmit={handleAddGroupCategory} className="space-y-2">
+              <form
+                onSubmit={handleAddGroupCategory}
+                className="space-y-2.5 p-3.5 bg-slate-50 border border-slate-200 rounded-xl"
+              >
                 <label className="block font-semibold text-slate-700">
-                  Tambah Kategori Baru
+                  Tambah Kategori Pos Induk Baru
                 </label>
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
                     required
                     value={newGroupCategoryName}
-                    onChange={(e) => setNewGroupCategoryName(e.target.value)}
-                    placeholder="Contoh: Belanja Investasi, Biaya Operasional, Pemeliharaan..."
-                    className="flex-1 px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg focus:outline-hidden focus:ring-1 focus:ring-emerald-600"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setNewGroupCategoryName(val);
+                      if (newGroupCatScope === 'NERACA_ARUS_KAS') {
+                        const inf = inferDefaultNonPlGroups(val);
+                        setNewGroupCatBsGroup(inf.balanceSheetGroup);
+                        setNewGroupCatCfGroup(inf.cashFlowGroup);
+                      }
+                    }}
+                    placeholder="Contoh: Belanja Investasi / Modal, Penyertaan Modal, Pembayaran Utang..."
+                    className="flex-1 px-3 py-2 bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:ring-1 focus:ring-emerald-600"
                   />
                   <button
                     type="submit"
                     disabled={groupCatSaving}
-                    className="px-3.5 py-2 font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shrink-0 cursor-pointer disabled:opacity-60"
+                    className="px-3.5 py-2 font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                   >
                     + Tambah
                   </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                      Perlakuan Laba Rugi / Neraca
+                    </label>
+                    <select
+                      value={newGroupCatScope}
+                      onChange={(e) => {
+                        const nextScope = e.target.value as RKAAccountingScope;
+                        setNewGroupCatScope(nextScope);
+                        if (nextScope === 'NERACA_ARUS_KAS') {
+                          const inf = inferDefaultNonPlGroups(newGroupCategoryName);
+                          setNewGroupCatBsGroup(inf.balanceSheetGroup);
+                          setNewGroupCatCfGroup(inf.cashFlowGroup);
+                        }
+                      }}
+                      className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-[11px] font-semibold text-slate-800"
+                    >
+                      <option value="LABA_RUGI">Masuk Laba Rugi</option>
+                      <option value="NERACA_ARUS_KAS">Non-LR → Neraca &amp; Arus Kas</option>
+                    </select>
+                  </div>
+                  {newGroupCatScope === 'NERACA_ARUS_KAS' && (
+                    <>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-indigo-900 mb-1">
+                          Pos Neraca Default
+                        </label>
+                        <select
+                          value={newGroupCatBsGroup}
+                          onChange={(e) =>
+                            setNewGroupCatBsGroup(e.target.value as RKABalanceSheetGroup)
+                          }
+                          className="w-full px-2.5 py-1.5 bg-indigo-50/70 border border-indigo-300 rounded-lg text-[11px] font-semibold text-indigo-950"
+                        >
+                          <option value="ASET_TETAP">Aset Tetap / Investasi</option>
+                          <option value="ASET_LANCAR">Aset Lancar</option>
+                          <option value="KEWAJIBAN">Kewajiban / Utang</option>
+                          <option value="EKUITAS">Ekuitas / Modal</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-indigo-900 mb-1">
+                          Arus Kas Default
+                        </label>
+                        <select
+                          value={newGroupCatCfGroup}
+                          onChange={(e) =>
+                            setNewGroupCatCfGroup(e.target.value as RKACashFlowCategory)
+                          }
+                          className="w-full px-2.5 py-1.5 bg-indigo-50/70 border border-indigo-300 rounded-lg text-[11px] font-semibold text-indigo-950"
+                        >
+                          <option value="Investasi">Aktivitas Investasi</option>
+                          <option value="Pendanaan">Aktivitas Pendanaan</option>
+                          <option value="Operasional">Aktivitas Operasional</option>
+                        </select>
+                      </div>
+                    </>
+                  )}
                 </div>
               </form>
 
@@ -5430,7 +6210,9 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                     onChange={(e) => setSyncEditedGroupCatToRka(e.target.checked)}
                     className="rounded-xs text-emerald-700 focus:ring-emerald-600"
                   />
-                  <span>Saat mengubah (Edit) nama kategori, perbarui juga data Pos Induk RKA terkait</span>
+                  <span>
+                    Saat mengubah (Edit) kategori atau perlakuan Laba Rugi / Neraca, sinkronkan otomatis ke seluruh Pos Induk &amp; Sub-Program RKA terkait
+                  </span>
                 </label>
               </div>
 
@@ -5449,6 +6231,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                       const isEditing = editingGroupCatId === cat.id;
                       const usageCount =
                         groupCategoryUsageCounts.get(cat.name.trim().toLowerCase()) || 0;
+                      const isNonPl = cat.accountingScope === 'NERACA_ARUS_KAS';
 
                       return (
                         <li
@@ -5456,44 +6239,110 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                           className="px-3.5 py-2.5 bg-white flex items-center justify-between gap-2 hover:bg-slate-50/70"
                         >
                           {isEditing ? (
-                            <div className="flex-1 flex items-center gap-2">
-                              <input
-                                type="text"
-                                value={editingGroupCatName}
-                                onChange={(e) => setEditingGroupCatName(e.target.value)}
-                                autoFocus
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.preventDefault();
-                                    handleSaveEditGroupCategory(cat);
-                                  } else if (e.key === 'Escape') {
-                                    setEditingGroupCatId(null);
-                                  }
-                                }}
-                                className="flex-1 px-2.5 py-1.5 text-xs font-semibold bg-emerald-50/60 border border-emerald-400 rounded-lg focus:outline-hidden focus:ring-1 focus:ring-emerald-600"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => handleSaveEditGroupCategory(cat)}
-                                disabled={groupCatSaving}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md cursor-pointer"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                                <span>Simpan</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setEditingGroupCatId(null)}
-                                className="p-1.5 text-slate-500 hover:text-slate-800 bg-slate-100 rounded-md cursor-pointer"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                              </button>
+                            <div className="flex-1 space-y-2">
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="text"
+                                  value={editingGroupCatName}
+                                  onChange={(e) => setEditingGroupCatName(e.target.value)}
+                                  autoFocus
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      handleSaveEditGroupCategory(cat);
+                                    } else if (e.key === 'Escape') {
+                                      setEditingGroupCatId(null);
+                                    }
+                                  }}
+                                  className="flex-1 px-2.5 py-1.5 text-xs font-semibold bg-emerald-50/60 border border-emerald-400 rounded-lg focus:outline-hidden focus:ring-1 focus:ring-emerald-600"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleSaveEditGroupCategory(cat)}
+                                  disabled={groupCatSaving}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>Simpan</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingGroupCatId(null)}
+                                  className="p-1.5 text-slate-500 hover:text-slate-800 bg-slate-100 rounded-md cursor-pointer"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                <select
+                                  value={editingGroupCatScope}
+                                  onChange={(e) => {
+                                    const nextScope = e.target.value as RKAAccountingScope;
+                                    setEditingGroupCatScope(nextScope);
+                                    if (nextScope === 'NERACA_ARUS_KAS') {
+                                      const inf = inferDefaultNonPlGroups(editingGroupCatName);
+                                      setEditingGroupCatBsGroup(inf.balanceSheetGroup);
+                                      setEditingGroupCatCfGroup(inf.cashFlowGroup);
+                                    }
+                                  }}
+                                  className="px-2 py-1.5 bg-white border border-slate-300 rounded-md text-[11px] font-semibold text-slate-800"
+                                >
+                                  <option value="LABA_RUGI">Masuk Laba Rugi</option>
+                                  <option value="NERACA_ARUS_KAS">Non-LR → Neraca &amp; Arus Kas</option>
+                                </select>
+                                {editingGroupCatScope === 'NERACA_ARUS_KAS' && (
+                                  <>
+                                    <select
+                                      value={editingGroupCatBsGroup}
+                                      onChange={(e) =>
+                                        setEditingGroupCatBsGroup(
+                                          e.target.value as RKABalanceSheetGroup
+                                        )
+                                      }
+                                      className="px-2 py-1.5 bg-indigo-50/70 border border-indigo-300 rounded-md text-[11px] font-semibold text-indigo-950"
+                                    >
+                                      <option value="ASET_TETAP">Aset Tetap / Investasi</option>
+                                      <option value="ASET_LANCAR">Aset Lancar</option>
+                                      <option value="KEWAJIBAN">Kewajiban / Utang</option>
+                                      <option value="EKUITAS">Ekuitas / Modal</option>
+                                    </select>
+                                    <select
+                                      value={editingGroupCatCfGroup}
+                                      onChange={(e) =>
+                                        setEditingGroupCatCfGroup(
+                                          e.target.value as RKACashFlowCategory
+                                        )
+                                      }
+                                      className="px-2 py-1.5 bg-indigo-50/70 border border-indigo-300 rounded-md text-[11px] font-semibold text-indigo-950"
+                                    >
+                                      <option value="Investasi">Arus Kas Investasi</option>
+                                      <option value="Pendanaan">Arus Kas Pendanaan</option>
+                                      <option value="Operasional">Arus Kas Operasional</option>
+                                    </select>
+                                  </>
+                                )}
+                              </div>
                             </div>
                           ) : (
                             <>
                               <div className="min-w-0 flex-1">
-                                <p className="font-semibold text-slate-800 truncate">{cat.name}</p>
-                                <p className="text-[10px] text-slate-400">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p className="font-semibold text-slate-800 truncate">{cat.name}</p>
+                                  {isNonPl ? (
+                                    <span className="px-1.5 py-0.5 text-[10px] font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-xs whitespace-nowrap">
+                                      Non-LR ·{' '}
+                                      {cat.defaultBalanceSheetGroup
+                                        ? RKA_BALANCE_SHEET_SHORT_LABELS[cat.defaultBalanceSheetGroup]
+                                        : 'Neraca'}{' '}
+                                      · Kas {cat.defaultCashFlowGroup || 'Investasi'}
+                                    </span>
+                                  ) : (
+                                    <span className="px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xs whitespace-nowrap">
+                                      Masuk Laba Rugi
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[10px] text-slate-400 mt-0.5">
                                   Dipakai oleh <strong className="font-mono text-slate-600">{usageCount}</strong> pos induk ·{' '}
                                   {cat.updatedBy
                                     ? `Diubah oleh ${cat.updatedBy}`
@@ -5504,12 +6353,20 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                                 <button
                                   type="button"
                                   onClick={() => {
+                                    const inf = inferDefaultNonPlGroups(cat.name);
                                     setEditingGroupCatId(cat.id);
                                     setEditingGroupCatName(cat.name);
+                                    setEditingGroupCatScope(cat.accountingScope || 'LABA_RUGI');
+                                    setEditingGroupCatBsGroup(
+                                      cat.defaultBalanceSheetGroup || inf.balanceSheetGroup
+                                    );
+                                    setEditingGroupCatCfGroup(
+                                      cat.defaultCashFlowGroup || inf.cashFlowGroup
+                                    );
                                   }}
                                   disabled={groupCatSaving}
                                   className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-md transition-colors cursor-pointer"
-                                  title="Edit nama kategori"
+                                  title="Edit nama kategori & perlakuan Laba Rugi / Neraca"
                                 >
                                   <Edit2 className="w-3.5 h-3.5" />
                                 </button>

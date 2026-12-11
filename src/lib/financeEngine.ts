@@ -1,4 +1,10 @@
-import { RKAItem, RKASubItem } from '../types/audit';
+import {
+  RKABalanceSheetGroup,
+  RKACategoryItem,
+  RKAGroupCategoryItem,
+  RKAItem,
+  RKASubItem,
+} from '../types/audit';
 import {
   FinanceAccount,
   FinanceAsset,
@@ -14,6 +20,11 @@ import {
   FinanceTransaction,
 } from '../types/finance';
 import { FISCAL_MONTHS } from './featureCatalog';
+import {
+  RKA_BALANCE_SHEET_SHORT_LABELS,
+  resolveRkaAccountingClassification,
+  resolveRkaEntryType,
+} from './rkaAnalytics';
 
 export const isContraAssetAccount = (account: FinanceAccount): boolean => {
   if (account.isContra) return true;
@@ -868,6 +879,70 @@ export interface AccountingStatements {
     netIncome: number;
     endingEquity: number;
   };
+  rkaIntegration?: {
+    labaRugi: {
+      programCount: number;
+      pendapatanBudget: number;
+      pendapatanRealized: number;
+      belanjaBudget: number;
+      belanjaRealized: number;
+      projectedNet: number;
+      realizedNet: number;
+    };
+    neracaArusKas: {
+      programCount: number;
+      assetBudget: number;
+      assetRealized: number;
+      liabilityBudget: number;
+      liabilityRealized: number;
+      equityBudget: number;
+      equityRealized: number;
+      byBalanceSheetGroup: Record<
+        RKABalanceSheetGroup,
+        {
+          programCount: number;
+          budgetAmount: number;
+          postedTxAmount: number;
+          totalRkaRealized: number;
+          label: string;
+        }
+      >;
+      cashFlowPlan: {
+        operasionalIn: number;
+        operasionalOut: number;
+        operasionalNet: number;
+        investasiIn: number;
+        investasiOut: number;
+        investasiNet: number;
+        pendanaanIn: number;
+        pendanaanOut: number;
+        pendanaanNet: number;
+      };
+      cashFlowPosted: {
+        operasionalIn: number;
+        operasionalOut: number;
+        investasiIn: number;
+        investasiOut: number;
+        pendanaanIn: number;
+        pendanaanOut: number;
+      };
+      items: {
+        rkaId: string;
+        code: string;
+        programName: string;
+        category: string;
+        parentCategory?: string;
+        entryType: 'BELANJA' | 'PENDAPATAN';
+        balanceSheetGroup: RKABalanceSheetGroup;
+        cashFlowGroup: 'Operasional' | 'Investasi' | 'Pendanaan';
+        budgetAmount: number;
+        postedTxAmount: number;
+        totalRkaRealized: number;
+      }[];
+    };
+    misclassifiedToPlTxCount: number;
+    misclassifiedToPlAmount: number;
+  };
 }
 
 export const computeAccountingStatements = (params: {
@@ -876,8 +951,22 @@ export const computeAccountingStatements = (params: {
   transactions: FinanceTransaction[];
   yearFilter: number;
   monthFilter?: string;
+  rkaItems?: RKAItem[];
+  rkaSubItems?: RKASubItem[];
+  rkaCategories?: RKACategoryItem[];
+  rkaGroupCategories?: RKAGroupCategoryItem[];
 }): AccountingStatements => {
-  const { accounts, journals, transactions, yearFilter, monthFilter } = params;
+  const {
+    accounts,
+    journals,
+    transactions,
+    yearFilter,
+    monthFilter,
+    rkaItems = [],
+    rkaSubItems = [],
+    rkaCategories = [],
+    rkaGroupCategories = [],
+  } = params;
 
   const resolvedCoa = resolveMonthScopedCoa(accounts, yearFilter, monthFilter);
   const activeCoa = resolvedCoa.accounts;
@@ -1213,6 +1302,7 @@ export const computeAccountingStatements = (params: {
     return true;
   });
   const coaMap = new Map(activeCoa.map((c) => [c.id, c]));
+  const rkaParentMap = new Map(rkaItems.map((r) => [r.id, r]));
 
   let operatingInflows = 0;
   let operatingOutflows = 0;
@@ -1221,23 +1311,85 @@ export const computeAccountingStatements = (params: {
   let financingInflows = 0;
   let financingOutflows = 0;
 
+  // Non-Laba Rugi RKA Cash Flow Breakdown (posted cash txs)
+  const nrCfPosted = {
+    operasionalIn: 0,
+    operasionalOut: 0,
+    investasiIn: 0,
+    investasiOut: 0,
+    pendanaanIn: 0,
+    pendanaanOut: 0,
+  };
+  let misclassifiedToPlTxCount = 0;
+  let misclassifiedToPlAmount = 0;
+  const postedAmountByRkaId = new Map<string, number>();
+
   postedTxs.forEach((tx) => {
     if (tx.type === 'TRANSFER') return;
     const amt = Number(tx.amount) || 0;
     const coa = coaMap.get(tx.coaId);
+    const parentRka = tx.rkaId ? rkaParentMap.get(tx.rkaId) : undefined;
+    const rkaCls = parentRka
+      ? resolveRkaAccountingClassification(parentRka, rkaCategories, rkaGroupCategories)
+      : undefined;
+
+    const effectiveScope =
+      rkaCls?.accountingScope || tx.rkaAccountingScope || 'LABA_RUGI';
+
+    if (tx.rkaId) {
+      postedAmountByRkaId.set(
+        tx.rkaId,
+        (postedAmountByRkaId.get(tx.rkaId) || 0) + amt
+      );
+    }
+
+    if (
+      effectiveScope === 'NERACA_ARUS_KAS' &&
+      coa &&
+      (coa.type === 'Pendapatan' || coa.type === 'Beban')
+    ) {
+      misclassifiedToPlTxCount += 1;
+      misclassifiedToPlAmount += amt;
+    }
+
+    const explicitRkaCfGroup =
+      tx.rkaCashFlowGroup &&
+      (tx.rkaCashFlowGroup === 'Operasional' ||
+        tx.rkaCashFlowGroup === 'Investasi' ||
+        tx.rkaCashFlowGroup === 'Pendanaan')
+        ? tx.rkaCashFlowGroup
+        : undefined;
+
     const group =
+      explicitRkaCfGroup ||
+      (rkaCls?.accountingScope === 'NERACA_ARUS_KAS' ? rkaCls.cashFlowGroup : undefined) ||
       coa?.cashFlowGroup ||
       (tx.subCategory === 'Belanja Modal' ? 'Investasi' : 'Operasional');
 
     if (group === 'Investasi' || tx.subCategory === 'Belanja Modal') {
-      if (tx.type === 'PENERIMAAN') investingInflows += amt;
-      else investingOutflows += amt;
+      if (tx.type === 'PENERIMAAN') {
+        investingInflows += amt;
+        if (effectiveScope === 'NERACA_ARUS_KAS') nrCfPosted.investasiIn += amt;
+      } else {
+        investingOutflows += amt;
+        if (effectiveScope === 'NERACA_ARUS_KAS') nrCfPosted.investasiOut += amt;
+      }
     } else if (group === 'Pendanaan') {
-      if (tx.type === 'PENERIMAAN') financingInflows += amt;
-      else financingOutflows += amt;
+      if (tx.type === 'PENERIMAAN') {
+        financingInflows += amt;
+        if (effectiveScope === 'NERACA_ARUS_KAS') nrCfPosted.pendanaanIn += amt;
+      } else {
+        financingOutflows += amt;
+        if (effectiveScope === 'NERACA_ARUS_KAS') nrCfPosted.pendanaanOut += amt;
+      }
     } else {
-      if (tx.type === 'PENERIMAAN') operatingInflows += amt;
-      else operatingOutflows += amt;
+      if (tx.type === 'PENERIMAAN') {
+        operatingInflows += amt;
+        if (effectiveScope === 'NERACA_ARUS_KAS') nrCfPosted.operasionalIn += amt;
+      } else {
+        operatingOutflows += amt;
+        if (effectiveScope === 'NERACA_ARUS_KAS') nrCfPosted.operasionalOut += amt;
+      }
     }
   });
 
@@ -1288,6 +1440,149 @@ export const computeAccountingStatements = (params: {
     (s, l) => s + (l.periodCredit - l.periodDebit),
     0
   );
+
+  // Build RKA Laba Rugi vs Neraca & Arus Kas reconciliation summary
+  const scopedActiveRkas = rkaItems.filter(
+    (r) => (yearFilter === 0 || r.year === yearFilter) && r.status !== 'Ditolak'
+  );
+  let lrProgCount = 0;
+  let lrPendBudget = 0;
+  let lrPendReal = 0;
+  let lrBelBudget = 0;
+  let lrBelReal = 0;
+
+  let nrProgCount = 0;
+  let assetBudget = 0;
+  let assetRealized = 0;
+  let liabilityBudget = 0;
+  let liabilityRealized = 0;
+  let equityBudget = 0;
+  let equityRealized = 0;
+
+  const byBalanceSheetGroup: Record<
+    RKABalanceSheetGroup,
+    {
+      programCount: number;
+      budgetAmount: number;
+      postedTxAmount: number;
+      totalRkaRealized: number;
+      label: string;
+    }
+  > = {
+    ASET_LANCAR: {
+      programCount: 0,
+      budgetAmount: 0,
+      postedTxAmount: 0,
+      totalRkaRealized: 0,
+      label: RKA_BALANCE_SHEET_SHORT_LABELS.ASET_LANCAR,
+    },
+    ASET_TETAP: {
+      programCount: 0,
+      budgetAmount: 0,
+      postedTxAmount: 0,
+      totalRkaRealized: 0,
+      label: RKA_BALANCE_SHEET_SHORT_LABELS.ASET_TETAP,
+    },
+    KEWAJIBAN: {
+      programCount: 0,
+      budgetAmount: 0,
+      postedTxAmount: 0,
+      totalRkaRealized: 0,
+      label: RKA_BALANCE_SHEET_SHORT_LABELS.KEWAJIBAN,
+    },
+    EKUITAS: {
+      programCount: 0,
+      budgetAmount: 0,
+      postedTxAmount: 0,
+      totalRkaRealized: 0,
+      label: RKA_BALANCE_SHEET_SHORT_LABELS.EKUITAS,
+    },
+  };
+
+  const nrCfPlan = {
+    operasionalIn: 0,
+    operasionalOut: 0,
+    operasionalNet: 0,
+    investasiIn: 0,
+    investasiOut: 0,
+    investasiNet: 0,
+    pendanaanIn: 0,
+    pendanaanOut: 0,
+    pendanaanNet: 0,
+  };
+  const nrItemsSummary: NonNullable<AccountingStatements['rkaIntegration']>['neracaArusKas']['items'] = [];
+
+  scopedActiveRkas.forEach((r) => {
+    const subs = rkaSubItems.filter((s) => s.parentRkaId === r.id);
+    const abs = computeRkaAbsorptionForTarget({
+      parentRka: r,
+      allSubItemsForParent: subs,
+      allTransactions: transactions,
+    });
+    const entryType = resolveRkaEntryType(r);
+    const cls = resolveRkaAccountingClassification(r, rkaCategories, rkaGroupCategories);
+
+    if (cls.accountingScope === 'NERACA_ARUS_KAS') {
+      nrProgCount += 1;
+      const bsGroup: RKABalanceSheetGroup = cls.balanceSheetGroup || 'ASET_TETAP';
+      const cfGroup = cls.cashFlowGroup || 'Investasi';
+      const postedAmt = postedAmountByRkaId.get(r.id) || 0;
+
+      byBalanceSheetGroup[bsGroup].programCount += 1;
+      byBalanceSheetGroup[bsGroup].budgetAmount += abs.budgetAmount;
+      byBalanceSheetGroup[bsGroup].postedTxAmount += postedAmt;
+      byBalanceSheetGroup[bsGroup].totalRkaRealized += abs.totalRealization;
+
+      if (bsGroup === 'ASET_LANCAR' || bsGroup === 'ASET_TETAP') {
+        assetBudget += abs.budgetAmount;
+        assetRealized += abs.totalRealization;
+      } else if (bsGroup === 'KEWAJIBAN') {
+        liabilityBudget += abs.budgetAmount;
+        liabilityRealized += abs.totalRealization;
+      } else {
+        equityBudget += abs.budgetAmount;
+        equityRealized += abs.totalRealization;
+      }
+
+      if (cfGroup === 'Investasi') {
+        if (entryType === 'PENDAPATAN') nrCfPlan.investasiIn += abs.budgetAmount;
+        else nrCfPlan.investasiOut += abs.budgetAmount;
+      } else if (cfGroup === 'Pendanaan') {
+        if (entryType === 'PENDAPATAN') nrCfPlan.pendanaanIn += abs.budgetAmount;
+        else nrCfPlan.pendanaanOut += abs.budgetAmount;
+      } else {
+        if (entryType === 'PENDAPATAN') nrCfPlan.operasionalIn += abs.budgetAmount;
+        else nrCfPlan.operasionalOut += abs.budgetAmount;
+      }
+
+      nrItemsSummary.push({
+        rkaId: r.id,
+        code: r.code,
+        programName: r.programName,
+        category: r.category,
+        parentCategory: r.parentCategory,
+        entryType,
+        balanceSheetGroup: bsGroup,
+        cashFlowGroup: cfGroup,
+        budgetAmount: abs.budgetAmount,
+        postedTxAmount: postedAmt,
+        totalRkaRealized: abs.totalRealization,
+      });
+    } else {
+      lrProgCount += 1;
+      if (entryType === 'PENDAPATAN') {
+        lrPendBudget += abs.budgetAmount;
+        lrPendReal += abs.totalRealization;
+      } else {
+        lrBelBudget += abs.budgetAmount;
+        lrBelReal += abs.totalRealization;
+      }
+    }
+  });
+
+  nrCfPlan.operasionalNet = nrCfPlan.operasionalIn - nrCfPlan.operasionalOut;
+  nrCfPlan.investasiNet = nrCfPlan.investasiIn - nrCfPlan.investasiOut;
+  nrCfPlan.pendanaanNet = nrCfPlan.pendanaanIn - nrCfPlan.pendanaanOut;
 
   return {
     ledgers,
@@ -1399,6 +1694,32 @@ export const computeAccountingStatements = (params: {
       netIncome: currentYearEarnings,
       endingEquity: baseEquity + currentYearEarnings,
     },
+    rkaIntegration: {
+      labaRugi: {
+        programCount: lrProgCount,
+        pendapatanBudget: lrPendBudget,
+        pendapatanRealized: lrPendReal,
+        belanjaBudget: lrBelBudget,
+        belanjaRealized: lrBelReal,
+        projectedNet: lrPendBudget - lrBelBudget,
+        realizedNet: lrPendReal - lrBelReal,
+      },
+      neracaArusKas: {
+        programCount: nrProgCount,
+        assetBudget,
+        assetRealized,
+        liabilityBudget,
+        liabilityRealized,
+        equityBudget,
+        equityRealized,
+        byBalanceSheetGroup,
+        cashFlowPlan: nrCfPlan,
+        cashFlowPosted: nrCfPosted,
+        items: nrItemsSummary,
+      },
+      misclassifiedToPlTxCount,
+      misclassifiedToPlAmount,
+    },
   };
 };
 
@@ -1439,6 +1760,8 @@ export const computeFinancialAnalysisAndWarnings = (params: {
   taxes: FinanceTaxRecord[];
   rkaItems: RKAItem[];
   rkaSubItems: RKASubItem[];
+  rkaCategories?: RKACategoryItem[];
+  rkaGroupCategories?: RKAGroupCategoryItem[];
   assets: FinanceAsset[];
   auditTrails: FinanceAuditTrail[];
   year: number;
@@ -1514,13 +1837,27 @@ export const computeFinancialAnalysisAndWarnings = (params: {
   for (let offset = 1; offset <= 6; offset++) {
     const mIdx = (currentMonthIdx + offset) % 12;
     const mName = FISCAL_MONTHS[mIdx];
-    // Add scheduled remaining RKA Belanja sub-program budgets & open AR/AP due in that month
+    // Scheduled remaining RKA Belanja & Non-Laba-Rugi cash inflows/outflows
     const scheduledRkaOut = rkaSubItems
       .filter((s) => {
         const type =
           s.entryType || rkaParentEntryMap.get(s.parentRkaId) || 'BELANJA';
         return (
           type === 'BELANJA' &&
+          (year === 0 || s.year === year) &&
+          s.executionMonth === mName &&
+          s.status !== 'Selesai' &&
+          s.status !== 'Ditolak'
+        );
+      })
+      .reduce((sum, s) => sum + Math.max(0, (s.allocatedBudget || 0) - (s.realizationAmount || 0)), 0);
+
+    const scheduledRkaIn = rkaSubItems
+      .filter((s) => {
+        const type =
+          s.entryType || rkaParentEntryMap.get(s.parentRkaId) || 'BELANJA';
+        return (
+          type === 'PENDAPATAN' &&
           (year === 0 || s.year === year) &&
           s.executionMonth === mName &&
           s.status !== 'Selesai' &&
@@ -1547,7 +1884,7 @@ export const computeFinancialAnalysisAndWarnings = (params: {
       )
       .reduce((sum, rp) => sum + (rp.remainingAmount || 0), 0);
 
-    const projectedInflow = Math.round(avgMonthlyInflow + openReceivableMonth);
+    const projectedInflow = Math.round(avgMonthlyInflow + openReceivableMonth + scheduledRkaIn * 0.25);
     const projectedOutflow = Math.round(
       avgMonthlyOutflow + openPayableMonth + scheduledRkaOut * 0.5
     );
@@ -1566,6 +1903,17 @@ export const computeFinancialAnalysisAndWarnings = (params: {
   // Early Warnings
   const warnings: FinancialEarlyWarningItem[] = [];
   const today = getTodayIso();
+
+  if (statements.rkaIntegration && statements.rkaIntegration.misclassifiedToPlTxCount > 0) {
+    warnings.push({
+      id: 'warn-rka-non-pl-coa',
+      severity: 'PERINGATAN',
+      category: 'Selaras RKA Non-Laba Rugi',
+      title: `${statements.rkaIntegration.misclassifiedToPlTxCount} Transaksi RKA Non-Laba Rugi Menggunakan Akun Laba Rugi`,
+      detail: 'Terdapat voucher terposting untuk kategori RKA yang dikecualikan dari Laba Rugi tetapi memakai COA Pendapatan/Beban. Ubah/re-posting ke akun Neraca (Aset/Kewajiban/Ekuitas) agar Laba Rugi tetap murni.',
+      metricValue: formatRp(statements.rkaIntegration.misclassifiedToPlAmount),
+    });
+  }
 
   if (statements.incomeStatement.operatingIncome < 0) {
     warnings.push({

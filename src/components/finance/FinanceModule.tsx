@@ -26,7 +26,13 @@ import { collection, doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
 import { useAuth } from '../../context/AuthContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
-import { RKAItem, RKASubItem, Unit } from '../../types/audit';
+import {
+  RKACategoryItem,
+  RKAGroupCategoryItem,
+  RKAItem,
+  RKASubItem,
+  Unit,
+} from '../../types/audit';
 import {
   FinanceAccount,
   FinanceAsset,
@@ -121,6 +127,8 @@ export const FinanceModule: React.FC = () => {
   // Existing Collections (Read Integration)
   const [rkaItems, setRkaItems] = useState<RKAItem[]>([]);
   const [rkaSubItems, setRkaSubItems] = useState<RKASubItem[]>([]);
+  const [rkaCategories, setRkaCategories] = useState<RKACategoryItem[]>([]);
+  const [rkaGroupCategories, setRkaGroupCategories] = useState<RKAGroupCategoryItem[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);
 
   // Finance Collections
@@ -146,6 +154,14 @@ export const FinanceModule: React.FC = () => {
       }),
       onSnapshot(collection(db, 'rka_sub_items'), (snap) => {
         setRkaSubItems(snap.docs.map((d) => ({ id: d.id, ...d.data() } as RKASubItem)));
+      }),
+      onSnapshot(collection(db, 'rka_categories'), (snap) => {
+        setRkaCategories(snap.docs.map((d) => ({ id: d.id, ...d.data() } as RKACategoryItem)));
+      }),
+      onSnapshot(collection(db, 'rka_group_categories'), (snap) => {
+        setRkaGroupCategories(
+          snap.docs.map((d) => ({ id: d.id, ...d.data() } as RKAGroupCategoryItem))
+        );
       }),
       onSnapshot(collection(db, 'units'), (snap) => {
         setUnits(snap.docs.map((d) => ({ id: d.id, ...d.data() } as Unit)));
@@ -384,10 +400,24 @@ export const FinanceModule: React.FC = () => {
         accounts,
         journals,
         transactions,
+        rkaItems,
+        rkaSubItems,
+        rkaCategories,
+        rkaGroupCategories,
         yearFilter: filter.year,
         monthFilter: filter.month,
       }),
-    [accounts, journals, transactions, filter.year, filter.month]
+    [
+      accounts,
+      journals,
+      transactions,
+      rkaItems,
+      rkaSubItems,
+      rkaCategories,
+      rkaGroupCategories,
+      filter.year,
+      filter.month,
+    ]
   );
 
   const analysis = useMemo(
@@ -400,6 +430,8 @@ export const FinanceModule: React.FC = () => {
         taxes,
         rkaItems,
         rkaSubItems,
+        rkaCategories,
+        rkaGroupCategories,
         assets,
         auditTrails,
         year: filter.year,
@@ -415,6 +447,8 @@ export const FinanceModule: React.FC = () => {
       taxes,
       rkaItems,
       rkaSubItems,
+      rkaCategories,
+      rkaGroupCategories,
       assets,
       auditTrails,
       filter.year,
@@ -664,6 +698,8 @@ export const FinanceModule: React.FC = () => {
           receivablesPayables={receivablesPayables}
           rkaItems={rkaItems}
           rkaSubItems={rkaSubItems}
+          rkaCategories={rkaCategories}
+          rkaGroupCategories={rkaGroupCategories}
           analysis={analysis}
           pdamSnapshots={pdamSnapshots}
           inventory={inventory}
@@ -683,6 +719,8 @@ export const FinanceModule: React.FC = () => {
           periodCloses={periodCloses}
           rkaItems={rkaItems}
           rkaSubItems={rkaSubItems}
+          rkaCategories={rkaCategories}
+          rkaGroupCategories={rkaGroupCategories}
           units={units}
           actor={actor}
           permissions={permissions}
@@ -740,6 +778,8 @@ export const FinanceModule: React.FC = () => {
           accounts={accounts}
           cashBankAccounts={cashBankAccounts}
           rkaItems={rkaItems}
+          rkaCategories={rkaCategories}
+          rkaGroupCategories={rkaGroupCategories}
           units={units}
           actor={actor}
           permissions={permissions}
@@ -792,6 +832,8 @@ export const FinanceModule: React.FC = () => {
           receivablesPayables={receivablesPayables}
           rkaItems={rkaItems}
           rkaSubItems={rkaSubItems}
+          rkaCategories={rkaCategories}
+          rkaGroupCategories={rkaGroupCategories}
           allTransactions={transactions}
           analysis={analysis}
           pdamSnapshots={pdamSnapshots}

@@ -326,6 +326,8 @@ export const buildFinancialPerformanceAuditData = (
     transactions: txYtdScope,
     yearFilter: year,
     monthFilter: auditMonthFilter,
+    rkaItems,
+    rkaSubItems,
   });
 
   const cashBankSummary = computeCashBankBalances(

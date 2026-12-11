@@ -12,7 +12,13 @@ import {
   FileText,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import { RKAItem, RKASubItem } from '../../types/audit';
+import {
+  RKABalanceSheetGroup,
+  RKACategoryItem,
+  RKAGroupCategoryItem,
+  RKAItem,
+  RKASubItem,
+} from '../../types/audit';
 import {
   FinanceGlobalFilter,
   FinanceInventoryItem,
@@ -32,7 +38,12 @@ import {
   resolveMonthScopedInventory,
   resolveMonthScopedReceivablesPayables,
 } from '../../lib/financeEngine';
-import { getRkaBudgetBreakdown, resolveRkaEntryType } from '../../lib/rkaAnalytics';
+import {
+  RKA_BALANCE_SHEET_SHORT_LABELS,
+  getRkaBudgetBreakdown,
+  resolveRkaAccountingClassification,
+  resolveRkaEntryType,
+} from '../../lib/rkaAnalytics';
 import { FISCAL_MONTHS } from '../../lib/featureCatalog';
 import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
 
@@ -49,6 +60,8 @@ interface FinanceReportsAnalysisTabProps {
   receivablesPayables: FinanceReceivablePayable[];
   rkaItems: RKAItem[];
   rkaSubItems: RKASubItem[];
+  rkaCategories?: RKACategoryItem[];
+  rkaGroupCategories?: RKAGroupCategoryItem[];
   allTransactions: FinanceTransaction[];
   analysis: FinancialAnalysisResult;
   pdamSnapshots?: FinancePdamMonthlySnapshot[];
@@ -113,6 +126,8 @@ export const FinanceReportsAnalysisTab: React.FC<FinanceReportsAnalysisTabProps>
   receivablesPayables,
   rkaItems,
   rkaSubItems,
+  rkaCategories = [],
+  rkaGroupCategories = [],
   allTransactions,
   analysis,
   pdamSnapshots = [],
@@ -164,24 +179,51 @@ export const FinanceReportsAnalysisTab: React.FC<FinanceReportsAnalysisTabProps>
           allSubItemsForParent: subs,
           allTransactions,
         });
+        const classification = resolveRkaAccountingClassification(
+          r,
+          rkaCategories,
+          rkaGroupCategories
+        );
         return {
           rka: r,
           abs,
           entryType: resolveRkaEntryType(r),
           breakdown: getRkaBudgetBreakdown(r),
+          classification,
         };
       })
       .sort((a, b) => {
+        if (a.classification.accountingScope !== b.classification.accountingScope) {
+          return a.classification.accountingScope === 'LABA_RUGI' ? -1 : 1;
+        }
         if (a.entryType !== b.entryType) {
           return a.entryType === 'PENDAPATAN' ? -1 : 1;
         }
         return a.rka.code.localeCompare(b.rka.code);
       });
-  }, [rkaItems, rkaSubItems, allTransactions, filter.year, filter.bidang, filter.unitId]);
+  }, [
+    rkaItems,
+    rkaSubItems,
+    rkaCategories,
+    rkaGroupCategories,
+    allTransactions,
+    filter.year,
+    filter.bidang,
+    filter.unitId,
+  ]);
 
   const rkaReportSummary = useMemo(() => {
-    const revRows = rkaReportRows.filter((x) => x.entryType === 'PENDAPATAN');
-    const expRows = rkaReportRows.filter((x) => x.entryType !== 'PENDAPATAN');
+    const plRevRows = rkaReportRows.filter(
+      (x) =>
+        x.classification.accountingScope === 'LABA_RUGI' && x.entryType === 'PENDAPATAN'
+    );
+    const plExpRows = rkaReportRows.filter(
+      (x) =>
+        x.classification.accountingScope === 'LABA_RUGI' && x.entryType !== 'PENDAPATAN'
+    );
+    const nonPlRows = rkaReportRows.filter(
+      (x) => x.classification.accountingScope === 'NERACA_ARUS_KAS'
+    );
     const sum = (rows: typeof rkaReportRows) =>
       rows.reduce(
         (acc, x) => ({
@@ -195,13 +237,17 @@ export const FinanceReportsAnalysisTab: React.FC<FinanceReportsAnalysisTabProps>
         }),
         { murni: 0, change: 0, effective: 0, baseline: 0, finance: 0, realized: 0, remaining: 0 }
       );
-    const rev = sum(revRows);
-    const exp = sum(expRows);
+    const rev = sum(plRevRows);
+    const exp = sum(plExpRows);
+    const nonPl = sum(nonPlRows);
     return {
       rev,
       exp,
+      nonPl,
+      nonPlCount: nonPlRows.length,
       revPct: rev.effective > 0 ? (rev.realized / rev.effective) * 100 : 0,
       expPct: exp.effective > 0 ? (exp.realized / exp.effective) * 100 : 0,
+      nonPlPct: nonPl.effective > 0 ? (nonPl.realized / nonPl.effective) * 100 : 0,
       netPlan: rev.effective - exp.effective,
       netRealized: rev.realized - exp.realized,
     };
@@ -628,8 +674,17 @@ export const FinanceReportsAnalysisTab: React.FC<FinanceReportsAnalysisTabProps>
         break;
       }
       case 'REALISASI_RKA': {
-        sheetData = rkaReportRows.map(({ rka, abs, entryType, breakdown }) => ({
+        sheetData = rkaReportRows.map(({ rka, abs, entryType, breakdown, classification }) => ({
           Jenis_RKA: entryType,
+          Perlakuan_Laporan:
+            classification.accountingScope === 'NERACA_ARUS_KAS'
+              ? 'Non-Laba Rugi (Neraca & Arus Kas)'
+              : 'Masuk Laba Rugi',
+          Pos_Neraca:
+            classification.accountingScope === 'NERACA_ARUS_KAS' && classification.balanceSheetGroup
+              ? RKA_BALANCE_SHEET_SHORT_LABELS[classification.balanceSheetGroup]
+              : '-',
+          Kelompok_Arus_Kas: classification.cashFlowGroup,
           Tahap: rka.budgetStage === 'PERUBAHAN' ? 'PERUBAHAN' : 'MURNI',
           Kode_RKA: rka.code,
           Program_Kegiatan: rka.programName,
@@ -1019,6 +1074,55 @@ export const FinanceReportsAnalysisTab: React.FC<FinanceReportsAnalysisTabProps>
                 </table>
               </div>
             </div>
+
+            {statements.rkaIntegration && statements.rkaIntegration.neracaArusKas.programCount > 0 && (
+              <div className="border border-indigo-200 rounded-xl overflow-x-auto bg-indigo-50/30">
+                <div className="px-3.5 py-2 bg-indigo-50 border-b border-indigo-200 flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-indigo-950 text-xs">
+                    REKONSILIASI POS RKA NON-LABA RUGI TERHADAP NERACA ({statements.rkaIntegration.neracaArusKas.programCount} Pos)
+                  </span>
+                  <span className="text-[10px] font-semibold text-indigo-800">
+                    Dikecualikan dari Laba/Rugi · Dicatat ke Aset / Kewajiban / Ekuitas &amp; Arus Kas
+                  </span>
+                </div>
+                <table className={tblClass}>
+                  <thead>
+                    <tr className="bg-white border-b border-indigo-100 text-[10px] font-semibold text-slate-600">
+                      <th className="py-1.5 px-3">Pos Neraca Target (RKA Non-Laba Rugi)</th>
+                      <th className="py-1.5 px-3 text-right">Jumlah Pos</th>
+                      <th className="py-1.5 px-3 text-right">Pagu / Target RKA</th>
+                      <th className="py-1.5 px-3 text-right">Realisasi Terposting BKM/BKK</th>
+                      <th className="py-1.5 px-3 text-right">Total Realisasi RKA</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-indigo-100 bg-white">
+                    {(
+                      ['ASET_LANCAR', 'ASET_TETAP', 'KEWAJIBAN', 'EKUITAS'] as RKABalanceSheetGroup[]
+                    ).map((grp) => {
+                      const info = statements.rkaIntegration!.neracaArusKas.byBalanceSheetGroup[grp];
+                      if (!info || info.programCount === 0) return null;
+                      return (
+                        <tr key={grp}>
+                          <td className="py-1.5 px-3 font-semibold text-slate-800">{info.label}</td>
+                          <td className="py-1.5 px-3 text-right font-mono tabular-nums text-slate-600">
+                            {info.programCount}
+                          </td>
+                          <td className="py-1.5 px-3 text-right font-mono tabular-nums font-semibold text-slate-900">
+                            {formatRp(info.budgetAmount)}
+                          </td>
+                          <td className="py-1.5 px-3 text-right font-mono tabular-nums text-indigo-800">
+                            {formatRp(info.postedTxAmount)}
+                          </td>
+                          <td className="py-1.5 px-3 text-right font-mono tabular-nums font-bold text-slate-900">
+                            {formatRp(info.totalRkaRealized)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         );
       }
@@ -1124,6 +1228,32 @@ export const FinanceReportsAnalysisTab: React.FC<FinanceReportsAnalysisTabProps>
                   </tr>
                 </tbody>
               </table>
+              {statements.rkaIntegration && statements.rkaIntegration.neracaArusKas.programCount > 0 && (
+                <div className="px-3.5 py-2.5 bg-indigo-50/70 border-t border-indigo-200 text-[11px] text-indigo-950 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    <strong>Catatan Rekonsiliasi RKA:</strong>{' '}
+                    {statements.rkaIntegration.neracaArusKas.programCount} Pos RKA kategori{' '}
+                    <strong>Non-Laba Rugi</strong> (Pagu/Target{' '}
+                    <span className="font-mono font-bold">
+                      {formatRp(
+                        statements.rkaIntegration.neracaArusKas.assetBudget +
+                          statements.rkaIntegration.neracaArusKas.liabilityBudget +
+                          statements.rkaIntegration.neracaArusKas.equityBudget
+                      )}
+                    </span>
+                    , Realisasi{' '}
+                    <span className="font-mono font-bold">
+                      {formatRp(
+                        statements.rkaIntegration.neracaArusKas.assetRealized +
+                          statements.rkaIntegration.neracaArusKas.liabilityRealized +
+                          statements.rkaIntegration.neracaArusKas.equityRealized
+                      )}
+                    </span>
+                    ) dikecualikan dari perhitungan Laba/Rugi ini dan dialihkan ke{' '}
+                    <strong>Neraca &amp; Arus Kas</strong>.
+                  </span>
+                </div>
+              )}
             </div>
           );
         }
@@ -1270,150 +1400,265 @@ export const FinanceReportsAnalysisTab: React.FC<FinanceReportsAnalysisTabProps>
                 )}
               </tbody>
             </table>
+            {statements.rkaIntegration && statements.rkaIntegration.neracaArusKas.programCount > 0 && (
+              <div className="px-3.5 py-2.5 bg-indigo-50/70 border-t border-indigo-200 text-[11px] text-indigo-950 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <strong>Catatan Rekonsiliasi RKA:</strong>{' '}
+                  {statements.rkaIntegration.neracaArusKas.programCount} Pos RKA kategori{' '}
+                  <strong>Non-Laba Rugi</strong> (Pagu/Target{' '}
+                  <span className="font-mono font-bold">
+                    {formatRp(
+                      statements.rkaIntegration.neracaArusKas.assetBudget +
+                        statements.rkaIntegration.neracaArusKas.liabilityBudget +
+                        statements.rkaIntegration.neracaArusKas.equityBudget
+                    )}
+                  </span>
+                  , Realisasi{' '}
+                  <span className="font-mono font-bold">
+                    {formatRp(
+                      statements.rkaIntegration.neracaArusKas.assetRealized +
+                        statements.rkaIntegration.neracaArusKas.liabilityRealized +
+                        statements.rkaIntegration.neracaArusKas.equityRealized
+                    )}
+                  </span>
+                  ) <strong>tidak dihitung dalam Laba/Rugi Perusahaan</strong> dan disajikan pada{' '}
+                  <strong>Laporan Neraca &amp; Arus Kas</strong>.
+                </span>
+              </div>
+            )}
           </div>
         );
       }
 
       case 'ARUS_KAS': {
+        const renderRkaCashFlowSyncPanel = () => {
+          const rkaInt = statements.rkaIntegration;
+          if (!rkaInt || rkaInt.neracaArusKas.programCount === 0) return null;
+          const plan = rkaInt.neracaArusKas.cashFlowPlan;
+          const posted = rkaInt.neracaArusKas.cashFlowPosted;
+          const rows = [
+            {
+              label: 'Aktivitas Investasi (Aset Tetap / Belanja Modal Non-LR)',
+              planIn: plan.investasiIn,
+              planOut: plan.investasiOut,
+              postedIn: posted.investasiIn,
+              postedOut: posted.investasiOut,
+            },
+            {
+              label: 'Aktivitas Pendanaan (Kewajiban / Utang / Ekuitas Non-LR)',
+              planIn: plan.pendanaanIn,
+              planOut: plan.pendanaanOut,
+              postedIn: posted.pendanaanIn,
+              postedOut: posted.pendanaanOut,
+            },
+            {
+              label: 'Aktivitas Operasional (Pos Neraca Lancar Non-LR)',
+              planIn: plan.operasionalIn,
+              planOut: plan.operasionalOut,
+              postedIn: posted.operasionalIn,
+              postedOut: posted.operasionalOut,
+            },
+          ].filter(
+            (r) => r.planIn > 0 || r.planOut > 0 || r.postedIn > 0 || r.postedOut > 0
+          );
+          if (rows.length === 0) return null;
+          return (
+            <div className="border border-indigo-200 rounded-xl overflow-x-auto bg-indigo-50/30">
+              <div className="px-3.5 py-2 bg-indigo-50 border-b border-indigo-200 flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-indigo-950 text-xs">
+                  KLASIFIKASI ARUS KAS DARI POS RKA NON-LABA RUGI ({rkaInt.neracaArusKas.programCount} Pos)
+                </span>
+                <span className="text-[10px] font-semibold text-indigo-800">
+                  Selaras kategori RKA Non-Laba Rugi → Neraca &amp; Arus Kas
+                </span>
+              </div>
+              <table className={tblClass}>
+                <thead>
+                  <tr className="bg-white border-b border-indigo-100 text-[10px] font-semibold text-slate-600">
+                    <th className="py-1.5 px-3">Kelompok Aktivitas Arus Kas</th>
+                    <th className="py-1.5 px-3 text-right">Rencana Masuk (RKA)</th>
+                    <th className="py-1.5 px-3 text-right">Rencana Keluar (RKA)</th>
+                    <th className="py-1.5 px-3 text-right">Realisasi Kas Masuk</th>
+                    <th className="py-1.5 px-3 text-right">Realisasi Kas Keluar</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-indigo-100 bg-white">
+                  {rows.map((r) => (
+                    <tr key={r.label}>
+                      <td className="py-1.5 px-3 font-semibold text-slate-800">{r.label}</td>
+                      <td className="py-1.5 px-3 text-right font-mono tabular-nums text-emerald-800">
+                        {formatRp(r.planIn)}
+                      </td>
+                      <td className="py-1.5 px-3 text-right font-mono tabular-nums text-rose-700">
+                        {formatRp(r.planOut)}
+                      </td>
+                      <td className="py-1.5 px-3 text-right font-mono tabular-nums font-bold text-emerald-800">
+                        {formatRp(r.postedIn)}
+                      </td>
+                      <td className="py-1.5 px-3 text-right font-mono tabular-nums font-bold text-rose-700">
+                        {formatRp(r.postedOut)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        };
+
         if (cashFlowMethod === 'INDIRECT') {
           const snapCf = activeSnapshot?.indirectCashFlow;
           const ind = statements.indirectCashFlow;
           return (
-            <div className="border border-slate-200 rounded-xl overflow-hidden">
-              <div className="px-3.5 py-2 bg-slate-100 font-bold text-slate-900 text-xs">
-                LAPORAN ARUS KAS — METODE TIDAK LANGSUNG (SESUAI PERMENDAGRI 118/2018)
-              </div>
-              {snapCf ? (
-                <table className={tblClass}>
-                  <tbody className="divide-y divide-slate-100">
-                    <tr className="bg-slate-50 font-bold">
-                      <td colSpan={2} className="py-2 px-3">Arus Kas dari Aktivitas Operasi</td>
-                    </tr>
-                    <tr>
-                      <td className="py-1.5 px-3">Laba (Rugi) Bulan Ini</td>
-                      <td className="py-1.5 px-3 text-right font-mono">{formatRp(snapCf.netIncomeMonthly)}</td>
-                    </tr>
-                    <tr>
-                      <td className="py-1.5 px-3">Penyesuaian: Penyusutan Aktiva Tetap (Non-Kas)</td>
-                      <td className="py-1.5 px-3 text-right font-mono">{formatRp(snapCf.depreciationAddBack)}</td>
-                    </tr>
-                    {snapCf.workingCapitalChanges.map((w, idx) => (
-                      <tr key={idx}>
-                        <td className="py-1.5 px-3 pl-6 text-slate-700">{w.label}</td>
-                        <td className={`py-1.5 px-3 text-right font-mono ${w.amount < 0 ? 'text-rose-700' : ''}`}>
-                          {formatRp(w.amount)}
-                        </td>
+            <div className="space-y-4">
+              <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <div className="px-3.5 py-2 bg-slate-100 font-bold text-slate-900 text-xs">
+                  LAPORAN ARUS KAS — METODE TIDAK LANGSUNG (SESUAI PERMENDAGRI 118/2018)
+                </div>
+                {snapCf ? (
+                  <table className={tblClass}>
+                    <tbody className="divide-y divide-slate-100">
+                      <tr className="bg-slate-50 font-bold">
+                        <td colSpan={2} className="py-2 px-3">Arus Kas dari Aktivitas Operasi</td>
                       </tr>
-                    ))}
-                    <tr className="bg-slate-50 font-bold">
-                      <td className="py-2 px-3">Arus Kas Bersih Diperoleh dari Aktivitas Operasi</td>
-                      <td className="py-2 px-3 text-right font-mono text-emerald-800">{formatRp(snapCf.netOperatingCashFlow)}</td>
-                    </tr>
-                    <tr className="bg-slate-50 font-bold">
-                      <td colSpan={2} className="py-2 px-3">Arus Kas dari Aktivitas Investasi</td>
-                    </tr>
-                    <tr>
-                      <td className="py-1.5 px-3">Penambahan Aktiva Tetap / Belanja Investasi</td>
-                      <td className="py-1.5 px-3 text-right font-mono text-rose-700">{formatRp(snapCf.investingCashFlow)}</td>
-                    </tr>
-                    <tr className="bg-slate-50 font-bold">
-                      <td colSpan={2} className="py-2 px-3">Arus Kas dari Aktivitas Pendanaan</td>
-                    </tr>
-                    <tr>
-                      <td className="py-1.5 px-3">Arus Kas Bersih Aktivitas Pendanaan</td>
-                      <td className="py-1.5 px-3 text-right font-mono">{formatRp(snapCf.financingCashFlow)}</td>
-                    </tr>
-                    <tr className="font-semibold">
-                      <td className="py-1.5 px-3">Kenaikan / (Penurunan) Bersih Kas &amp; Setara Kas</td>
-                      <td className="py-1.5 px-3 text-right font-mono">{formatRp(snapCf.netCashChange)}</td>
-                    </tr>
-                    <tr>
-                      <td className="py-1.5 px-3">Saldo Kas &amp; Bank Awal Bulan</td>
-                      <td className="py-1.5 px-3 text-right font-mono">{formatRp(snapCf.beginningCash)}</td>
-                    </tr>
-                    <tr className="bg-emerald-50 font-bold text-emerald-950 border-t-2 border-emerald-200">
-                      <td className="py-2 px-3">SALDO KAS &amp; BANK AKHIR BULAN</td>
-                      <td className="py-2 px-3 text-right font-mono">{formatRp(snapCf.endingCash)}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              ) : (
-                <table className={tblClass}>
-                  <tbody className="divide-y divide-slate-100">
-                    <tr className="bg-slate-50 font-bold"><td colSpan={2} className="py-2 px-3">Arus Kas Aktivitas Operasi (Dari Buku Besar)</td></tr>
-                    <tr><td className="py-1.5 px-3">Laba (Rugi) Bersih Periode</td><td className="py-1.5 px-3 text-right font-mono">{formatRp(ind.netIncome)}</td></tr>
-                    <tr><td className="py-1.5 px-3">Penambahan Kembali Penyusutan</td><td className="py-1.5 px-3 text-right font-mono">{formatRp(ind.depreciationAddBack)}</td></tr>
-                    <tr><td className="py-1.5 px-3">Perubahan Modal Kerja (Piutang, Persediaan, Utang)</td><td className="py-1.5 px-3 text-right font-mono">{formatRp(ind.workingCapitalDelta)}</td></tr>
-                    <tr className="bg-slate-50 font-bold"><td className="py-1.5 px-3">Arus Kas Bersih Operasi</td><td className="py-1.5 px-3 text-right font-mono">{formatRp(ind.netOperatingCashFlow)}</td></tr>
-                    <tr><td className="py-1.5 px-3">Arus Kas Bersih Investasi</td><td className="py-1.5 px-3 text-right font-mono">{formatRp(ind.netInvestingCashFlow)}</td></tr>
-                    <tr><td className="py-1.5 px-3">Arus Kas Bersih Pendanaan</td><td className="py-1.5 px-3 text-right font-mono">{formatRp(ind.netFinancingCashFlow)}</td></tr>
-                    <tr><td className="py-1.5 px-3">Saldo Kas &amp; Bank Awal</td><td className="py-1.5 px-3 text-right font-mono">{formatRp(ind.beginningCash)}</td></tr>
-                    <tr className="bg-emerald-50 font-bold text-emerald-950 border-t-2 border-emerald-200"><td className="py-2 px-3">SALDO KAS &amp; BANK AKHIR</td><td className="py-2 px-3 text-right font-mono">{formatRp(ind.endingCash)}</td></tr>
-                  </tbody>
-                </table>
-              )}
+                      <tr>
+                        <td className="py-1.5 px-3">Laba (Rugi) Bulan Ini</td>
+                        <td className="py-1.5 px-3 text-right font-mono">{formatRp(snapCf.netIncomeMonthly)}</td>
+                      </tr>
+                      <tr>
+                        <td className="py-1.5 px-3">Penyesuaian: Penyusutan Aktiva Tetap (Non-Kas)</td>
+                        <td className="py-1.5 px-3 text-right font-mono">{formatRp(snapCf.depreciationAddBack)}</td>
+                      </tr>
+                      {snapCf.workingCapitalChanges.map((w, idx) => (
+                        <tr key={idx}>
+                          <td className="py-1.5 px-3 pl-6 text-slate-700">{w.label}</td>
+                          <td className={`py-1.5 px-3 text-right font-mono ${w.amount < 0 ? 'text-rose-700' : ''}`}>
+                            {formatRp(w.amount)}
+                          </td>
+                        </tr>
+                      ))}
+                      <tr className="bg-slate-50 font-bold">
+                        <td className="py-2 px-3">Arus Kas Bersih Diperoleh dari Aktivitas Operasi</td>
+                        <td className="py-2 px-3 text-right font-mono text-emerald-800">{formatRp(snapCf.netOperatingCashFlow)}</td>
+                      </tr>
+                      <tr className="bg-slate-50 font-bold">
+                        <td colSpan={2} className="py-2 px-3">Arus Kas dari Aktivitas Investasi</td>
+                      </tr>
+                      <tr>
+                        <td className="py-1.5 px-3">Penambahan Aktiva Tetap / Belanja Investasi</td>
+                        <td className="py-1.5 px-3 text-right font-mono text-rose-700">{formatRp(snapCf.investingCashFlow)}</td>
+                      </tr>
+                      <tr className="bg-slate-50 font-bold">
+                        <td colSpan={2} className="py-2 px-3">Arus Kas dari Aktivitas Pendanaan</td>
+                      </tr>
+                      <tr>
+                        <td className="py-1.5 px-3">Arus Kas Bersih Aktivitas Pendanaan</td>
+                        <td className="py-1.5 px-3 text-right font-mono">{formatRp(snapCf.financingCashFlow)}</td>
+                      </tr>
+                      <tr className="font-semibold">
+                        <td className="py-1.5 px-3">Kenaikan / (Penurunan) Bersih Kas &amp; Setara Kas</td>
+                        <td className="py-1.5 px-3 text-right font-mono">{formatRp(snapCf.netCashChange)}</td>
+                      </tr>
+                      <tr>
+                        <td className="py-1.5 px-3">Saldo Kas &amp; Bank Awal Bulan</td>
+                        <td className="py-1.5 px-3 text-right font-mono">{formatRp(snapCf.beginningCash)}</td>
+                      </tr>
+                      <tr className="bg-emerald-50 font-bold text-emerald-950 border-t-2 border-emerald-200">
+                        <td className="py-2 px-3">SALDO KAS &amp; BANK AKHIR BULAN</td>
+                        <td className="py-2 px-3 text-right font-mono">{formatRp(snapCf.endingCash)}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                ) : (
+                  <table className={tblClass}>
+                    <tbody className="divide-y divide-slate-100">
+                      <tr className="bg-slate-50 font-bold"><td colSpan={2} className="py-2 px-3">Arus Kas Aktivitas Operasi (Dari Buku Besar)</td></tr>
+                      <tr><td className="py-1.5 px-3">Laba (Rugi) Bersih Periode</td><td className="py-1.5 px-3 text-right font-mono">{formatRp(ind.netIncome)}</td></tr>
+                      <tr><td className="py-1.5 px-3">Penambahan Kembali Penyusutan</td><td className="py-1.5 px-3 text-right font-mono">{formatRp(ind.depreciationAddBack)}</td></tr>
+                      <tr><td className="py-1.5 px-3">Perubahan Modal Kerja (Piutang, Persediaan, Utang)</td><td className="py-1.5 px-3 text-right font-mono">{formatRp(ind.workingCapitalDelta)}</td></tr>
+                      <tr className="bg-slate-50 font-bold"><td className="py-1.5 px-3">Arus Kas Bersih Operasi</td><td className="py-1.5 px-3 text-right font-mono">{formatRp(ind.netOperatingCashFlow)}</td></tr>
+                      <tr><td className="py-1.5 px-3">Arus Kas Bersih Investasi</td><td className="py-1.5 px-3 text-right font-mono">{formatRp(ind.netInvestingCashFlow)}</td></tr>
+                      <tr><td className="py-1.5 px-3">Arus Kas Bersih Pendanaan</td><td className="py-1.5 px-3 text-right font-mono">{formatRp(ind.netFinancingCashFlow)}</td></tr>
+                      <tr><td className="py-1.5 px-3">Saldo Kas &amp; Bank Awal</td><td className="py-1.5 px-3 text-right font-mono">{formatRp(ind.beginningCash)}</td></tr>
+                      <tr className="bg-emerald-50 font-bold text-emerald-950 border-t-2 border-emerald-200"><td className="py-2 px-3">SALDO KAS &amp; BANK AKHIR</td><td className="py-2 px-3 text-right font-mono">{formatRp(ind.endingCash)}</td></tr>
+                    </tbody>
+                  </table>
+                )}
+              </div>
+              {renderRkaCashFlowSyncPanel()}
             </div>
           );
         }
 
         const cf = statements.cashFlow;
         return (
-          <div className="border border-slate-200 rounded-xl overflow-hidden">
-            <table className={tblClass}>
-              <tbody className="divide-y divide-slate-100">
-                <tr className="bg-slate-50 font-bold">
-                  <td colSpan={2} className="py-2 px-3">Arus Kas dari Aktivitas Operasional (Metode Langsung BKM/BKK)</td>
-                </tr>
-                <tr>
-                  <td className="py-1.5 px-3">Penerimaan Kas Operasional</td>
-                  <td className="py-1.5 px-3 text-right font-mono text-emerald-700">{formatRp(cf.operatingInflows)}</td>
-                </tr>
-                <tr>
-                  <td className="py-1.5 px-3">Pengeluaran Kas Operasional</td>
-                  <td className="py-1.5 px-3 text-right font-mono text-rose-700">({formatRp(cf.operatingOutflows)})</td>
-                </tr>
-                <tr className="bg-slate-50/70 font-bold">
-                  <td className="py-1.5 px-3">Arus Kas Bersih Aktivitas Operasional</td>
-                  <td className="py-1.5 px-3 text-right font-mono">{formatRp(cf.netOperatingCashFlow)}</td>
-                </tr>
+          <div className="space-y-4">
+            <div className="border border-slate-200 rounded-xl overflow-hidden">
+              <table className={tblClass}>
+                <tbody className="divide-y divide-slate-100">
+                  <tr className="bg-slate-50 font-bold">
+                    <td colSpan={2} className="py-2 px-3">Arus Kas dari Aktivitas Operasional (Metode Langsung BKM/BKK)</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 px-3">Penerimaan Kas Operasional</td>
+                    <td className="py-1.5 px-3 text-right font-mono text-emerald-700">{formatRp(cf.operatingInflows)}</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 px-3">Pengeluaran Kas Operasional</td>
+                    <td className="py-1.5 px-3 text-right font-mono text-rose-700">({formatRp(cf.operatingOutflows)})</td>
+                  </tr>
+                  <tr className="bg-slate-50/70 font-bold">
+                    <td className="py-1.5 px-3">Arus Kas Bersih Aktivitas Operasional</td>
+                    <td className="py-1.5 px-3 text-right font-mono">{formatRp(cf.netOperatingCashFlow)}</td>
+                  </tr>
 
-                <tr className="bg-slate-50 font-bold">
-                  <td colSpan={2} className="py-2 px-3">Arus Kas dari Aktivitas Investasi</td>
-                </tr>
-                <tr>
-                  <td className="py-1.5 px-3">Penerimaan Investasi</td>
-                  <td className="py-1.5 px-3 text-right font-mono">{formatRp(cf.investingInflows)}</td>
-                </tr>
-                <tr>
-                  <td className="py-1.5 px-3">Belanja Modal &amp; Pengadaan Aset</td>
-                  <td className="py-1.5 px-3 text-right font-mono text-rose-700">({formatRp(cf.investingOutflows)})</td>
-                </tr>
-                <tr className="bg-slate-50/70 font-bold">
-                  <td className="py-1.5 px-3">Arus Kas Bersih Aktivitas Investasi</td>
-                  <td className="py-1.5 px-3 text-right font-mono">{formatRp(cf.netInvestingCashFlow)}</td>
-                </tr>
+                  <tr className="bg-slate-50 font-bold">
+                    <td colSpan={2} className="py-2 px-3">Arus Kas dari Aktivitas Investasi</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 px-3">Penerimaan Investasi</td>
+                    <td className="py-1.5 px-3 text-right font-mono">{formatRp(cf.investingInflows)}</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 px-3">Belanja Modal &amp; Pengadaan Aset</td>
+                    <td className="py-1.5 px-3 text-right font-mono text-rose-700">({formatRp(cf.investingOutflows)})</td>
+                  </tr>
+                  <tr className="bg-slate-50/70 font-bold">
+                    <td className="py-1.5 px-3">Arus Kas Bersih Aktivitas Investasi</td>
+                    <td className="py-1.5 px-3 text-right font-mono">{formatRp(cf.netInvestingCashFlow)}</td>
+                  </tr>
 
-                <tr className="bg-slate-50 font-bold">
-                  <td colSpan={2} className="py-2 px-3">Arus Kas dari Aktivitas Pendanaan</td>
-                </tr>
-                <tr>
-                  <td className="py-1.5 px-3">Arus Kas Bersih Aktivitas Pendanaan</td>
-                  <td className="py-1.5 px-3 text-right font-mono">{formatRp(cf.netFinancingCashFlow)}</td>
-                </tr>
-                <tr className="font-semibold">
-                  <td className="py-1.5 px-3">Kenaikan / (Penurunan) Bersih Kas</td>
-                  <td className="py-1.5 px-3 text-right font-mono">{formatRp(cf.netCashChange)}</td>
-                </tr>
-                <tr>
-                  <td className="py-1.5 px-3">Saldo Kas &amp; Bank Awal Periode</td>
-                  <td className="py-1.5 px-3 text-right font-mono">{formatRp(cf.beginningCash)}</td>
-                </tr>
-                <tr className="bg-emerald-50 font-bold text-emerald-950 border-t-2 border-emerald-200">
-                  <td className="py-2 px-3">SALDO KAS &amp; BANK AKHIR PERIODE</td>
-                  <td className="py-2 px-3 text-right font-mono">{formatRp(cf.endingCash)}</td>
-                </tr>
-              </tbody>
-            </table>
+                  <tr className="bg-slate-50 font-bold">
+                    <td colSpan={2} className="py-2 px-3">Arus Kas dari Aktivitas Pendanaan</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 px-3">Penerimaan Pendanaan (Modal / Pinjaman)</td>
+                    <td className="py-1.5 px-3 text-right font-mono text-emerald-700">{formatRp(cf.financingInflows)}</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 px-3">Pengeluaran Pendanaan (Angsuran Utang / Dividen)</td>
+                    <td className="py-1.5 px-3 text-right font-mono text-rose-700">({formatRp(cf.financingOutflows)})</td>
+                  </tr>
+                  <tr className="bg-slate-50/70 font-bold">
+                    <td className="py-1.5 px-3">Arus Kas Bersih Aktivitas Pendanaan</td>
+                    <td className="py-1.5 px-3 text-right font-mono">{formatRp(cf.netFinancingCashFlow)}</td>
+                  </tr>
+                  <tr className="font-semibold">
+                    <td className="py-1.5 px-3">Kenaikan / (Penurunan) Bersih Kas</td>
+                    <td className="py-1.5 px-3 text-right font-mono">{formatRp(cf.netCashChange)}</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 px-3">Saldo Kas &amp; Bank Awal Periode</td>
+                    <td className="py-1.5 px-3 text-right font-mono">{formatRp(cf.beginningCash)}</td>
+                  </tr>
+                  <tr className="bg-emerald-50 font-bold text-emerald-950 border-t-2 border-emerald-200">
+                    <td className="py-2 px-3">SALDO KAS &amp; BANK AKHIR PERIODE</td>
+                    <td className="py-2 px-3 text-right font-mono">{formatRp(cf.endingCash)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            {renderRkaCashFlowSyncPanel()}
           </div>
         );
       }
@@ -2039,6 +2284,7 @@ export const FinanceReportsAnalysisTab: React.FC<FinanceReportsAnalysisTabProps>
                 <tr className="bg-slate-50 border-b border-slate-200 font-semibold text-slate-600">
                   <th className="py-2 px-3">Kode &amp; Jenis</th>
                   <th className="py-2 px-3">Program / Kegiatan</th>
+                  <th className="py-2 px-3">Perlakuan Laporan</th>
                   <th className="py-2 px-3 text-right">Murni</th>
                   <th className="py-2 px-3 text-right">Perubahan</th>
                   <th className="py-2 px-3 text-right">Target / Pagu Efektif</th>
@@ -2050,37 +2296,61 @@ export const FinanceReportsAnalysisTab: React.FC<FinanceReportsAnalysisTabProps>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {rkaReportRows.map(({ rka, abs, entryType, breakdown }) => (
-                  <tr key={rka.id}>
-                    <td className="py-1.5 px-3 whitespace-nowrap">
-                      <div className="font-mono font-bold text-slate-900">{rka.code}</div>
-                      <div className="text-[10px] text-slate-500">
-                        <span className={entryType === 'PENDAPATAN' ? 'font-semibold text-teal-700' : 'font-semibold text-emerald-800'}>
-                          {entryType}
-                        </span>
-                        <span> · {rka.budgetStage === 'PERUBAHAN' ? 'PERUBAHAN' : 'MURNI'}</span>
-                      </div>
-                    </td>
-                    <td className="py-1.5 px-3">
-                      <div className="font-medium text-slate-900">{rka.programName}</div>
-                      <div className="text-[10px] text-slate-500">{rka.category} · {rka.status}</div>
-                    </td>
-                    <td className="py-1.5 px-3 text-right font-mono tabular-nums text-slate-600">{formatRp(breakdown.murniBudget)}</td>
-                    <td className={`py-1.5 px-3 text-right font-mono tabular-nums ${breakdown.changeAmount === 0 ? 'text-slate-400' : breakdown.changeAmount > 0 ? 'text-amber-700' : 'text-teal-700'}`}>
-                      {breakdown.changeAmount === 0 ? '-' : `${breakdown.changeAmount > 0 ? '+' : ''}${formatRp(breakdown.changeAmount)}`}
-                    </td>
-                    <td className="py-1.5 px-3 text-right font-mono tabular-nums font-semibold">{formatRp(abs.budgetAmount)}</td>
-                    <td className="py-1.5 px-3 text-right font-mono tabular-nums">{formatRp(abs.baselineRealization)}</td>
-                    <td className="py-1.5 px-3 text-right font-mono tabular-nums">{formatRp(abs.postedFinanceRealization)}</td>
-                    <td className="py-1.5 px-3 text-right font-mono tabular-nums font-bold">{formatRp(abs.totalRealization)}</td>
-                    <td className="py-1.5 px-3 text-right font-mono tabular-nums">{formatRp(abs.remainingBudget)}</td>
-                    <td className="py-1.5 px-3 text-right font-mono tabular-nums font-bold">{abs.absorptionPct.toFixed(1)}%</td>
-                  </tr>
-                ))}
+                {rkaReportRows.map(({ rka, abs, entryType, breakdown, classification }) => {
+                  const isNonPl = classification.accountingScope === 'NERACA_ARUS_KAS';
+                  return (
+                    <tr key={rka.id} className={isNonPl ? 'bg-indigo-50/20' : ''}>
+                      <td className="py-1.5 px-3 whitespace-nowrap">
+                        <div className="font-mono font-bold text-slate-900">{rka.code}</div>
+                        <div className="text-[10px] text-slate-500">
+                          <span className={entryType === 'PENDAPATAN' ? 'font-semibold text-teal-700' : 'font-semibold text-emerald-800'}>
+                            {entryType}
+                          </span>
+                          <span> · {rka.budgetStage === 'PERUBAHAN' ? 'PERUBAHAN' : 'MURNI'}</span>
+                        </div>
+                      </td>
+                      <td className="py-1.5 px-3">
+                        <div className="font-medium text-slate-900">{rka.programName}</div>
+                        <div className="text-[10px] text-slate-500">{rka.category} · {rka.status}</div>
+                      </td>
+                      <td className="py-1.5 px-3 whitespace-nowrap">
+                        {isNonPl ? (
+                          <div>
+                            <span className="inline-block px-1.5 py-0.5 text-[10px] font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-xs">
+                              Non-LR · Neraca &amp; Arus Kas
+                            </span>
+                            <div className="text-[10px] text-slate-500 mt-0.5">
+                              {classification.balanceSheetGroup
+                                ? RKA_BALANCE_SHEET_SHORT_LABELS[classification.balanceSheetGroup]
+                                : 'Neraca'}{' '}
+                              · Kas {classification.cashFlowGroup}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="inline-block px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xs">
+                            Masuk Laba Rugi
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-1.5 px-3 text-right font-mono tabular-nums text-slate-600">{formatRp(breakdown.murniBudget)}</td>
+                      <td className={`py-1.5 px-3 text-right font-mono tabular-nums ${breakdown.changeAmount === 0 ? 'text-slate-400' : breakdown.changeAmount > 0 ? 'text-amber-700' : 'text-teal-700'}`}>
+                        {breakdown.changeAmount === 0 ? '-' : `${breakdown.changeAmount > 0 ? '+' : ''}${formatRp(breakdown.changeAmount)}`}
+                      </td>
+                      <td className="py-1.5 px-3 text-right font-mono tabular-nums font-semibold">{formatRp(abs.budgetAmount)}</td>
+                      <td className="py-1.5 px-3 text-right font-mono tabular-nums">{formatRp(abs.baselineRealization)}</td>
+                      <td className="py-1.5 px-3 text-right font-mono tabular-nums">{formatRp(abs.postedFinanceRealization)}</td>
+                      <td className="py-1.5 px-3 text-right font-mono tabular-nums font-bold">{formatRp(abs.totalRealization)}</td>
+                      <td className="py-1.5 px-3 text-right font-mono tabular-nums">{formatRp(abs.remainingBudget)}</td>
+                      <td className="py-1.5 px-3 text-right font-mono tabular-nums font-bold">{abs.absorptionPct.toFixed(1)}%</td>
+                    </tr>
+                  );
+                })}
               </tbody>
               <tfoot className="border-t-2 border-slate-300 bg-slate-50 font-semibold text-slate-800">
                 <tr>
-                  <td colSpan={2} className="py-2 px-3 text-teal-900">Subtotal RKA Pendapatan (Penghasil Uang)</td>
+                  <td colSpan={3} className="py-2 px-3 text-teal-900">
+                    Subtotal RKA Pendapatan (Masuk Laba Rugi)
+                  </td>
                   <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(rkaReportSummary.rev.murni)}</td>
                   <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(rkaReportSummary.rev.change)}</td>
                   <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(rkaReportSummary.rev.effective)}</td>
@@ -2091,7 +2361,9 @@ export const FinanceReportsAnalysisTab: React.FC<FinanceReportsAnalysisTabProps>
                   <td className="py-2 px-3 text-right font-mono tabular-nums font-bold">{rkaReportSummary.revPct.toFixed(1)}%</td>
                 </tr>
                 <tr className="border-t border-slate-200">
-                  <td colSpan={2} className="py-2 px-3 text-emerald-900">Subtotal RKA Belanja (Program Kerja &amp; Modal)</td>
+                  <td colSpan={3} className="py-2 px-3 text-emerald-900">
+                    Subtotal RKA Belanja Operasional (Masuk Laba Rugi)
+                  </td>
                   <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(rkaReportSummary.exp.murni)}</td>
                   <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(rkaReportSummary.exp.change)}</td>
                   <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(rkaReportSummary.exp.effective)}</td>
@@ -2102,16 +2374,33 @@ export const FinanceReportsAnalysisTab: React.FC<FinanceReportsAnalysisTabProps>
                   <td className="py-2 px-3 text-right font-mono tabular-nums font-bold">{rkaReportSummary.expPct.toFixed(1)}%</td>
                 </tr>
                 <tr className="border-t border-slate-300 bg-slate-100/80">
-                  <td colSpan={4} className="py-2 px-3 font-bold text-slate-900">Proyeksi Surplus / (Defisit) RKA (Pendapatan − Belanja)</td>
+                  <td colSpan={5} className="py-2 px-3 font-bold text-slate-900">
+                    Proyeksi Laba / (Rugi) RKA — Khusus Pos Laba Rugi
+                  </td>
                   <td className={`py-2 px-3 text-right font-mono tabular-nums font-bold ${rkaReportSummary.netPlan >= 0 ? 'text-emerald-800' : 'text-rose-700'}`}>
                     {formatRp(rkaReportSummary.netPlan)}
                   </td>
-                  <td colSpan={2} className="py-2 px-3 text-right text-[11px] text-slate-600">Realisasi Neto:</td>
+                  <td colSpan={2} className="py-2 px-3 text-right text-[11px] text-slate-600">Realisasi Laba/(Rugi):</td>
                   <td className={`py-2 px-3 text-right font-mono tabular-nums font-bold ${rkaReportSummary.netRealized >= 0 ? 'text-emerald-800' : 'text-rose-700'}`}>
                     {formatRp(rkaReportSummary.netRealized)}
                   </td>
                   <td colSpan={2} />
                 </tr>
+                {rkaReportSummary.nonPlCount > 0 && (
+                  <tr className="border-t-2 border-indigo-200 bg-indigo-50/70 text-indigo-950">
+                    <td colSpan={3} className="py-2 px-3 font-bold">
+                      Subtotal RKA Non-Laba Rugi → Neraca &amp; Arus Kas ({rkaReportSummary.nonPlCount} Pos · Dikecualikan dari Laba/Rugi)
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(rkaReportSummary.nonPl.murni)}</td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(rkaReportSummary.nonPl.change)}</td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums font-bold">{formatRp(rkaReportSummary.nonPl.effective)}</td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(rkaReportSummary.nonPl.baseline)}</td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(rkaReportSummary.nonPl.finance)}</td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums font-bold text-indigo-900">{formatRp(rkaReportSummary.nonPl.realized)}</td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(rkaReportSummary.nonPl.remaining)}</td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums font-bold">{rkaReportSummary.nonPlPct.toFixed(1)}%</td>
+                  </tr>
+                )}
               </tfoot>
             </table>
           </div>

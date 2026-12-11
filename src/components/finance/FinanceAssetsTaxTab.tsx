@@ -12,7 +12,12 @@ import {
 } from 'lucide-react';
 import { deleteDoc, doc, setDoc, writeBatch } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
-import { RKAItem, Unit } from '../../types/audit';
+import {
+  RKACategoryItem,
+  RKAGroupCategoryItem,
+  RKAItem,
+  Unit,
+} from '../../types/audit';
 import {
   FinanceAccount,
   FinanceAsset,
@@ -34,6 +39,10 @@ import {
   resolveMonthScopedAssets,
   sanitizeFirestoreRecord,
 } from '../../lib/financeEngine';
+import {
+  RKA_BALANCE_SHEET_SHORT_LABELS,
+  resolveRkaAccountingClassification,
+} from '../../lib/rkaAnalytics';
 import { FinanceActor, FinancePermissions, LogFinanceAuditFn } from './financeShared';
 import { FinanceDeleteConfirmModal } from './FinanceDeleteConfirmModal';
 
@@ -45,6 +54,8 @@ interface FinanceAssetsTaxTabProps {
   accounts: FinanceAccount[];
   cashBankAccounts: FinanceCashBankAccount[];
   rkaItems: RKAItem[];
+  rkaCategories?: RKACategoryItem[];
+  rkaGroupCategories?: RKAGroupCategoryItem[];
   units: Unit[];
   actor: FinanceActor;
   permissions: FinancePermissions;
@@ -59,6 +70,8 @@ export const FinanceAssetsTaxTab: React.FC<FinanceAssetsTaxTabProps> = ({
   accounts,
   cashBankAccounts,
   rkaItems,
+  rkaCategories = [],
+  rkaGroupCategories = [],
   units,
   actor,
   permissions,
@@ -933,18 +946,64 @@ export const FinanceAssetsTaxTab: React.FC<FinanceAssetsTaxTabProps> = ({
                 </div>
               </div>
               <div>
-                <label className="block font-semibold mb-1">Sumber Anggaran RKA (Opsional)</label>
+                <label className="block font-semibold mb-1">
+                  Sumber Anggaran RKA (Opsional — Prioritas Non-Laba Rugi / Investasi Aset)
+                </label>
                 <select
                   value={assetRkaId}
                   onChange={(e) => setAssetRkaId(e.target.value)}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                 >
                   <option value="">-- Tanpa Referensi RKA --</option>
-                  {rkaItems.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.code} - {r.programName}
-                    </option>
-                  ))}
+                  {[...rkaItems]
+                    .filter((r) => r.status !== 'Ditolak')
+                    .sort((a, b) => {
+                      const clsA = resolveRkaAccountingClassification(
+                        a,
+                        rkaCategories,
+                        rkaGroupCategories
+                      );
+                      const clsB = resolveRkaAccountingClassification(
+                        b,
+                        rkaCategories,
+                        rkaGroupCategories
+                      );
+                      const prioA =
+                        clsA.accountingScope === 'NERACA_ARUS_KAS'
+                          ? clsA.balanceSheetGroup === 'ASET_TETAP'
+                            ? 0
+                            : 1
+                          : 2;
+                      const prioB =
+                        clsB.accountingScope === 'NERACA_ARUS_KAS'
+                          ? clsB.balanceSheetGroup === 'ASET_TETAP'
+                            ? 0
+                            : 1
+                          : 2;
+                      if (prioA !== prioB) return prioA - prioB;
+                      return a.code.localeCompare(b.code);
+                    })
+                    .map((r) => {
+                      const cls = resolveRkaAccountingClassification(
+                        r,
+                        rkaCategories,
+                        rkaGroupCategories
+                      );
+                      const tag =
+                        cls.accountingScope === 'NERACA_ARUS_KAS'
+                          ? ` [Non-LR · ${
+                              cls.balanceSheetGroup
+                                ? RKA_BALANCE_SHEET_SHORT_LABELS[cls.balanceSheetGroup]
+                                : 'Neraca'
+                            }]`
+                          : '';
+                      return (
+                        <option key={r.id} value={r.id}>
+                          {r.code} - {r.programName}
+                          {tag}
+                        </option>
+                      );
+                    })}
                 </select>
               </div>
               {editingAsset && (
