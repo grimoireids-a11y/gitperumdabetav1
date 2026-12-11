@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   collection,
   onSnapshot,
@@ -165,6 +165,10 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
   const [selectedPkptStatus, setSelectedPkptStatus] = useState<'ALL' | 'LINKED' | 'UNLINKED'>('ALL');
   const [selectedVerificationFilter, setSelectedVerificationFilter] = useState<string>('ALL');
   const [showMonthlyDashboard, setShowMonthlyDashboard] = useState<boolean>(true);
+  const [showInvestasiDashboard, setShowInvestasiDashboard] = useState<boolean>(true);
+  const [selectedInvestasiMonth, setSelectedInvestasiMonth] = useState<string>('ALL');
+  const [investasiViewMode, setInvestasiViewMode] = useState<'REKAP' | 'RINCIAN'>('REKAP');
+  const investasiDashboardRef = useRef<HTMLDivElement | null>(null);
   const [showRevisionsPanel, setShowRevisionsPanel] = useState<boolean>(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [expandedParentIds, setExpandedParentIds] = useState<Record<string, boolean>>({});
@@ -2181,6 +2185,187 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
     return { list, maxBudget, peakMonth, activeMonthsCount, unscheduledParentCount };
   }, [rkaForDashboard, linkedPkptSubMap, subItemsByParentMap]);
 
+  // Dedicated 12-Month Dashboard khusus Sub-Program Kategori Investasi (Pagu & Realisasi per Bulan)
+  const investasiMonthlyStats = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        month: string;
+        shortMonth: string;
+        count: number;
+        pagu: number;
+        realization: number;
+        remaining: number;
+        absorptionPct: number;
+        actualPct: number;
+        verifiedCount: number;
+        subEntries: Array<{ parent: RKAItem; sub: RKASubItem }>;
+      }
+    >();
+
+    FISCAL_MONTHS.forEach((m) => {
+      map.set(m, {
+        month: m,
+        shortMonth: m.slice(0, 3),
+        count: 0,
+        pagu: 0,
+        realization: 0,
+        remaining: 0,
+        absorptionPct: 0,
+        actualPct: 0,
+        verifiedCount: 0,
+        subEntries: [],
+      });
+    });
+
+    let parentCount = 0;
+    let totalParentPagu = 0;
+    let totalSubPagu = 0;
+    let totalRealization = 0;
+    let totalSubCount = 0;
+    let verifiedSubCount = 0;
+    let unscheduledParentCount = 0;
+    let unscheduledParentPagu = 0;
+    const allSubEntries: Array<{ parent: RKAItem; sub: RKASubItem; month: string; monthIdx: number }> = [];
+
+    rkaList.forEach((item) => {
+      if (item.status === 'Ditolak') return;
+      const matchYear = selectedYear === 0 || item.year === selectedYear;
+      if (!matchYear) return;
+      if (selectedStatus !== 'ALL' && item.status !== selectedStatus) return;
+
+      const breakdown = getRkaBudgetBreakdown(item);
+      if (selectedBudgetStage !== 'ALL' && breakdown.stage !== selectedBudgetStage) return;
+
+      const accCls = resolveRkaAccountingClassification(
+        item,
+        masterCategories,
+        masterGroupCategories
+      );
+      const parentCatLower = (item.parentCategory || '').trim().toLowerCase();
+      const subCatLower = (item.category || '').trim().toLowerCase();
+      const isInvestasi =
+        parentCatLower.includes('investasi') ||
+        subCatLower.includes('investasi') ||
+        (accCls.accountingScope === 'NERACA_ARUS_KAS' && accCls.cashFlowGroup === 'Investasi');
+      if (!isInvestasi) return;
+
+      const summary = getParentSummary(item);
+      const matchUnit =
+        selectedUnitId === 'ALL' ||
+        item.unitId === selectedUnitId ||
+        item.proposingUnitId === selectedUnitId ||
+        summary.children.some((c) => c.locationUnitId === selectedUnitId);
+      if (!matchUnit) return;
+
+      parentCount += 1;
+      totalParentPagu += item.budgetAmount || 0;
+
+      if (summary.hasChildren) {
+        summary.children.forEach((sub) => {
+          if (selectedUnitId !== 'ALL' && sub.locationUnitId && sub.locationUnitId !== selectedUnitId && item.unitId !== selectedUnitId) {
+            return;
+          }
+          const m = resolveExecutionMonth({ executionMonth: sub.executionMonth });
+          const entry = map.get(m);
+          if (!entry) return;
+          const alloc = sub.allocatedBudget || 0;
+          const real = sub.realizationAmount || 0;
+          entry.count += 1;
+          entry.pagu += alloc;
+          entry.realization += real;
+          if (sub.verificationStatus === 'Terverifikasi Keuangan') {
+            entry.verifiedCount += 1;
+            verifiedSubCount += 1;
+          }
+          entry.subEntries.push({ parent: item, sub });
+          totalSubCount += 1;
+          totalSubPagu += alloc;
+          totalRealization += real;
+          allSubEntries.push({
+            parent: item,
+            sub,
+            month: m,
+            monthIdx: FISCAL_MONTHS.indexOf(m as (typeof FISCAL_MONTHS)[number]),
+          });
+        });
+      } else {
+        unscheduledParentCount += 1;
+        unscheduledParentPagu += item.budgetAmount || 0;
+        totalRealization += item.realizationAmount || 0;
+      }
+    });
+
+    const list = Array.from(map.values()).map((entry) => {
+      const actualPct =
+        entry.pagu > 0 ? Math.round((entry.realization / entry.pagu) * 1000) / 10 : 0;
+      return {
+        ...entry,
+        remaining: entry.pagu - entry.realization,
+        actualPct,
+        absorptionPct: Math.min(100, Math.round(actualPct)),
+      };
+    });
+
+    allSubEntries.sort((a, b) => {
+      if (a.monthIdx !== b.monthIdx) return a.monthIdx - b.monthIdx;
+      return (a.sub.subCode || '').localeCompare(b.sub.subCode || '');
+    });
+
+    const effectiveTotalPagu = totalSubCount > 0 ? totalSubPagu : totalParentPagu;
+    const totalRemaining = effectiveTotalPagu - totalRealization;
+    const overallActualPct =
+      effectiveTotalPagu > 0
+        ? Math.round((totalRealization / effectiveTotalPagu) * 1000) / 10
+        : 0;
+    const maxVal = list.reduce((mx, cur) => Math.max(mx, cur.pagu, cur.realization), 0);
+    const peakMonth = list.reduce((best, cur) => (cur.pagu > best.pagu ? cur : best), list[0]);
+    const activeMonthsCount = list.filter((m) => m.count > 0).length;
+
+    return {
+      list,
+      allSubEntries,
+      parentCount,
+      totalSubCount,
+      verifiedSubCount,
+      unscheduledParentCount,
+      unscheduledParentPagu,
+      totalParentPagu,
+      totalSubPagu,
+      effectiveTotalPagu,
+      totalRealization,
+      totalRemaining,
+      overallActualPct,
+      maxVal,
+      peakMonth,
+      activeMonthsCount,
+    };
+  }, [
+    rkaList,
+    subItemsByParentMap,
+    selectedYear,
+    selectedUnitId,
+    selectedStatus,
+    selectedBudgetStage,
+    masterCategories,
+    masterGroupCategories,
+  ]);
+
+  const handleSelectInvestasiMonth = (month: string) => {
+    const nextMonth = selectedInvestasiMonth === month ? 'ALL' : month;
+    setSelectedInvestasiMonth(nextMonth);
+    if (nextMonth !== 'ALL') {
+      setInvestasiViewMode('RINCIAN');
+    }
+  };
+
+  const handleJumpToInvestasiDashboard = () => {
+    setShowInvestasiDashboard(true);
+    setTimeout(() => {
+      investasiDashboardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 50);
+  };
+
   const handleSelectMonthCard = (month: string) => {
     const nextMonth = selectedMonth === month ? 'ALL' : month;
     setSelectedMonth(nextMonth);
@@ -3150,6 +3335,602 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
         )}
       </div>
 
+      {/* Dashboard Bulanan Khusus Sub-Program Kategori Investasi */}
+      {investasiMonthlyStats.parentCount > 0 && (
+        <div
+          ref={investasiDashboardRef}
+          className="bg-white rounded-xl border border-indigo-200 overflow-hidden"
+        >
+          <div className="px-5 py-4 border-b border-indigo-100 bg-indigo-50/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <BarChart3 className="w-4 h-4 text-indigo-700 shrink-0" />
+                <span>
+                  Dashboard Bulanan Sub-Program — Kategori Investasi (Januari – Desember{' '}
+                  {selectedYear === 0 ? 'Semua Tahun' : selectedYear})
+                </span>
+              </h3>
+              <p className="text-[11px] text-slate-600 mt-0.5">
+                <strong className="text-indigo-900">{investasiMonthlyStats.parentCount} Pos Induk</strong>
+                {' · '}
+                <strong className="text-slate-800">{investasiMonthlyStats.totalSubCount} Sub-Program</strong>
+                {' · '}
+                {investasiMonthlyStats.activeMonthsCount}/12 bulan terjadwal
+                {investasiMonthlyStats.peakMonth && investasiMonthlyStats.peakMonth.pagu > 0 && (
+                  <>
+                    {' · '}
+                    Puncak jadwal:{' '}
+                    <strong className="text-indigo-900">
+                      {investasiMonthlyStats.peakMonth.month} (Pagu Rp{' '}
+                      {investasiMonthlyStats.peakMonth.pagu.toLocaleString('id-ID')})
+                    </strong>
+                  </>
+                )}
+                {investasiMonthlyStats.unscheduledParentCount > 0 && (
+                  <>
+                    {' · '}
+                    <span className="text-amber-700 font-medium">
+                      {investasiMonthlyStats.unscheduledParentCount} pos induk belum memiliki sub-program
+                    </span>
+                  </>
+                )}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {selectedInvestasiMonth !== 'ALL' && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedInvestasiMonth('ALL')}
+                  className="px-2.5 py-1.5 text-[11px] font-semibold text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Semua Bulan (12)
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowInvestasiDashboard((prev) => !prev)}
+                className="flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span>{showInvestasiDashboard ? 'Tutup Dashboard' : 'Buka Dashboard Investasi'}</span>
+                {showInvestasiDashboard ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          {showInvestasiDashboard && (
+            <div>
+              {/* 4-Column KPI Strip (Hairline Dividers, Tabular Figures) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 border-b border-slate-200">
+                <div className="px-5 py-3.5">
+                  <p className="text-[11px] font-medium text-slate-500">Total Pagu Sub-Program Investasi</p>
+                  <p className="text-lg font-bold font-mono tabular-nums text-indigo-950 mt-0.5">
+                    Rp {investasiMonthlyStats.totalSubPagu.toLocaleString('id-ID')}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                    Pagu Induk: Rp {investasiMonthlyStats.totalParentPagu.toLocaleString('id-ID')} ·{' '}
+                    {investasiMonthlyStats.totalSubCount} sub-program
+                  </p>
+                </div>
+
+                <div className="px-5 py-3.5">
+                  <p className="text-[11px] font-medium text-slate-500">Total Realisasi Investasi</p>
+                  <p className="text-lg font-bold font-mono tabular-nums text-emerald-800 mt-0.5">
+                    Rp {investasiMonthlyStats.totalRealization.toLocaleString('id-ID')}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                    Serapan {investasiMonthlyStats.overallActualPct.toFixed(1)}% ·{' '}
+                    {investasiMonthlyStats.verifiedSubCount} terverifikasi keuangan
+                  </p>
+                </div>
+
+                <div className="px-5 py-3.5">
+                  <p className="text-[11px] font-medium text-slate-500">Sisa Pagu Investasi</p>
+                  <p
+                    className={`text-lg font-bold font-mono tabular-nums mt-0.5 ${
+                      investasiMonthlyStats.totalRemaining < 0 ? 'text-rose-700' : 'text-slate-900'
+                    }`}
+                  >
+                    Rp {investasiMonthlyStats.totalRemaining.toLocaleString('id-ID')}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {investasiMonthlyStats.totalRemaining < 0
+                      ? 'Melebihi pagu sub-program'
+                      : 'Tersedia · Masuk Neraca & Arus Kas'}
+                  </p>
+                </div>
+
+                <div className="px-5 py-3.5">
+                  <p className="text-[11px] font-medium text-slate-500">Puncak Jadwal Bulanan</p>
+                  <p className="text-lg font-bold text-slate-900 mt-0.5 truncate">
+                    {investasiMonthlyStats.peakMonth && investasiMonthlyStats.peakMonth.pagu > 0
+                      ? investasiMonthlyStats.peakMonth.month
+                      : '-'}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums truncate">
+                    {investasiMonthlyStats.peakMonth && investasiMonthlyStats.peakMonth.pagu > 0
+                      ? `Rp ${investasiMonthlyStats.peakMonth.pagu.toLocaleString('id-ID')} · ${investasiMonthlyStats.peakMonth.count} sub`
+                      : 'Belum ada jadwal sub-program'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-5 space-y-5">
+                {/* 12-Month Dual Bar Chart (Pagu vs Realisasi Investasi) */}
+                <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <span className="text-[11px] font-semibold text-slate-700">
+                      Perbandingan Pagu &amp; Realisasi Sub-Program Investasi per Bulan (klik bulan untuk lihat rincian)
+                    </span>
+                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-xs bg-indigo-200 border border-indigo-400" />
+                        Pagu Sub-Program
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-xs bg-indigo-700" />
+                        Realisasi
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-6 sm:grid-cols-12 gap-2 items-end h-36 pt-3">
+                    {investasiMonthlyStats.list.map((m) => {
+                      const paguHeightPct =
+                        investasiMonthlyStats.maxVal > 0 && m.pagu > 0
+                          ? Math.max(8, Math.round((m.pagu / investasiMonthlyStats.maxVal) * 100))
+                          : 4;
+                      const realHeightPct =
+                        investasiMonthlyStats.maxVal > 0 && m.realization > 0
+                          ? Math.max(6, Math.round((m.realization / investasiMonthlyStats.maxVal) * 100))
+                          : 0;
+                      const isSelected = selectedInvestasiMonth === m.month;
+                      const isCurrent = m.month === currentCalendarMonth;
+
+                      return (
+                        <button
+                          key={m.month}
+                          type="button"
+                          onClick={() => handleSelectInvestasiMonth(m.month)}
+                          title={`${m.month}: ${m.count} sub-program | Pagu Rp ${m.pagu.toLocaleString('id-ID')} | Realisasi Rp ${m.realization.toLocaleString('id-ID')} (${m.actualPct.toFixed(1)}%)`}
+                          className={`group flex flex-col items-center h-full justify-end rounded-lg p-1 transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'bg-indigo-100/80 ring-1 ring-indigo-600'
+                              : isCurrent
+                              ? 'bg-amber-50/70 ring-1 ring-amber-300'
+                              : 'hover:bg-white'
+                          }`}
+                        >
+                          <span className="text-[10px] font-mono font-semibold text-slate-500 mb-1 tabular-nums">
+                            {m.count > 0 ? m.count : '-'}
+                          </span>
+                          <div className="w-full max-w-[28px] h-20 flex items-end justify-center gap-0.5">
+                            <div
+                              className={`w-1/2 rounded-t-xs transition-all ${
+                                m.pagu > 0
+                                  ? isSelected
+                                    ? 'bg-indigo-500'
+                                    : 'bg-indigo-200 group-hover:bg-indigo-300'
+                                  : 'bg-slate-200'
+                              }`}
+                              style={{ height: `${paguHeightPct}%` }}
+                            />
+                            <div
+                              className="w-1/2 rounded-t-xs bg-indigo-700 transition-all"
+                              style={{ height: `${realHeightPct}%` }}
+                            />
+                          </div>
+                          <span
+                            className={`mt-1.5 text-[10px] font-bold ${
+                              isSelected
+                                ? 'text-indigo-900'
+                                : isCurrent
+                                ? 'text-amber-800'
+                                : 'text-slate-600'
+                            }`}
+                          >
+                            {m.shortMonth}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 12-Month Breakdown Cards (Pagu & Realisasi Investasi per Bulan) */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2.5">
+                  {investasiMonthlyStats.list.map((m) => {
+                    const isSelected = selectedInvestasiMonth === m.month;
+                    const isCurrent = m.month === currentCalendarMonth;
+
+                    return (
+                      <button
+                        key={m.month}
+                        type="button"
+                        onClick={() => handleSelectInvestasiMonth(m.month)}
+                        className={`text-left p-3 rounded-xl border transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'bg-indigo-50 border-indigo-600 ring-1 ring-indigo-600'
+                            : isCurrent
+                            ? 'bg-amber-50/50 border-amber-300 hover:border-amber-400'
+                            : 'bg-white border-slate-200 hover:border-indigo-300 hover:bg-slate-50/60'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-bold text-slate-900 truncate">{m.month}</span>
+                          {isCurrent && (
+                            <span className="text-[9px] font-bold text-amber-800 uppercase tracking-wide shrink-0">
+                              Berjalan
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1.5 space-y-0.5 text-[10px] font-mono tabular-nums">
+                          <p className="font-bold text-indigo-900 truncate" title={`Pagu: Rp ${m.pagu.toLocaleString('id-ID')}`}>
+                            Pagu: Rp {m.pagu.toLocaleString('id-ID')}
+                          </p>
+                          <p
+                            className={`font-semibold truncate ${
+                              m.realization > 0 ? 'text-emerald-700' : 'text-slate-500'
+                            }`}
+                            title={`Realisasi: Rp ${m.realization.toLocaleString('id-ID')}`}
+                          >
+                            Real: Rp {m.realization.toLocaleString('id-ID')}
+                          </p>
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] text-slate-500 mt-1.5 tabular-nums">
+                          <span>{m.count} sub-program</span>
+                          <span className="font-mono font-semibold text-slate-700">
+                            {m.actualPct.toFixed(0)}%
+                          </span>
+                        </div>
+                        <div className="mt-1.5 h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${
+                              m.absorptionPct >= 75
+                                ? 'bg-indigo-700'
+                                : m.absorptionPct > 0
+                                ? 'bg-indigo-500'
+                                : 'bg-slate-200'
+                            }`}
+                            style={{ width: `${m.absorptionPct}%` }}
+                          />
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Segmented Ledger View: Rekap 12 Bulan vs Rincian Sub-Program */}
+                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1 p-0.5 bg-slate-200/70 rounded-lg">
+                      <button
+                        type="button"
+                        onClick={() => setInvestasiViewMode('REKAP')}
+                        className={`px-3 py-1.5 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          investasiViewMode === 'REKAP'
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Rekap Per Bulan (Jan – Des)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setInvestasiViewMode('RINCIAN')}
+                        className={`px-3 py-1.5 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          investasiViewMode === 'RINCIAN'
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Rincian Sub-Program{' '}
+                        {selectedInvestasiMonth === 'ALL'
+                          ? `(${investasiMonthlyStats.totalSubCount})`
+                          : `— ${selectedInvestasiMonth} (${
+                              investasiMonthlyStats.list.find((m) => m.month === selectedInvestasiMonth)?.count || 0
+                            })`}
+                      </button>
+                    </div>
+
+                    {investasiViewMode === 'RINCIAN' && (
+                      <div className="flex items-center gap-2 text-[11px]">
+                        <span className="text-slate-500">Filter Bulan:</span>
+                        <select
+                          value={selectedInvestasiMonth}
+                          onChange={(e) => setSelectedInvestasiMonth(e.target.value)}
+                          className="px-2.5 py-1 bg-white border border-slate-300 rounded-lg text-[11px] font-medium text-slate-800"
+                        >
+                          <option value="ALL">Semua Bulan ({investasiMonthlyStats.totalSubCount} sub-program)</option>
+                          {investasiMonthlyStats.list.map((m) => (
+                            <option key={m.month} value={m.month}>
+                              {m.month} ({m.count} sub · Pagu Rp {m.pagu.toLocaleString('id-ID')})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+
+                  {investasiViewMode === 'REKAP' ? (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs border-collapse">
+                        <thead>
+                          <tr className="bg-white border-b border-slate-200 text-slate-600 font-semibold">
+                            <th className="py-2.5 px-4">Bulan Pelaksanaan</th>
+                            <th className="py-2.5 px-4 text-right">Jml Sub-Program</th>
+                            <th className="py-2.5 px-4 text-right">Jumlah Pagu (Rp)</th>
+                            <th className="py-2.5 px-4 text-right">Realisasi (Rp)</th>
+                            <th className="py-2.5 px-4 text-right">Sisa Pagu (Rp)</th>
+                            <th className="py-2.5 px-4 text-right">Serapan</th>
+                            <th className="py-2.5 px-4 text-right">Rincian</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {investasiMonthlyStats.list.map((m) => {
+                            const isCurrent = m.month === currentCalendarMonth;
+                            const isSelected = selectedInvestasiMonth === m.month;
+                            return (
+                              <tr
+                                key={m.month}
+                                className={`transition-colors ${
+                                  isSelected
+                                    ? 'bg-indigo-50/70'
+                                    : isCurrent
+                                    ? 'bg-amber-50/30 hover:bg-amber-50/60'
+                                    : 'hover:bg-slate-50/80'
+                                }`}
+                              >
+                                <td className="py-2 px-4 font-semibold text-slate-900">
+                                  <span>{m.month}</span>
+                                  {isCurrent && (
+                                    <span className="ml-2 text-[10px] font-semibold text-amber-800">
+                                      · Bulan Berjalan
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="py-2 px-4 text-right font-mono tabular-nums text-slate-700">
+                                  {m.count}
+                                </td>
+                                <td className="py-2 px-4 text-right font-mono tabular-nums font-semibold text-indigo-950">
+                                  Rp {m.pagu.toLocaleString('id-ID')}
+                                </td>
+                                <td
+                                  className={`py-2 px-4 text-right font-mono tabular-nums font-semibold ${
+                                    m.realization > 0 ? 'text-emerald-700' : 'text-slate-500'
+                                  }`}
+                                >
+                                  Rp {m.realization.toLocaleString('id-ID')}
+                                </td>
+                                <td
+                                  className={`py-2 px-4 text-right font-mono tabular-nums ${
+                                    m.remaining < 0 ? 'text-rose-700 font-semibold' : 'text-slate-700'
+                                  }`}
+                                >
+                                  Rp {m.remaining.toLocaleString('id-ID')}
+                                </td>
+                                <td className="py-2 px-4 text-right font-mono tabular-nums font-semibold text-slate-800">
+                                  {m.actualPct.toFixed(1)}%
+                                </td>
+                                <td className="py-2 px-4 text-right">
+                                  {m.count > 0 ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedInvestasiMonth(m.month);
+                                        setInvestasiViewMode('RINCIAN');
+                                      }}
+                                      className="text-[11px] font-semibold text-indigo-700 hover:text-indigo-900 underline underline-offset-2 whitespace-nowrap shrink-0 cursor-pointer"
+                                    >
+                                      Lihat {m.count} Sub
+                                    </button>
+                                  ) : (
+                                    <span className="text-[11px] text-slate-400">-</span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                        <tfoot>
+                          <tr className="bg-indigo-50/70 border-t-2 border-indigo-200 font-bold text-slate-900">
+                            <td className="py-2.5 px-4">Total Tahunan (12 Bulan)</td>
+                            <td className="py-2.5 px-4 text-right font-mono tabular-nums">
+                              {investasiMonthlyStats.totalSubCount}
+                            </td>
+                            <td className="py-2.5 px-4 text-right font-mono tabular-nums text-indigo-950">
+                              Rp {investasiMonthlyStats.totalSubPagu.toLocaleString('id-ID')}
+                            </td>
+                            <td className="py-2.5 px-4 text-right font-mono tabular-nums text-emerald-800">
+                              Rp {investasiMonthlyStats.totalRealization.toLocaleString('id-ID')}
+                            </td>
+                            <td
+                              className={`py-2.5 px-4 text-right font-mono tabular-nums ${
+                                investasiMonthlyStats.totalRemaining < 0 ? 'text-rose-700' : 'text-slate-900'
+                              }`}
+                            >
+                              Rp {investasiMonthlyStats.totalRemaining.toLocaleString('id-ID')}
+                            </td>
+                            <td className="py-2.5 px-4 text-right font-mono tabular-nums">
+                              {investasiMonthlyStats.overallActualPct.toFixed(1)}%
+                            </td>
+                            <td className="py-2.5 px-4 text-right text-[11px] font-normal text-slate-500">
+                              {investasiMonthlyStats.parentCount} Induk
+                            </td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  ) : (
+                    (() => {
+                      const visibleSubs =
+                        selectedInvestasiMonth === 'ALL'
+                          ? investasiMonthlyStats.allSubEntries
+                          : investasiMonthlyStats.allSubEntries.filter(
+                              (e) => e.month === selectedInvestasiMonth
+                            );
+                      const visiblePagu = visibleSubs.reduce(
+                        (sum, e) => sum + (e.sub.allocatedBudget || 0),
+                        0
+                      );
+                      const visibleReal = visibleSubs.reduce(
+                        (sum, e) => sum + (e.sub.realizationAmount || 0),
+                        0
+                      );
+                      const visibleRemaining = visiblePagu - visibleReal;
+                      const visiblePct =
+                        visiblePagu > 0 ? Math.round((visibleReal / visiblePagu) * 1000) / 10 : 0;
+
+                      return (
+                        <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
+                          <table className="w-full text-left text-xs border-collapse">
+                            <thead className="sticky top-0 bg-white z-10 shadow-2xs">
+                              <tr className="border-b border-slate-200 text-slate-600 font-semibold">
+                                <th className="py-2.5 px-4">Bulan &amp; Kode</th>
+                                <th className="py-2.5 px-4">Sub-Program &amp; Pos Induk</th>
+                                <th className="py-2.5 px-4">Unit / PIC</th>
+                                <th className="py-2.5 px-4 text-right">Pagu (Rp)</th>
+                                <th className="py-2.5 px-4 text-right">Realisasi (Rp)</th>
+                                <th className="py-2.5 px-4 text-right">Sisa &amp; %</th>
+                                <th className="py-2.5 px-4 text-right">Aksi</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {visibleSubs.length === 0 ? (
+                                <tr>
+                                  <td colSpan={7} className="py-8 text-center text-slate-500">
+                                    Tidak ada sub-program Investasi terjadwal pada bulan{' '}
+                                    <strong>{selectedInvestasiMonth}</strong>.
+                                  </td>
+                                </tr>
+                              ) : (
+                                visibleSubs.map(({ parent, sub, month }) => {
+                                  const alloc = sub.allocatedBudget || 0;
+                                  const real = sub.realizationAmount || 0;
+                                  const rem = alloc - real;
+                                  const pct =
+                                    alloc > 0 ? Math.round((real / alloc) * 1000) / 10 : 0;
+                                  const subFlow =
+                                    resolveSubEntryType(sub, parent) === 'PENDAPATAN'
+                                      ? 'Pendapatan'
+                                      : 'Pengeluaran';
+                                  const canEditSubHere = canManageSubForItem(parent);
+
+                                  return (
+                                    <tr key={sub.id} className="hover:bg-slate-50/80 transition-colors">
+                                      <td className="py-2 px-4 whitespace-nowrap align-top">
+                                        <div className="font-semibold text-slate-900">{month}</div>
+                                        <div className="text-[11px] font-mono text-indigo-800">
+                                          {sub.subCode}
+                                        </div>
+                                      </td>
+                                      <td className="py-2 px-4 align-top">
+                                        <div className="font-semibold text-slate-900">
+                                          {sub.programName}
+                                        </div>
+                                        <div className="text-[11px] text-slate-500 mt-0.5">
+                                          Induk {parent.code} · {parent.programName} ·{' '}
+                                          <span
+                                            className={
+                                              subFlow === 'Pendapatan'
+                                                ? 'text-teal-700 font-medium'
+                                                : 'text-slate-600 font-medium'
+                                            }
+                                          >
+                                            Sub: {subFlow}
+                                          </span>
+                                        </div>
+                                      </td>
+                                      <td className="py-2 px-4 align-top text-[11px] text-slate-600">
+                                        <div className="font-medium text-slate-800">
+                                          {sub.locationUnitName || parent.unitName || '-'}
+                                        </div>
+                                        {sub.pic && <div className="text-slate-500">{sub.pic}</div>}
+                                      </td>
+                                      <td className="py-2 px-4 text-right font-mono tabular-nums font-semibold text-indigo-950 whitespace-nowrap align-top">
+                                        Rp {alloc.toLocaleString('id-ID')}
+                                      </td>
+                                      <td
+                                        className={`py-2 px-4 text-right font-mono tabular-nums font-semibold whitespace-nowrap align-top ${
+                                          real > 0 ? 'text-emerald-700' : 'text-slate-500'
+                                        }`}
+                                      >
+                                        Rp {real.toLocaleString('id-ID')}
+                                        {sub.realizationDate && (
+                                          <div className="text-[10px] font-normal text-slate-400">
+                                            {sub.realizationDate}
+                                          </div>
+                                        )}
+                                      </td>
+                                      <td className="py-2 px-4 text-right font-mono tabular-nums whitespace-nowrap align-top">
+                                        <div className={rem < 0 ? 'text-rose-700 font-semibold' : 'text-slate-700'}>
+                                          Rp {rem.toLocaleString('id-ID')}
+                                        </div>
+                                        <div className="text-[10px] text-slate-500">{pct.toFixed(1)}%</div>
+                                      </td>
+                                      <td className="py-2 px-4 text-right whitespace-nowrap align-top">
+                                        {canEditSubHere ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => openEditSubModal(parent, sub)}
+                                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                                            title="Edit Sub-Program & Input Realisasi"
+                                          >
+                                            <Edit2 className="w-3 h-3" />
+                                            <span>Edit</span>
+                                          </button>
+                                        ) : (
+                                          <span className="text-[11px] text-slate-400">-</span>
+                                        )}
+                                      </td>
+                                    </tr>
+                                  );
+                                })
+                              )}
+                            </tbody>
+                            {visibleSubs.length > 0 && (
+                              <tfoot className="sticky bottom-0 bg-indigo-50 border-t-2 border-indigo-200">
+                                <tr className="font-bold text-slate-900">
+                                  <td colSpan={3} className="py-2.5 px-4">
+                                    Total{' '}
+                                    {selectedInvestasiMonth === 'ALL'
+                                      ? `Semua Bulan (${visibleSubs.length} Sub-Program)`
+                                      : `Bulan ${selectedInvestasiMonth} (${visibleSubs.length} Sub-Program)`}
+                                  </td>
+                                  <td className="py-2.5 px-4 text-right font-mono tabular-nums text-indigo-950 whitespace-nowrap">
+                                    Rp {visiblePagu.toLocaleString('id-ID')}
+                                  </td>
+                                  <td className="py-2.5 px-4 text-right font-mono tabular-nums text-emerald-800 whitespace-nowrap">
+                                    Rp {visibleReal.toLocaleString('id-ID')}
+                                  </td>
+                                  <td className="py-2.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                                    <span className={visibleRemaining < 0 ? 'text-rose-700' : 'text-slate-900'}>
+                                      Rp {visibleRemaining.toLocaleString('id-ID')}
+                                    </span>{' '}
+                                    <span className="text-[10px] text-slate-600">
+                                      ({visiblePct.toFixed(1)}%)
+                                    </span>
+                                  </td>
+                                  <td className="py-2.5 px-4" />
+                                </tr>
+                              </tfoot>
+                            )}
+                          </table>
+                        </div>
+                      );
+                    })()
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Filter & Search Panel */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3566,27 +4347,40 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                         </td>
 
                         <td colSpan={3} className="py-2.5 px-4 align-middle text-right">
-                          <button
-                            type="button"
-                            onClick={() => toggleGroupVisibility(group.categoryName)}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                              isHidden
-                                ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
-                                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                            }`}
-                          >
-                            {isHidden ? (
-                              <>
-                                <Eye className="w-3.5 h-3.5" />
-                                <span>Show ({group.items.length})</span>
-                              </>
-                            ) : (
-                              <>
-                                <EyeOff className="w-3.5 h-3.5" />
-                                <span>Hide</span>
-                              </>
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            {group.categoryName.toLowerCase().includes('investasi') && (
+                              <button
+                                type="button"
+                                onClick={handleJumpToInvestasiDashboard}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md border bg-indigo-50 text-indigo-800 border-indigo-200 hover:bg-indigo-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                                title="Lihat Dashboard Bulanan Pagu & Realisasi Sub-Program Investasi"
+                              >
+                                <BarChart3 className="w-3.5 h-3.5" />
+                                <span>Dashboard Bulanan</span>
+                              </button>
                             )}
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => toggleGroupVisibility(group.categoryName)}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                                isHidden
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                              }`}
+                            >
+                              {isHidden ? (
+                                <>
+                                  <Eye className="w-3.5 h-3.5" />
+                                  <span>Show ({group.items.length})</span>
+                                </>
+                              ) : (
+                                <>
+                                  <EyeOff className="w-3.5 h-3.5" />
+                                  <span>Hide</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
                         </td>
                       </tr>
 
