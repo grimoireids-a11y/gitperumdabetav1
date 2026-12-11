@@ -142,6 +142,8 @@ export interface CorporateRiskAnalytics {
     totalPrograms: number;
     totalBudget: number;
     totalRealization: number;
+    revenueTarget: number;
+    revenueRealization: number;
     linkedPkptCount: number;
   };
   pkptSummary: {
@@ -588,10 +590,15 @@ export function buildCorporateRiskAnalytics(params: {
       ? followUpsList
       : followUpsList.filter((fu) => recIdsSet.has(fu.recommendationId));
 
-  // RKA & PKPT Summary
-  const totalBudget = filteredRka.reduce((s, item) => s + (item.budgetAmount || 0), 0);
-  const totalRealization = filteredRka.reduce((s, item) => s + (item.realizationAmount || 0), 0);
-  const linkedPkptCount = filteredPkpt.filter((p) => Boolean(p.rkaId)).length;
+  // RKA & PKPT Summary (Belanja vs Pendapatan dipisahkan agar tidak bercampur, exclude Ditolak)
+  const activeFilteredRka = filteredRka.filter((item) => item.status !== 'Ditolak');
+  const belanjaRka = activeFilteredRka.filter((item) => item.entryType !== 'PENDAPATAN');
+  const pendapatanRka = activeFilteredRka.filter((item) => item.entryType === 'PENDAPATAN');
+  const totalBudget = belanjaRka.reduce((s, item) => s + (item.budgetAmount || 0), 0);
+  const totalRealization = belanjaRka.reduce((s, item) => s + (item.realizationAmount || 0), 0);
+  const revenueTarget = pendapatanRka.reduce((s, item) => s + (item.budgetAmount || 0), 0);
+  const revenueRealization = pendapatanRka.reduce((s, item) => s + (item.realizationAmount || 0), 0);
+  const linkedPkptCount = filteredPkpt.filter((p) => Boolean(p.rkaSubId || p.rkaId)).length;
 
   const completedPkpt = filteredPkpt.filter((p) => p.status === 'Selesai').length;
   const ongoingPkpt = filteredPkpt.filter((p) => p.status === 'Berlangsung').length;
@@ -669,9 +676,11 @@ export function buildCorporateRiskAnalytics(params: {
       })),
     },
     rkaSummary: {
-      totalPrograms: filteredRka.length,
+      totalPrograms: activeFilteredRka.length,
       totalBudget,
       totalRealization,
+      revenueTarget,
+      revenueRealization,
       linkedPkptCount,
     },
     pkptSummary: {
@@ -726,7 +735,7 @@ export function generateDefaultAnnualReportNarratives(
       `Dari sisi kualitas perumusan kaidah SPIP, sebanyak ${analytics.spiCompliantCount} risiko dinyatakan "Sesuai Kaidah", ${analytics.spiNeedsRevisionCount} risiko berstatus "Perlu Perbaikan Kaidah", dan ${analytics.spiPendingCount} risiko masih dalam proses telaah SPI. Adapun realisasi rencana mitigasi yang berstatus "Selesai" tercatat sebesar ${analytics.mitigationCompletionRatePct}% (${analytics.mitigationCompletedCount} dari ${analytics.totalRisks} risiko), dengan risiko utama yang menjadi perhatian puncak adalah: "${top1Risk?.event || 'Belum ada data peristiwa risiko'}".`,
 
     spipPkptIntegrationAnalysis:
-      `Profil risiko tahunan terintegrasi langsung ke dalam siklus perencanaan anggaran (RKA), Program Kerja Pengawasan Tahunan (PKPT), serta evaluasi maturitas SPIP Terpadu BPKP. Pada ${yearLabel}, tercatat ${analytics.pkptSummary.totalPlans} penugasan PKPT berbasis risiko (realisasi selesai ${analytics.pkptSummary.realizationPct}%) dengan ${analytics.rkaSummary.linkedPkptCount} program terhubung ke data RKA senilai total pagu ${formatRupiahId(analytics.rkaSummary.totalBudget)}.\n\n` +
+      `Profil risiko tahunan terintegrasi langsung ke dalam siklus perencanaan anggaran (RKA), Program Kerja Pengawasan Tahunan (PKPT), serta evaluasi maturitas SPIP Terpadu BPKP. Pada ${yearLabel}, tercatat ${analytics.pkptSummary.totalPlans} penugasan PKPT berbasis risiko (realisasi selesai ${analytics.pkptSummary.realizationPct}%) dengan ${analytics.rkaSummary.linkedPkptCount} sub-program kerja terhubung ke data RKA (pagu belanja ${formatRupiahId(analytics.rkaSummary.totalBudget)}${analytics.rkaSummary.revenueTarget > 0 ? ` dan target pendapatan ${formatRupiahId(analytics.rkaSummary.revenueTarget)}` : ''}).\n\n` +
       `Pada hasil Self Assessment SPIP BPKP, skor maturitas SPIP tercatat sebesar ${analytics.spipIntegration.spipMaturityScore.toFixed(2)} (${analytics.spipIntegration.spipMaturityLevel}), dengan rata-rata skor Unsur 2 (Penilaian Risiko) sebesar ${analytics.spipIntegration.riskElementAvgScore.toFixed(2)}. Sebagai umpan balik risiko aktual, tercatat ${analytics.findingsSummary.totalFindings} temuan audit 5C dengan total potensi kerugian ${formatRupiahId(analytics.findingsSummary.totalPotentialLoss)} dan tingkat penyelesaian rekomendasi sebesar ${analytics.recommendationsSummary.completionPct}%.`,
 
     conclusionAndChallenges:

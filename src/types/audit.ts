@@ -118,7 +118,13 @@ export interface RKAGroupCategoryItem {
   updatedAt?: string;
 }
 
-export type RKAStatus = 'Usulan' | 'Disetujui RKAP' | 'Berjalan' | 'Selesai';
+export type RKAStatus = 'Usulan' | 'Disetujui RKAP' | 'Berjalan' | 'Selesai' | 'Ditolak';
+
+export type RKAEntryType = 'BELANJA' | 'PENDAPATAN';
+
+export type RKABudgetStage = 'MURNI' | 'PERUBAHAN';
+
+export type RKAApprovalDecision = 'MENUNGGU' | 'DISETUJUI' | 'DITOLAK';
 
 export type RKAVerificationStatus =
   | 'Menunggu Verifikasi'
@@ -129,12 +135,25 @@ export interface RKAItem {
   id: string;
   year: number;
   code: string;
+  entryType?: RKAEntryType; // 'BELANJA' (default legacy) vs 'PENDAPATAN' (Program Penghasil Uang)
   parentCategory?: string;
   unitId: string;
   unitName: string;
   programName: string;
   category: RKACategory;
-  budgetAmount: number;
+  budgetStage?: RKABudgetStage; // 'MURNI' (default) | 'PERUBAHAN'
+  originalBudgetAmount?: number; // Pagu / Target RKAP Murni awal
+  changeAmount?: number; // Selisih RKA Perubahan (+/-)
+  budgetAmount: number; // Pagu / Target Efektif saat ini (Murni + Perubahan)
+  revisionNumber?: number;
+  revisionDate?: string;
+  revisionReason?: string;
+  revisedBy?: string;
+  volume?: number;
+  unitMeasure?: string;
+  unitPrice?: number;
+  targetOutput?: string;
+  fundingSource?: string;
   realizationAmount?: number;
   financeBaselineRealization?: number;
   financePostedRealization?: number;
@@ -145,6 +164,14 @@ export interface RKAItem {
   pic: string;
   notes?: string;
   status: RKAStatus;
+  proposingUnitId?: string;
+  proposingUnitName?: string;
+  proposedBy?: string;
+  proposedByRole?: UserRole;
+  approvalDecision?: RKAApprovalDecision;
+  approvedBy?: string;
+  approvedAt?: string;
+  approvalNotes?: string;
   verificationStatus?: RKAVerificationStatus;
   verifiedBy?: string;
   verifiedAt?: string;
@@ -160,12 +187,24 @@ export interface RKASubItem {
   parentRkaCode: string;
   year: number;
   subCode: string;
+  entryType?: RKAEntryType; // Inherits from parent RKA
   programName: string;
   executionMonth: string;
   locationUnitId?: string;
   locationUnitName?: string;
   locationName?: string;
-  allocatedBudget: number;
+  budgetStage?: RKABudgetStage;
+  originalAllocatedBudget?: number;
+  allocatedChangeAmount?: number;
+  allocatedBudget: number; // Pagu / Target Sub-Program Efektif saat ini
+  revisionNumber?: number;
+  revisionDate?: string;
+  revisionReason?: string;
+  revisedBy?: string;
+  volume?: number;
+  unitMeasure?: string;
+  unitPrice?: number;
+  targetOutput?: string;
   realizationAmount: number;
   financeBaselineRealization?: number;
   financePostedRealization?: number;
@@ -181,6 +220,27 @@ export interface RKASubItem {
   createdByRole?: UserRole;
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface RKARevisionRecord {
+  id: string;
+  rkaId: string;
+  rkaCode: string;
+  rkaSubId?: string;
+  subCode?: string;
+  year: number;
+  entryType: RKAEntryType;
+  level: 'INDUK' | 'SUB';
+  programName: string;
+  revisionNumber: number;
+  revisionDate: string;
+  oldBudget: number;
+  newBudget: number;
+  deltaBudget: number;
+  reason: string;
+  actorName: string;
+  actorRole?: UserRole;
+  createdAt: string;
 }
 
 export interface PKPT {
@@ -204,10 +264,13 @@ export interface PKPT {
   approvedBy?: string;
   approvedAt?: string;
   manualOverrideReason?: string;
-  // Integrasi RKA (Rencana Kerja dan Anggaran)
+  // Integrasi RKA (Rencana Kerja dan Anggaran) - ditarik dari Sub-Program Kerja
   rkaId?: string;
   rkaCode?: string;
   rkaProgramName?: string;
+  rkaSubId?: string;
+  rkaSubCode?: string;
+  rkaSubProgramName?: string;
   rkaBudget?: number;
   rkaWeightScore?: number;
   // Integrasi Audit Universe
@@ -639,10 +702,13 @@ export interface BPKPCrossModuleSyncSummary {
   customerGrowthPct: number;
   avgDomesticConsumptionM3: number;
   employeePer1000Ratio: number;
-  // RKA & Budget
+  // RKA & Budget (Belanja & Pendapatan terpisah)
   rkaTotalBudget: number;
   rkaTotalRealization: number;
   rkaAbsorptionPct: number;
+  rkaRevenueTarget?: number;
+  rkaRevenueRealization?: number;
+  rkaRevenueAchievementPct?: number;
   // Risk, RCSA, KPI, Audit, TLR, WBS
   totalRisks: number;
   riskReductionPct: number;

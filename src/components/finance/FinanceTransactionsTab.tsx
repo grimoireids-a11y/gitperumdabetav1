@@ -45,6 +45,7 @@ import {
   resolveMonthScopedCoa,
   sanitizeFirestoreRecord,
 } from '../../lib/financeEngine';
+import { resolveRkaEntryType } from '../../lib/rkaAnalytics';
 import {
   FinanceActor,
   FinancePermissions,
@@ -151,9 +152,16 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
 
   const availableRkaParents = useMemo(() => {
     return rkaItems
-      .filter((r) => r.year === txYear)
+      .filter(
+        (r) =>
+          r.year === txYear &&
+          r.status !== 'Ditolak' &&
+          (isReceipt
+            ? resolveRkaEntryType(r) === 'PENDAPATAN'
+            : resolveRkaEntryType(r) !== 'PENDAPATAN')
+      )
       .sort((a, b) => a.code.localeCompare(b.code));
-  }, [rkaItems, txYear]);
+  }, [rkaItems, txYear, isReceipt]);
 
   const availableRkaSubs = useMemo(() => {
     if (!rkaId) return [];
@@ -196,7 +204,7 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
         type: mode,
         transactionDate,
         amount: Number(amount) || 0,
-        rkaId: !isReceipt ? rkaId : undefined,
+        rkaId: rkaId || undefined,
         coaId,
         counterpartyName,
       },
@@ -209,7 +217,6 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
     mode,
     transactionDate,
     amount,
-    isReceipt,
     rkaId,
     coaId,
     counterpartyName,
@@ -370,10 +377,12 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
       if (!parentRka) return;
       const subsForParent = rkaSubItems.filter((s) => s.parentRkaId === parentRka.id);
       const parentBaseline = getRkaBaselineRealization(parentRka, subsForParent);
+      const expectedTxType =
+        resolveRkaEntryType(parentRka) === 'PENDAPATAN' ? 'PENERIMAAN' : 'PENGELUARAN';
       const postedParentTotal = updatedAllTxs
         .filter(
           (t) =>
-            t.type === 'PENGELUARAN' &&
+            t.type === expectedTxType &&
             t.status === 'Disetujui / Diposting' &&
             t.rkaId === parentRka.id
         )
@@ -395,10 +404,12 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
       if (!parentRka) return;
       const subsForParent = rkaSubItems.filter((s) => s.parentRkaId === parentRka.id);
       const subBaseline = getRkaBaselineRealization(parentRka, subsForParent, subItem);
+      const expectedTxType =
+        resolveRkaEntryType(parentRka) === 'PENDAPATAN' ? 'PENERIMAAN' : 'PENGELUARAN';
       const postedSubTotal = updatedAllTxs
         .filter(
           (t) =>
-            t.type === 'PENGELUARAN' &&
+            t.type === expectedTxType &&
             t.status === 'Disetujui / Diposting' &&
             t.rkaSubId === subItem.id
         )
@@ -560,14 +571,12 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
         coaCode: selectedCoa?.code || '',
         coaName: selectedCoa?.name || '',
         amount: Math.round(numAmount),
-        rkaId: !isReceipt && selectedParentRka ? selectedParentRka.id : undefined,
-        rkaCode: !isReceipt && selectedParentRka ? selectedParentRka.code : undefined,
-        rkaProgramName:
-          !isReceipt && selectedParentRka ? selectedParentRka.programName : undefined,
-        rkaSubId: !isReceipt && selectedSubRka ? selectedSubRka.id : undefined,
-        rkaSubCode: !isReceipt && selectedSubRka ? selectedSubRka.subCode : undefined,
-        rkaSubProgramName:
-          !isReceipt && selectedSubRka ? selectedSubRka.programName : undefined,
+        rkaId: selectedParentRka ? selectedParentRka.id : undefined,
+        rkaCode: selectedParentRka ? selectedParentRka.code : undefined,
+        rkaProgramName: selectedParentRka ? selectedParentRka.programName : undefined,
+        rkaSubId: selectedSubRka ? selectedSubRka.id : undefined,
+        rkaSubCode: selectedSubRka ? selectedSubRka.subCode : undefined,
+        rkaSubProgramName: selectedSubRka ? selectedSubRka.programName : undefined,
         rkaBudgetSnapshot: formRkaAbsorption?.budgetAmount,
         rkaPrevRealizationSnapshot: formRkaAbsorption?.previousRealization,
         status: finalStatus,
@@ -576,7 +585,7 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
           type: mode,
           transactionDate,
           amount: Math.round(numAmount),
-          rkaId: !isReceipt ? rkaId : undefined,
+          rkaId: rkaId || undefined,
           coaId,
           counterpartyName,
         }),
@@ -607,10 +616,10 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
         payload,
       ];
       const rkaTargets: Array<{ rkaId?: string; rkaSubId?: string }> = [];
-      if (editingTx?.type === 'PENGELUARAN' && editingTx.rkaId) {
+      if (editingTx?.rkaId) {
         rkaTargets.push({ rkaId: editingTx.rkaId, rkaSubId: editingTx.rkaSubId });
       }
-      if (!isReceipt && payload.rkaId) {
+      if (payload.rkaId) {
         rkaTargets.push({ rkaId: payload.rkaId, rkaSubId: payload.rkaSubId });
       }
       if (rkaTargets.length > 0) {
@@ -666,7 +675,7 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
       }
 
       const remainingTxs = allTransactions.filter((t) => t.id !== deleteTarget.id);
-      if (deleteTarget.type === 'PENGELUARAN' && deleteTarget.rkaId) {
+      if (deleteTarget.rkaId) {
         syncMultipleRkasToBatch(
           batch,
           [{ rkaId: deleteTarget.rkaId, rkaSubId: deleteTarget.rkaSubId }],
@@ -751,7 +760,7 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
       const updatedAllTxs = allTransactions.map((item) =>
         item.id === tx.id ? updatedTx : item
       );
-      if (tx.type === 'PENGELUARAN' && tx.rkaId) {
+      if (tx.rkaId) {
         syncMultipleRkasToBatch(
           batch,
           [{ rkaId: tx.rkaId, rkaSubId: tx.rkaSubId }],
@@ -900,7 +909,7 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
                 <th className="py-2.5 px-3">Tanggal & Bukti</th>
                 <th className="py-2.5 px-3">Jenis & Uraian</th>
                 <th className="py-2.5 px-3">Kas / Bank & Akun</th>
-                {!isReceipt && <th className="py-2.5 px-3">Pos RKA Terkait</th>}
+                <th className="py-2.5 px-3">{isReceipt ? 'Pos RKA Pendapatan' : 'Pos RKA Terkait'}</th>
                 <th className="py-2.5 px-3 text-right">Nominal</th>
                 <th className="py-2.5 px-3">Status & Lampiran</th>
                 <th className="py-2.5 px-3 text-right">Aksi</th>
@@ -909,7 +918,7 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
             <tbody className="divide-y divide-slate-100">
               {filteredTransactions.length === 0 ? (
                 <tr>
-                  <td colSpan={isReceipt ? 6 : 7} className="py-10 text-center text-slate-500">
+                  <td colSpan={7} className="py-10 text-center text-slate-500">
                     Belum ada transaksi {isReceipt ? 'penerimaan' : 'pengeluaran'} sesuai filter.
                   </td>
                 </tr>
@@ -938,23 +947,21 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
                         {tx.coaCode} · {tx.coaName}
                       </div>
                     </td>
-                    {!isReceipt && (
-                      <td className="py-2.5 px-3 max-w-[210px]">
-                        {tx.rkaCode ? (
-                          <div>
-                            <div className="font-mono text-[11px] font-bold text-teal-800">
-                              {tx.rkaCode}
-                              {tx.rkaSubCode ? ` › ${tx.rkaSubCode}` : ''}
-                            </div>
-                            <div className="text-[11px] text-slate-600 line-clamp-2">
-                              {tx.rkaSubProgramName || tx.rkaProgramName}
-                            </div>
+                    <td className="py-2.5 px-3 max-w-[210px]">
+                      {tx.rkaCode ? (
+                        <div>
+                          <div className="font-mono text-[11px] font-bold text-teal-800">
+                            {tx.rkaCode}
+                            {tx.rkaSubCode ? ` › ${tx.rkaSubCode}` : ''}
                           </div>
-                        ) : (
-                          <span className="text-[11px] text-slate-400">Non-RKA / Umum</span>
-                        )}
-                      </td>
-                    )}
+                          <div className="text-[11px] text-slate-600 line-clamp-2">
+                            {tx.rkaSubProgramName || tx.rkaProgramName}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">Non-RKA / Umum</span>
+                      )}
+                    </td>
                     <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-slate-900 whitespace-nowrap">
                       {formatRp(tx.amount)}
                     </td>
@@ -1060,7 +1067,7 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
                   {isReceipt ? 'Bukti Kas Masuk (BKM)' : 'Bukti Kas Keluar (BKK)'}
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  Otomatis terhubung ke Kas/Bank, Jurnal Akuntansi{!isReceipt ? ', dan Pos RKA Existing' : ''}
+                  Otomatis terhubung ke Kas/Bank, Jurnal Akuntansi, dan Pos RKA {isReceipt ? 'Pendapatan' : 'Belanja'} Existing
                 </p>
               </div>
               <button
@@ -1250,113 +1257,121 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
                 </div>
               </div>
 
-              {/* Integrasi RKA Existing untuk PENGELUARAN */}
-              {!isReceipt && (
-                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-900">
-                      Integrasi Pos Anggaran RKA Existing (TA {txYear})
-                    </span>
-                    <span className="text-[11px] text-slate-500">
-                      Anti-double-counting otomatis
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">
-                        Pos Anggaran Induk RKA
-                      </label>
-                      <select
-                        value={rkaId}
-                        onChange={(e) => {
-                          setRkaId(e.target.value);
-                          setRkaSubId('');
-                          const found = rkaItems.find((r) => r.id === e.target.value);
-                          if (found) {
-                            setBidangName(found.category);
-                            if (found.unitId) setUnitId(found.unitId);
-                          }
-                        }}
-                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
-                      >
-                        <option value="">-- Non-RKA / Tidak Terkait Pos RKA --</option>
-                        {availableRkaParents.map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {r.code} - {r.programName} ({formatRp(r.budgetAmount)})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">
-                        Sub-Program Kerja RKA (Opsional)
-                      </label>
-                      <select
-                        value={rkaSubId}
-                        onChange={(e) => setRkaSubId(e.target.value)}
-                        disabled={!rkaId || availableRkaSubs.length === 0}
-                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg disabled:bg-slate-100"
-                      >
-                        <option value="">-- Pos Induk Langsung --</option>
-                        {availableRkaSubs.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.subCode} - {s.programName} ({formatRp(s.allocatedBudget)})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  {formRkaAbsorption && (
-                    <div className="bg-white border border-slate-200 rounded-lg p-3 grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-[11px]">
-                      <div>
-                        <span className="text-slate-500 block">Pagu Anggaran</span>
-                        <span className="font-mono font-bold text-slate-900">
-                          {formatRp(formRkaAbsorption.budgetAmount)}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block">Realisasi Sebelumnya</span>
-                        <span className="font-mono font-semibold text-slate-700">
-                          {formatRp(formRkaAbsorption.previousRealization)}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block">Realisasi Saat Ini</span>
-                        <span className="font-mono font-semibold text-teal-800">
-                          {formatRp(formRkaAbsorption.currentRealization)}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block">Total Realisasi</span>
-                        <span className="font-mono font-bold text-slate-900">
-                          {formatRp(formRkaAbsorption.totalRealization)} ({formRkaAbsorption.absorptionPct}%)
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block">Sisa Anggaran</span>
-                        <span
-                          className={`font-mono font-bold ${
-                            formRkaAbsorption.remainingBudget < 0
-                              ? 'text-rose-700'
-                              : 'text-emerald-800'
-                          }`}
-                        >
-                          {formatRp(formRkaAbsorption.remainingBudget)}
-                        </span>
-                      </div>
-                      {formRkaAbsorption.isOverBudget && (
-                        <div className="col-span-full text-rose-700 font-semibold flex items-center gap-1.5 pt-1 border-t border-rose-100">
-                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                          <span>Peringatan: Nominal pengeluaran melebihi sisa pagu anggaran RKA terpilih.</span>
-                        </div>
-                      )}
-                    </div>
-                  )}
+              {/* Integrasi RKA Existing untuk PENERIMAAN (Pendapatan) maupun PENGELUARAN (Belanja) */}
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-900">
+                    {isReceipt
+                      ? `Integrasi Pos RKA Pendapatan / Penghasil Uang (TA ${txYear})`
+                      : `Integrasi Pos Anggaran Belanja RKA Existing (TA ${txYear})`}
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    Anti-double-counting otomatis
+                  </span>
                 </div>
-              )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      {isReceipt ? 'Pos Program Pendapatan Induk RKA' : 'Pos Anggaran Induk RKA'}
+                    </label>
+                    <select
+                      value={rkaId}
+                      onChange={(e) => {
+                        setRkaId(e.target.value);
+                        setRkaSubId('');
+                        const found = rkaItems.find((r) => r.id === e.target.value);
+                        if (found) {
+                          setBidangName(found.category);
+                          if (found.unitId) setUnitId(found.unitId);
+                        }
+                      }}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                    >
+                      <option value="">-- Non-RKA / Tidak Terkait Pos RKA --</option>
+                      {availableRkaParents.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.code} - {r.programName} ({formatRp(r.budgetAmount)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      {isReceipt ? 'Sub-Program Pendapatan RKA (Opsional)' : 'Sub-Program Kerja RKA (Opsional)'}
+                    </label>
+                    <select
+                      value={rkaSubId}
+                      onChange={(e) => setRkaSubId(e.target.value)}
+                      disabled={!rkaId || availableRkaSubs.length === 0}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg disabled:bg-slate-100"
+                    >
+                      <option value="">-- Pos Induk Langsung --</option>
+                      {availableRkaSubs.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.subCode} - {s.programName} ({formatRp(s.allocatedBudget)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {formRkaAbsorption && (
+                  <div className="bg-white border border-slate-200 rounded-lg p-3 grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-[11px]">
+                    <div>
+                      <span className="text-slate-500 block">
+                        {isReceipt ? 'Target Pendapatan' : 'Pagu Anggaran'}
+                      </span>
+                      <span className="font-mono font-bold text-slate-900">
+                        {formatRp(formRkaAbsorption.budgetAmount)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Realisasi Sebelumnya</span>
+                      <span className="font-mono font-semibold text-slate-700">
+                        {formatRp(formRkaAbsorption.previousRealization)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Realisasi Saat Ini</span>
+                      <span className="font-mono font-semibold text-teal-800">
+                        {formatRp(formRkaAbsorption.currentRealization)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Total Realisasi</span>
+                      <span className="font-mono font-bold text-slate-900">
+                        {formatRp(formRkaAbsorption.totalRealization)} ({formRkaAbsorption.absorptionPct}%)
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">
+                        {isReceipt ? 'Kurang / (Lebih) Target' : 'Sisa Anggaran'}
+                      </span>
+                      <span
+                        className={`font-mono font-bold ${
+                          isReceipt
+                            ? formRkaAbsorption.remainingBudget <= 0
+                              ? 'text-emerald-800'
+                              : 'text-slate-700'
+                            : formRkaAbsorption.remainingBudget < 0
+                            ? 'text-rose-700'
+                            : 'text-emerald-800'
+                        }`}
+                      >
+                        {formatRp(formRkaAbsorption.remainingBudget)}
+                      </span>
+                    </div>
+                    {!isReceipt && formRkaAbsorption.isOverBudget && (
+                      <div className="col-span-full text-rose-700 font-semibold flex items-center gap-1.5 pt-1 border-t border-rose-100">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                        <span>Peringatan: Nominal pengeluaran melebihi sisa pagu anggaran RKA terpilih.</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
 
               {/* Upload / Link Bukti Transaksi */}
               <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">

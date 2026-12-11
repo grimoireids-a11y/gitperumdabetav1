@@ -21,16 +21,23 @@ import {
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { db } from '../../lib/firebase';
-import { PKPT, Unit, RiskRegister, RKAItem, AuditUniverseItem } from '../../types/audit';
+import {
+  PKPT,
+  Unit,
+  RiskRegister,
+  RKAItem,
+  RKASubItem,
+  AuditUniverseItem,
+} from '../../types/audit';
 import { useAuth } from '../../context/AuthContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
 import { AUDIT_TYPES } from '../../data/initialData';
 import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
 import { calculateRkaWeightScore } from './RKAModule';
+import { resolveRkaEntryType, sanitizeFirestoreObj } from '../../lib/rkaAnalytics';
 import {
   FISCAL_MONTHS,
   formatPkptExecutionSchedule,
-  formatRkaExecutionSchedule,
   getDefaultMonthForQuarter,
   getQuarterFromMonth,
   resolveExecutionMonth,
@@ -42,8 +49,8 @@ import {
 
 interface PKPTModuleProps {
   onNavigateToAssignment?: (pkptItem: PKPT) => void;
-  initialPrefillFromRka?: RKAItem | null;
-  onClearPrefillRka?: () => void;
+  initialPrefillFromRkaSub?: { subItem: RKASubItem; parentItem: RKAItem } | null;
+  onClearPrefillRkaSub?: () => void;
   initialPrefillFromUniverse?: AuditUniverseItem | null;
   onClearPrefillUniverse?: () => void;
 }
@@ -60,8 +67,8 @@ const computeCompositePriorityScore = (riskScore: number, rkaWeightScore?: numbe
 
 export const PKPTModule: React.FC<PKPTModuleProps> = ({
   onNavigateToAssignment,
-  initialPrefillFromRka,
-  onClearPrefillRka,
+  initialPrefillFromRkaSub,
+  onClearPrefillRkaSub,
   initialPrefillFromUniverse,
   onClearPrefillUniverse,
 }) => {
@@ -72,6 +79,7 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
   const [units, setUnits] = useState<Unit[]>([]);
   const [risks, setRisks] = useState<RiskRegister[]>([]);
   const [rkaList, setRkaList] = useState<RKAItem[]>([]);
+  const [rkaSubList, setRkaSubList] = useState<RKASubItem[]>([]);
   const [universeItems, setUniverseItems] = useState<AuditUniverseItem[]>([]);
 
   const [selectedYear, setSelectedYear] = useState<number>(activeYear);
@@ -103,6 +111,7 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
   const [formPriorityScore, setFormPriorityScore] = useState<number>(85);
   const [formManualOverrideReason, setFormManualOverrideReason] = useState('');
   const [formRkaId, setFormRkaId] = useState<string>('');
+  const [formRkaSubId, setFormRkaSubId] = useState<string>('');
   const [formAuditUniverseId, setFormAuditUniverseId] = useState<string>('');
 
   const isKepalaSPI = hasRole(['KEPALA_SPI', 'ADMIN_SISTEM']);
@@ -125,6 +134,10 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
       setRkaList(snap.docs.map((d) => ({ id: d.id, ...d.data() } as RKAItem)));
     });
 
+    const unsubRkaSub = onSnapshot(collection(db, 'rka_sub_items'), (snap) => {
+      setRkaSubList(snap.docs.map((d) => ({ id: d.id, ...d.data() } as RKASubItem)));
+    });
+
     const unsubUniverse = onSnapshot(collection(db, 'audit_universe'), (snap) => {
       setUniverseItems(snap.docs.map((d) => ({ id: d.id, ...d.data() } as AuditUniverseItem)));
     });
@@ -134,6 +147,7 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
       unsubUnits();
       unsubRisks();
       unsubRka();
+      unsubRkaSub();
       unsubUniverse();
     };
   }, []);
@@ -146,39 +160,48 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
     return Math.max(...pool.map((r) => r.residualScore || r.inherentScore || 12));
   };
 
-  // Prefill when navigated directly from RKA Module ("Ke PKPT")
+  // Prefill when navigated directly from RKA Sub-Program ("Tarik ke PKPT")
   useEffect(() => {
-    if (initialPrefillFromRka) {
-      const rkaWeight = calculateRkaWeightScore(
-        initialPrefillFromRka.budgetAmount,
-        initialPrefillFromRka.strategicPriority
-      );
-      const maxRisk = getUnitMaxRiskScore(initialPrefillFromRka.unitId, initialPrefillFromRka.year);
+    if (initialPrefillFromRkaSub) {
+      const { subItem, parentItem } = initialPrefillFromRkaSub;
+      const budgetVal = subItem.allocatedBudget || parentItem.budgetAmount || 0;
+      const rkaWeight = calculateRkaWeightScore(budgetVal, parentItem.strategicPriority);
+      const targetUnitId = subItem.locationUnitId || parentItem.unitId || units[0]?.id || '';
+      const targetUnitName = subItem.locationUnitName || parentItem.unitName || 'Unit Kerja';
+      const maxRisk = getUnitMaxRiskScore(targetUnitId, subItem.year || parentItem.year);
       const compositeScore = computeCompositePriorityScore(maxRisk, rkaWeight);
+      const entryType = resolveRkaEntryType(parentItem);
+      const budgetNoun = entryType === 'PENDAPATAN' ? 'Target Pendapatan' : 'Anggaran Belanja';
 
       setEditingPkpt(null);
-      setSelectedYear(initialPrefillFromRka.year || activeYear);
-      setFormYear(initialPrefillFromRka.year || activeYear);
-      setFormRkaId(initialPrefillFromRka.id);
+      setSelectedYear(subItem.year || parentItem.year || activeYear);
+      setFormYear(subItem.year || parentItem.year || activeYear);
+      setFormRkaSubId(subItem.id);
+      setFormRkaId(parentItem.id);
       setFormAuditUniverseId('');
-      setFormTitle(`Audit Pelaksanaan & Anggaran: ${initialPrefillFromRka.programName}`);
-      setFormUnitId(initialPrefillFromRka.unitId || units[0]?.id || '');
-      setFormBusinessProcess(initialPrefillFromRka.category || 'Operasional & Anggaran RKA');
+      setFormTitle(`Audit Sub-Program RKA: ${subItem.programName}`);
+      setFormUnitId(targetUnitId);
+      setFormBusinessProcess(parentItem.category || 'Operasional & Anggaran RKA');
       setFormAuditType(
-        initialPrefillFromRka.category === 'Investasi & Infrastruktur'
+        entryType === 'PENDAPATAN'
+          ? 'Audit Keuangan'
+          : parentItem.category === 'Investasi & Infrastruktur'
           ? 'Audit Kepatuhan'
           : 'Audit Operasional'
       );
       setFormObjective(
-        `Memastikan ketepatan realisasi anggaran Rp ${(initialPrefillFromRka.budgetAmount || 0).toLocaleString('id-ID')} dan efektivitas program ${initialPrefillFromRka.programName} (${initialPrefillFromRka.code})`
+        `Memastikan ketepatan realisasi ${budgetNoun} Rp ${budgetVal.toLocaleString('id-ID')} dan efektivitas sub-program ${subItem.programName} (${subItem.subCode} · Induk ${parentItem.code})`
       );
       setFormScope(
-        `Pengujian pertanggungjawaban RKA ${initialPrefillFromRka.code}, pencapaian output unit ${initialPrefillFromRka.unitName}, serta kepatuhan SOP pengadaan & keuangan.`
+        `Pengujian pertanggungjawaban sub-program RKA ${subItem.subCode} (Pos Induk ${parentItem.code} - ${parentItem.programName}), pencapaian output unit ${targetUnitName}, serta kepatuhan SOP & bukti keuangan.`
       );
-      setFormEstimatedDays(initialPrefillFromRka.strategicPriority === 'Tinggi' ? 14 : 10);
-      const prefillMonth = resolveExecutionMonth(initialPrefillFromRka);
+      setFormEstimatedDays(parentItem.strategicPriority === 'Tinggi' ? 14 : 10);
+      const prefillMonth =
+        subItem.executionMonth && FISCAL_MONTHS.includes(subItem.executionMonth as any)
+          ? subItem.executionMonth
+          : resolveExecutionMonth(parentItem);
       setFormExecutionMonth(prefillMonth);
-      setFormQuarter(getQuarterFromMonth(prefillMonth, initialPrefillFromRka.targetQuarter || 'Q1'));
+      setFormQuarter(getQuarterFromMonth(prefillMonth, parentItem.targetQuarter || 'Q1'));
       setFormStatus('Rencana');
       setFormApprovalStatus(isKepalaSPI ? 'Disetujui' : 'Draft');
       setFormRiskScore(maxRisk);
@@ -186,11 +209,11 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
       setFormManualOverrideReason('');
       setIsModalOpen(true);
 
-      if (onClearPrefillRka) {
-        onClearPrefillRka();
+      if (onClearPrefillRkaSub) {
+        onClearPrefillRkaSub();
       }
     }
-  }, [initialPrefillFromRka, units, risks]);
+  }, [initialPrefillFromRkaSub, units, risks]);
 
   // Prefill when navigated directly from Audit Universe Module ("Susun PKPT")
   useEffect(() => {
@@ -200,6 +223,7 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
       setEditingPkpt(null);
       setSelectedYear(targetYr);
       setFormYear(targetYr);
+      setFormRkaSubId('');
       setFormRkaId('');
       setFormAuditUniverseId(au.id);
       setFormTitle(au.entityName);
@@ -229,34 +253,84 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
     return Array.from(new Set([...availableYears, ...docYears])).sort((a, b) => b - a);
   }, [availableYears, pkptList]);
 
-  const selectedRkaObj = useMemo(
-    () => rkaList.find((r) => r.id === formRkaId) || null,
-    [rkaList, formRkaId]
+  const rkaParentMap = useMemo(
+    () => new Map(rkaList.map((r) => [r.id, r])),
+    [rkaList]
   );
 
+  const selectedRkaSubObj = useMemo(
+    () => rkaSubList.find((s) => s.id === formRkaSubId) || null,
+    [rkaSubList, formRkaSubId]
+  );
+
+  const selectedRkaObj = useMemo(() => {
+    if (selectedRkaSubObj) {
+      return rkaParentMap.get(selectedRkaSubObj.parentRkaId) || null;
+    }
+    return rkaParentMap.get(formRkaId) || null;
+  }, [rkaParentMap, selectedRkaSubObj, formRkaId]);
+
+  const selectedRkaBudgetValue = selectedRkaSubObj
+    ? selectedRkaSubObj.allocatedBudget || 0
+    : selectedRkaObj?.budgetAmount || 0;
+
   const selectedRkaWeight = selectedRkaObj
-    ? calculateRkaWeightScore(selectedRkaObj.budgetAmount, selectedRkaObj.strategicPriority)
+    ? calculateRkaWeightScore(selectedRkaBudgetValue, selectedRkaObj.strategicPriority)
     : 0;
 
   const yearForStats = selectedYear === 0 ? activeYear : selectedYear;
   const rkaForActiveYear = useMemo(
-    () => rkaList.filter((r) => selectedYear === 0 || r.year === yearForStats),
+    () =>
+      rkaList.filter(
+        (r) =>
+          (selectedYear === 0 || r.year === yearForStats) &&
+          r.status !== 'Ditolak'
+      ),
     [rkaList, selectedYear, yearForStats]
   );
-  const linkedRkaIds = useMemo(
-    () => new Set(pkptList.map((p) => p.rkaId).filter(Boolean) as string[]),
+  const rkaSubForActiveYear = useMemo(() => {
+    const activeParentIds = new Set(rkaForActiveYear.map((r) => r.id));
+    return rkaSubList.filter(
+      (s) =>
+        (selectedYear === 0 || s.year === yearForStats) &&
+        activeParentIds.has(s.parentRkaId) &&
+        s.status !== 'Ditolak'
+    );
+  }, [rkaSubList, rkaForActiveYear, selectedYear, yearForStats]);
+
+  const linkedSubRkaIds = useMemo(
+    () => new Set(pkptList.map((p) => p.rkaSubId).filter(Boolean) as string[]),
     [pkptList]
   );
-  const unscheduledPriorityRka = useMemo(
+
+  const unscheduledPrioritySubRka = useMemo(
     () =>
-      rkaForActiveYear.filter(
-        (r) =>
-          !linkedRkaIds.has(r.id) &&
-          (r.strategicPriority === 'Tinggi' || (r.budgetAmount || 0) >= 100_000_000)
-      ),
-    [rkaForActiveYear, linkedRkaIds]
+      rkaSubForActiveYear.filter((sub) => {
+        if (linkedSubRkaIds.has(sub.id)) return false;
+        const parent = rkaParentMap.get(sub.parentRkaId);
+        return (
+          parent?.strategicPriority === 'Tinggi' ||
+          (sub.allocatedBudget || 0) >= 50_000_000 ||
+          (parent?.budgetAmount || 0) >= 100_000_000
+        );
+      }),
+    [rkaSubForActiveYear, linkedSubRkaIds, rkaParentMap]
   );
-  const totalRkaBudgetYear = rkaForActiveYear.reduce((s, r) => s + (r.budgetAmount || 0), 0);
+
+  const totalRkaBelanjaYear = useMemo(
+    () =>
+      rkaForActiveYear
+        .filter((r) => resolveRkaEntryType(r) !== 'PENDAPATAN')
+        .reduce((s, r) => s + (r.budgetAmount || 0), 0),
+    [rkaForActiveYear]
+  );
+  const totalRkaPendapatanYear = useMemo(
+    () =>
+      rkaForActiveYear
+        .filter((r) => resolveRkaEntryType(r) === 'PENDAPATAN')
+        .reduce((s, r) => s + (r.budgetAmount || 0), 0),
+    [rkaForActiveYear]
+  );
 
   const selectedUniverseObj = useMemo(
     () => universeItems.find((u) => u.id === formAuditUniverseId) || null,
@@ -284,6 +358,7 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
     const maxRisk = getUnitMaxRiskScore(defaultUnitId, targetYr);
     setEditingPkpt(null);
     setFormYear(targetYr);
+    setFormRkaSubId('');
     setFormRkaId('');
     setFormAuditUniverseId('');
     setFormTitle('Audit Operasional Penurunan Tingkat Kehilangan Air (NRW)');
@@ -306,6 +381,7 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
   const openEditModal = (p: PKPT) => {
     setEditingPkpt(p);
     setFormYear(p.year);
+    setFormRkaSubId(p.rkaSubId || '');
     setFormRkaId(p.rkaId || '');
     setFormAuditUniverseId(p.auditUniverseId || '');
     setFormTitle(p.title);
@@ -352,41 +428,58 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
     }
   };
 
-  const handleSelectRkaInModal = (rkaId: string) => {
-    setFormRkaId(rkaId);
-    if (!rkaId) {
+  const handleSelectRkaSubInModal = (rkaSubId: string) => {
+    setFormRkaSubId(rkaSubId);
+    if (!rkaSubId) {
+      setFormRkaId('');
       setFormPriorityScore(computeCompositePriorityScore(formRiskScore));
       return;
     }
-    const rka = rkaList.find((r) => r.id === rkaId);
-    if (!rka) return;
+    const sub = rkaSubList.find((s) => s.id === rkaSubId);
+    if (!sub) return;
+    const parent = rkaParentMap.get(sub.parentRkaId);
+    setFormRkaId(parent?.id || sub.parentRkaId);
 
-    const rkaWeight = calculateRkaWeightScore(rka.budgetAmount, rka.strategicPriority);
-    const unitRisk = getUnitMaxRiskScore(rka.unitId || formUnitId, rka.year || formYear);
+    const budgetVal = sub.allocatedBudget || parent?.budgetAmount || 0;
+    const rkaWeight = calculateRkaWeightScore(
+      budgetVal,
+      parent?.strategicPriority || 'Sedang'
+    );
+    const targetUnitId = sub.locationUnitId || parent?.unitId || formUnitId;
+    const unitRisk = getUnitMaxRiskScore(targetUnitId, sub.year || formYear);
     setFormRiskScore(unitRisk);
     setFormPriorityScore(computeCompositePriorityScore(unitRisk, rkaWeight));
 
     if (!editingPkpt) {
-      setFormUnitId(rka.unitId || formUnitId);
-      const rkaMonth = resolveExecutionMonth(rka);
-      setFormExecutionMonth(rkaMonth);
-      setFormQuarter(getQuarterFromMonth(rkaMonth, rka.targetQuarter || formQuarter));
-      setFormBusinessProcess(rka.category || formBusinessProcess);
-      setFormTitle(`Audit Pelaksanaan & Anggaran: ${rka.programName}`);
+      const entryType = resolveRkaEntryType(parent);
+      const budgetNoun = entryType === 'PENDAPATAN' ? 'Target Pendapatan' : 'Anggaran Belanja';
+      const targetUnitName = sub.locationUnitName || parent?.unitName || 'Unit Kerja';
+      setFormUnitId(targetUnitId);
+      const subMonth =
+        sub.executionMonth && FISCAL_MONTHS.includes(sub.executionMonth as any)
+          ? sub.executionMonth
+          : parent
+          ? resolveExecutionMonth(parent)
+          : formExecutionMonth;
+      setFormExecutionMonth(subMonth);
+      setFormQuarter(getQuarterFromMonth(subMonth, parent?.targetQuarter || formQuarter));
+      setFormBusinessProcess(parent?.category || formBusinessProcess);
+      setFormAuditType(entryType === 'PENDAPATAN' ? 'Audit Keuangan' : formAuditType);
+      setFormTitle(`Audit Sub-Program RKA: ${sub.programName}`);
       setFormObjective(
-        `Memastikan ketepatan realisasi anggaran Rp ${(rka.budgetAmount || 0).toLocaleString('id-ID')} dan efektivitas program ${rka.programName} (${rka.code})`
+        `Memastikan ketepatan realisasi ${budgetNoun} Rp ${budgetVal.toLocaleString('id-ID')} dan efektivitas sub-program ${sub.programName} (${sub.subCode}${parent ? ` · Induk ${parent.code}` : ''})`
       );
       setFormScope(
-        `Pemeriksaan dokumen pelaksanaan RKA ${rka.code}, kepatuhan prosedur pengadaan, dan ketercapaian output pada ${rka.unitName}.`
+        `Pemeriksaan dokumen pelaksanaan sub-program RKA ${sub.subCode}${parent ? ` (${parent.code} - ${parent.programName})` : ''}, kepatuhan SOP, dan ketercapaian output pada ${targetUnitName}.`
       );
     }
   };
 
   const handleGeneratePkptFromRka = async () => {
-    if (unscheduledPriorityRka.length === 0) return;
+    if (unscheduledPrioritySubRka.length === 0) return;
     if (
       !window.confirm(
-        `Tambahkan ${unscheduledPriorityRka.length} program RKA prioritas/material yang belum terjadwal ke dalam daftar PKPT tahun ${yearForStats}?`
+        `Tambahkan ${unscheduledPrioritySubRka.length} Sub-Program Kerja RKA prioritas/material yang belum terjadwal ke dalam daftar PKPT tahun ${yearForStats}?`
       )
     ) {
       return;
@@ -394,19 +487,34 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
 
     setIsGeneratingFromRka(true);
     try {
-      for (let idx = 0; idx < unscheduledPriorityRka.length; idx++) {
-        const rka = unscheduledPriorityRka[idx];
-        const rkaWeight = calculateRkaWeightScore(rka.budgetAmount, rka.strategicPriority);
-        const unitRisk = getUnitMaxRiskScore(rka.unitId, rka.year);
+      for (let idx = 0; idx < unscheduledPrioritySubRka.length; idx++) {
+        const sub = unscheduledPrioritySubRka[idx];
+        const parent = rkaParentMap.get(sub.parentRkaId);
+        const budgetVal = sub.allocatedBudget || parent?.budgetAmount || 0;
+        const rkaWeight = calculateRkaWeightScore(
+          budgetVal,
+          parent?.strategicPriority || 'Sedang'
+        );
+        const targetUnitId = sub.locationUnitId || parent?.unitId || '';
+        const targetUnitName = sub.locationUnitName || parent?.unitName || 'Unit Kerja';
+        const unitRisk = getUnitMaxRiskScore(targetUnitId, sub.year);
         const priorityScore = computeCompositePriorityScore(unitRisk, rkaWeight);
-        const id = `pkpt-rka-${Date.now()}-${idx}`;
-        const pkptDoc: PKPT = {
+        const entryType = resolveRkaEntryType(parent);
+        const budgetNoun = entryType === 'PENDAPATAN' ? 'target pendapatan' : 'anggaran';
+        const id = `pkpt-rka-sub-${Date.now()}-${idx}`;
+        const subMonth =
+          sub.executionMonth && FISCAL_MONTHS.includes(sub.executionMonth as any)
+            ? sub.executionMonth
+            : parent
+            ? resolveExecutionMonth(parent)
+            : 'Januari';
+        const pkptDoc: PKPT = sanitizeFirestoreObj<PKPT>({
           id,
-          year: rka.year || yearForStats,
-          title: `Audit Pelaksanaan & Anggaran: ${rka.programName}`,
-          unitId: rka.unitId,
-          unitName: rka.unitName,
-          businessProcess: rka.category,
+          year: sub.year || yearForStats,
+          title: `Audit Sub-Program RKA: ${sub.programName}`,
+          unitId: targetUnitId,
+          unitName: targetUnitName,
+          businessProcess: parent?.category || 'Operasional & Anggaran RKA',
           riskScore: unitRisk,
           priorityScore,
           priorityRank:
@@ -416,27 +524,33 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
               ? 'Prioritas 2'
               : 'Prioritas 3',
           auditType:
-            rka.category === 'Investasi & Infrastruktur' ? 'Audit Kepatuhan' : 'Audit Operasional',
-          objective: `Evaluasi realisasi anggaran Rp ${(rka.budgetAmount || 0).toLocaleString('id-ID')} dan kepatuhan pelaksanaan ${rka.programName} (${rka.code}).`,
-          scope: `Pertanggungjawaban RKA ${rka.code}, efisiensi penggunaan dana, dan kesesuaian fisik/administrasi pada ${rka.unitName}.`,
-          estimatedDays: rka.strategicPriority === 'Tinggi' ? 14 : 10,
-          executionMonth: resolveExecutionMonth(rka),
-          quarter: getQuarterFromMonth(rka.executionMonth, rka.targetQuarter || 'Q1'),
-          status: 'Rencana',
-          approvalStatus: isKepalaSPI ? 'Disetujui' : 'Draft',
+            entryType === 'PENDAPATAN'
+              ? 'Audit Keuangan'
+              : parent?.category === 'Investasi & Infrastruktur'
+              ? 'Audit Kepatuhan'
+              : 'Audit Operasional',
+          objective: `Evaluasi realisasi ${budgetNoun} Rp ${budgetVal.toLocaleString('id-ID')} dan kepatuhan pelaksanaan sub-program ${sub.programName} (${sub.subCode}${parent ? ` · Induk ${parent.code}` : ''}).`,
+          scope: `Pertanggungjawaban sub-program RKA ${sub.subCode} (Induk ${parent?.code || sub.parentRkaCode}), efisiensi/kepatuhan proses, dan ketercapaian output pada ${targetUnitName}.`,
+          estimatedDays: parent?.strategicPriority === 'Tinggi' ? 14 : 10,
+          executionMonth: subMonth,
+          quarter: getQuarterFromMonth(subMonth, parent?.targetQuarter || 'Q1'),
+          status: 'Rencana' as const,
+          approvalStatus: isKepalaSPI ? ('Disetujui' as const) : ('Draft' as const),
           approvedBy: isKepalaSPI ? userProfile?.displayName || 'Kepala SPI' : undefined,
           approvedAt: isKepalaSPI ? new Date().toISOString().slice(0, 10) : undefined,
-          rkaId: rka.id,
-          rkaCode: rka.code,
-          rkaProgramName: rka.programName,
-          rkaBudget: rka.budgetAmount,
+          rkaId: parent?.id || sub.parentRkaId,
+          rkaCode: parent?.code || sub.parentRkaCode,
+          rkaProgramName: parent?.programName || '',
+          rkaSubId: sub.id,
+          rkaSubCode: sub.subCode,
+          rkaSubProgramName: sub.programName,
+          rkaBudget: budgetVal,
           rkaWeightScore: rkaWeight,
-        };
+        });
         await setDoc(doc(db, 'pkpt', id), pkptDoc);
       }
     } catch (err) {
-      console.error('Error generating PKPT from RKA:', err);
-      alert('Gagal membuat jadwal PKPT otomatis dari RKA.');
+      console.error('Error generating PKPT from Sub-Program RKA:', err);
     } finally {
       setIsGeneratingFromRka(false);
     }
@@ -478,11 +592,25 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
             approvedAt: new Date().toISOString().slice(0, 10),
           }
         : {}),
-      ...(selectedRkaObj
+      ...(selectedRkaSubObj && selectedRkaObj
         ? {
             rkaId: selectedRkaObj.id,
             rkaCode: selectedRkaObj.code,
             rkaProgramName: selectedRkaObj.programName,
+            rkaSubId: selectedRkaSubObj.id,
+            rkaSubCode: selectedRkaSubObj.subCode,
+            rkaSubProgramName: selectedRkaSubObj.programName,
+            rkaBudget: selectedRkaSubObj.allocatedBudget || selectedRkaObj.budgetAmount,
+            rkaWeightScore: selectedRkaWeight,
+          }
+        : selectedRkaObj
+        ? {
+            rkaId: selectedRkaObj.id,
+            rkaCode: selectedRkaObj.code,
+            rkaProgramName: selectedRkaObj.programName,
+            rkaSubId: '',
+            rkaSubCode: '',
+            rkaSubProgramName: '',
             rkaBudget: selectedRkaObj.budgetAmount,
             rkaWeightScore: selectedRkaWeight,
           }
@@ -490,6 +618,9 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
             rkaId: '',
             rkaCode: '',
             rkaProgramName: '',
+            rkaSubId: '',
+            rkaSubCode: '',
+            rkaSubProgramName: '',
             rkaBudget: 0,
             rkaWeightScore: 0,
           }),
@@ -539,8 +670,11 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
       'Referensi Audit Universe': p.auditUniverseCode
         ? `${p.auditUniverseCode} - ${p.auditUniverseName}`
         : '-',
-      'Referensi RKA': p.rkaCode ? `${p.rkaCode} - ${p.rkaProgramName}` : '-',
-      'Pagu RKA (Rp)': p.rkaBudget || 0,
+      'Sub-Program RKA': p.rkaSubCode
+        ? `${p.rkaSubCode} - ${p.rkaSubProgramName}`
+        : '-',
+      'Pos Induk RKA': p.rkaCode ? `${p.rkaCode} - ${p.rkaProgramName}` : '-',
+      'Nilai Sub-Program / RKA (Rp)': p.rkaBudget || 0,
       'Skor Prioritas': p.priorityScore,
       Peringkat: p.priorityRank || '-',
       'Waktu Pelaksanaan (Bulan Berjalan)': formatPkptExecutionSchedule(p),
@@ -568,9 +702,24 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
     })
     .sort((a, b) => (b.priorityScore || 0) - (a.priorityScore || 0));
 
-  const modalRkaOptions = useMemo(() => {
-    return rkaList.filter((r) => r.year === formYear || r.id === formRkaId);
-  }, [rkaList, formYear, formRkaId]);
+  const modalRkaSubGrouped = useMemo(() => {
+    const subs = rkaSubList.filter((s) => {
+      const parent = rkaParentMap.get(s.parentRkaId);
+      if (parent?.status === 'Ditolak') return false;
+      return s.year === formYear || s.id === formRkaSubId;
+    });
+    const groups = new Map<string, { parent: RKAItem | undefined; subs: RKASubItem[] }>();
+    subs.forEach((s) => {
+      const key = s.parentRkaId;
+      const current = groups.get(key) || { parent: rkaParentMap.get(key), subs: [] };
+      current.subs.push(s);
+      groups.set(key, current);
+    });
+    return Array.from(groups.values()).map((g) => ({
+      parent: g.parent,
+      subs: g.subs.sort((a, b) => (a.subCode || '').localeCompare(b.subCode || '')),
+    }));
+  }, [rkaSubList, rkaParentMap, formYear, formRkaSubId]);
 
   const modalUniverseOptions = useMemo(() => {
     return universeItems
@@ -622,17 +771,22 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
         </div>
       </div>
 
-      {/* RKA Influence Summary & Generator Banner */}
+      {/* RKA Influence Summary & Generator Banner (Sub-Program Basis) */}
       <div className="p-4 bg-gradient-to-r from-emerald-50 via-teal-50/60 to-white border border-emerald-200 rounded-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
             <Wallet className="w-4 h-4 text-emerald-700" />
             <span className="text-xs font-extrabold text-emerald-950">
-              Integrasi RKA ({selectedYear === 0 ? 'Semua Tahun' : `TA ${yearForStats}`})
+              Integrasi Sub-Program RKA ({selectedYear === 0 ? 'Semua Tahun' : `TA ${yearForStats}`})
             </span>
             <span className="px-2 py-0.5 text-[10px] font-bold bg-white text-emerald-800 border border-emerald-200 rounded-md font-mono">
-              Total Pagu RKA: Rp {totalRkaBudgetYear.toLocaleString('id-ID')}
+              Belanja: Rp {totalRkaBelanjaYear.toLocaleString('id-ID')}
             </span>
+            {totalRkaPendapatanYear > 0 && (
+              <span className="px-2 py-0.5 text-[10px] font-bold bg-white text-sky-800 border border-sky-200 rounded-md font-mono">
+                Target Pendapatan: Rp {totalRkaPendapatanYear.toLocaleString('id-ID')}
+              </span>
+            )}
             {universeForActiveYear.length > 0 && (
               <span className="px-2 py-0.5 text-[10px] font-bold bg-white text-slate-800 border border-slate-200 rounded-md inline-flex items-center gap-1">
                 <Compass className="w-3 h-3 text-emerald-700" />
@@ -644,32 +798,32 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
             )}
           </div>
           <p className="text-[11px] text-emerald-900">
-            {rkaForActiveYear.length === 0 ? (
-              <>Belum ada item RKA yang diinput untuk tahun ini. Input RKA manual akan otomatis memengaruhi bobot prioritas penyusunan PKPT.</>
-            ) : unscheduledPriorityRka.length > 0 ? (
+            {rkaSubForActiveYear.length === 0 ? (
+              <>Belum ada Sub-Program Kerja RKA yang diinput untuk tahun ini. PKPT menarik sub-program kerja RKA agar jadwal &amp; ruang lingkup audit spesifik per kegiatan.</>
+            ) : unscheduledPrioritySubRka.length > 0 ? (
               <>
-                Terdapat <strong>{unscheduledPriorityRka.length} program RKA prioritas/material</strong> yang belum dijadwalkan dalam PKPT (dari total {rkaForActiveYear.length} program RKA).
+                Terdapat <strong>{unscheduledPrioritySubRka.length} sub-program RKA prioritas/material</strong> yang belum dijadwalkan dalam PKPT (dari total {rkaSubForActiveYear.length} sub-program RKA).
               </>
             ) : (
               <span className="inline-flex items-center gap-1 font-medium">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
-                Seluruh program RKA prioritas/material ({rkaForActiveYear.length} item) telah terakomodasi dalam penyusunan PKPT.
+                Seluruh sub-program RKA prioritas/material ({rkaSubForActiveYear.length} sub-program) telah terakomodasi dalam penyusunan PKPT.
               </span>
             )}
           </p>
         </div>
 
-        {isKepalaSPI && unscheduledPriorityRka.length > 0 && (
+        {isKepalaSPI && unscheduledPrioritySubRka.length > 0 && (
           <button
             onClick={handleGeneratePkptFromRka}
             disabled={isGeneratingFromRka}
-            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-800 hover:bg-emerald-900 rounded-lg shadow-xs transition-colors shrink-0 disabled:opacity-60"
+            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-800 hover:bg-emerald-900 rounded-lg shadow-xs transition-colors shrink-0 disabled:opacity-60 whitespace-nowrap"
           >
             <Sparkles className="w-3.5 h-3.5 text-amber-300" />
             <span>
               {isGeneratingFromRka
                 ? 'Menyusun PKPT...'
-                : `Buat ${unscheduledPriorityRka.length} Usulan PKPT dari RKA`}
+                : `Tarik ${unscheduledPrioritySubRka.length} Sub-Program RKA ke PKPT`}
             </span>
           </button>
         )}
@@ -756,11 +910,13 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
                             <span>AU: {p.auditUniverseCode}</span>
                           </div>
                         )}
-                        {p.rkaCode && (
+                        {(p.rkaSubCode || p.rkaCode) && (
                           <div className="inline-flex items-center gap-1.5 px-2 py-0.5 text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-md">
                             <Wallet className="w-3 h-3 text-emerald-700" />
                             <span>
-                              RKA {p.rkaCode}
+                              {p.rkaSubCode
+                                ? `Sub-RKA ${p.rkaSubCode}${p.rkaCode ? ` (Induk ${p.rkaCode})` : ''}`
+                                : `RKA ${p.rkaCode} (Legacy)`}
                               {p.rkaBudget ? ` · Rp ${p.rkaBudget.toLocaleString('id-ID')}` : ''}
                             </span>
                           </div>
@@ -887,32 +1043,53 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
                 )}
               </div>
 
-              {/* Referensi RKA (Mempengaruhi Skor Prioritas) */}
+              {/* Referensi Sub-Program Kerja RKA (Mempengaruhi Skor Prioritas) */}
               <div className="p-3.5 bg-emerald-50/80 border border-emerald-200 rounded-xl space-y-2">
                 <label className="block font-bold text-emerald-950 flex items-center gap-1.5">
                   <Wallet className="w-4 h-4 text-emerald-700" />
-                  <span>Referensi Program RKA (Mempengaruhi Skor Prioritas PKPT)</span>
+                  <span>Referensi Sub-Program Kerja RKA (Ditarik dari Sub-Program, Bukan Pos Induk)</span>
                 </label>
                 <select
-                  value={formRkaId}
-                  onChange={(e) => handleSelectRkaInModal(e.target.value)}
+                  value={formRkaSubId}
+                  onChange={(e) => handleSelectRkaSubInModal(e.target.value)}
                   className="w-full px-3 py-2 bg-white border border-emerald-300 rounded-lg font-medium text-slate-800"
                 >
-                  <option value="">-- Tidak Terkait Item RKA Spesifik (Hanya Basis Risiko) --</option>
-                  {modalRkaOptions.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      [{r.code}] {r.programName} — Rp {(r.budgetAmount || 0).toLocaleString('id-ID')} ({r.strategicPriority})
-                    </option>
-                  ))}
+                  <option value="">-- Tidak Terkait Sub-Program RKA Spesifik (Hanya Basis Risiko) --</option>
+                  {modalRkaSubGrouped.map((group) => {
+                    const p = group.parent;
+                    const entryLabel =
+                      resolveRkaEntryType(p) === 'PENDAPATAN' ? 'PENDAPATAN' : 'BELANJA';
+                    const groupLabel = p
+                      ? `[${entryLabel}] ${p.code} — ${p.programName}`
+                      : `Pos Induk ${group.subs[0]?.parentRkaCode || ''}`;
+                    return (
+                      <optgroup key={groupLabel} label={groupLabel}>
+                        {group.subs.map((sub) => (
+                          <option key={sub.id} value={sub.id}>
+                            [{sub.subCode}] {sub.programName} — Rp {(sub.allocatedBudget || 0).toLocaleString('id-ID')} ({sub.executionMonth})
+                          </option>
+                        ))}
+                      </optgroup>
+                    );
+                  })}
                 </select>
-                {selectedRkaObj && (
+                {!selectedRkaSubObj && editingPkpt?.rkaCode && (
+                  <p className="text-[11px] text-amber-800 font-medium">
+                    Catatan: Entri PKPT lama ini masih terhubung ke Pos Induk {editingPkpt.rkaCode}. Pilih Sub-Program Kerja di atas untuk memperbarui referensi.
+                  </p>
+                )}
+                {selectedRkaSubObj && selectedRkaObj && (
                   <div className="flex flex-wrap items-center gap-3 text-[11px] text-emerald-900 pt-1">
                     <span>
-                      Waktu Pelaksanaan: <strong>{formatRkaExecutionSchedule(selectedRkaObj)}</strong>
+                      Pos Induk: <strong>{selectedRkaObj.code} ({resolveRkaEntryType(selectedRkaObj)})</strong>
                     </span>
                     <span>·</span>
                     <span>
-                      Pagu RKA: <strong className="font-mono">Rp {(selectedRkaObj.budgetAmount || 0).toLocaleString('id-ID')}</strong>
+                      Jadwal Sub: <strong>{selectedRkaSubObj.executionMonth}</strong>
+                    </span>
+                    <span>·</span>
+                    <span>
+                      Alokasi Sub: <strong className="font-mono">Rp {selectedRkaBudgetValue.toLocaleString('id-ID')}</strong>
                     </span>
                     <span>·</span>
                     <span>
@@ -1198,9 +1375,12 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
                                 Ref Audit Universe: {p.auditUniverseCode}
                               </p>
                             )}
-                            {p.rkaCode && (
+                            {(p.rkaSubCode || p.rkaCode) && (
                               <p className="text-[10px] text-emerald-800 font-semibold">
-                                Ref RKA: {p.rkaCode} (Rp {(p.rkaBudget || 0).toLocaleString('id-ID')})
+                                {p.rkaSubCode
+                                  ? `Ref Sub-Program RKA: ${p.rkaSubCode}${p.rkaCode ? ` (Induk ${p.rkaCode})` : ''}`
+                                  : `Ref RKA: ${p.rkaCode}`}{' '}
+                                (Rp {(p.rkaBudget || 0).toLocaleString('id-ID')})
                               </p>
                             )}
                           </td>

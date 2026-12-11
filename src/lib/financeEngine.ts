@@ -228,11 +228,14 @@ export const computeRkaAbsorptionForTarget = (params: {
     targetSub
   );
 
+  const entryType = parentRka.entryType === 'PENDAPATAN' ? 'PENDAPATAN' : 'BELANJA';
+  const expectedTxType = entryType === 'PENDAPATAN' ? 'PENERIMAAN' : 'PENGELUARAN';
+
   const postedFinanceRealization = allTransactions
     .filter(
       (tx) =>
         tx.id !== excludeTxId &&
-        tx.type === 'PENGELUARAN' &&
+        tx.type === expectedTxType &&
         tx.status === 'Disetujui / Diposting' &&
         (targetSub ? tx.rkaSubId === targetSub.id : tx.rkaId === parentRka.id)
     )
@@ -254,7 +257,10 @@ export const computeRkaAbsorptionForTarget = (params: {
     totalRealization,
     remainingBudget,
     absorptionPct,
-    isOverBudget: totalRealization > budgetAmount && budgetAmount > 0,
+    isOverBudget:
+      entryType === 'BELANJA' &&
+      totalRealization > budgetAmount &&
+      budgetAmount > 0,
   };
 };
 
@@ -1501,17 +1507,26 @@ export const computeFinancialAnalysisAndWarnings = (params: {
   const cashFlowProjection: FinancialAnalysisResult['cashFlowProjection'] = [];
   let runningProjBalance = totalCashAndBank;
 
+  const rkaParentEntryMap = new Map(
+    rkaItems.map((r) => [r.id, r.entryType === 'PENDAPATAN' ? 'PENDAPATAN' : 'BELANJA'])
+  );
+
   for (let offset = 1; offset <= 6; offset++) {
     const mIdx = (currentMonthIdx + offset) % 12;
     const mName = FISCAL_MONTHS[mIdx];
-    // Add scheduled remaining RKA sub-program budgets & open AR/AP due in that month
+    // Add scheduled remaining RKA Belanja sub-program budgets & open AR/AP due in that month
     const scheduledRkaOut = rkaSubItems
-      .filter(
-        (s) =>
+      .filter((s) => {
+        const type =
+          s.entryType || rkaParentEntryMap.get(s.parentRkaId) || 'BELANJA';
+        return (
+          type === 'BELANJA' &&
           (year === 0 || s.year === year) &&
           s.executionMonth === mName &&
-          s.status !== 'Selesai'
-      )
+          s.status !== 'Selesai' &&
+          s.status !== 'Ditolak'
+        );
+      })
       .reduce((sum, s) => sum + Math.max(0, (s.allocatedBudget || 0) - (s.realizationAmount || 0)), 0);
 
     const openReceivableMonth = receivablesPayables
@@ -1607,10 +1622,11 @@ export const computeFinancialAnalysisAndWarnings = (params: {
     });
   }
 
-  // Overbudget or >= 90% RKA
+  // Overbudget or >= 90% RKA Belanja
   rkaItems
-    .filter((r) => year === 0 || r.year === year)
+    .filter((r) => (year === 0 || r.year === year) && r.status !== 'Ditolak')
     .forEach((r) => {
+      if (r.entryType === 'PENDAPATAN') return;
       const subs = rkaSubItems.filter((s) => s.parentRkaId === r.id);
       const abs = computeRkaAbsorptionForTarget({
         parentRka: r,

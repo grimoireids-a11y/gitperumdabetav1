@@ -307,7 +307,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           sectionKey: 'perencanaan_risiko',
           title: 'Anggaran & Realisasi RKA',
           items: [
-            { id: 'rka', label: 'Input RKA Manual', icon: Wallet },
+            { id: 'rka', label: 'RKA Manual & Usulan Unit', icon: Wallet },
             { id: 'risk_register', label: 'Register Risiko 5x5', icon: AlertTriangle },
             { id: 'bpkp_assessment', label: 'Self Assessment SPIP', icon: Award },
             { id: 'kpi_management', label: 'KPI & Cascading Kinerja', icon: Target },
@@ -354,8 +354,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         },
         {
           sectionKey: 'perencanaan_risiko',
-          title: 'Manajemen Risiko & Kinerja KPI',
+          title: 'Perencanaan RKA, Risiko & KPI',
           items: [
+            { id: 'rka', label: 'RKA Manual & Usulan Unit', icon: Wallet },
             { id: 'risk_register', label: 'Register Risiko Korporat (5x5)', icon: AlertTriangle },
             {
               id: 'bpkp_assessment',

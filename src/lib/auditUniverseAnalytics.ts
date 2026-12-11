@@ -215,9 +215,14 @@ export function computeLiveMetricsForUnit(params: {
       : 12;
   const riskFactorScore = mapRiskScoreTo1To5(maxResidualRisk25);
 
-  // 2. Financial Materiality / RKA (25%)
-  const unitRkaYear = rkaItems.filter((r) => matchUnit(r.unitId, r.unitName) && r.year === year);
-  const unitRka = unitRkaYear.length > 0 ? unitRkaYear : rkaItems.filter((r) => matchUnit(r.unitId, r.unitName));
+  // 2. Financial Materiality / RKA (25%) — exclude Ditolak
+  const unitRkaYear = rkaItems.filter(
+    (r) => matchUnit(r.unitId, r.unitName) && r.year === year && r.status !== 'Ditolak'
+  );
+  const unitRka =
+    unitRkaYear.length > 0
+      ? unitRkaYear
+      : rkaItems.filter((r) => matchUnit(r.unitId, r.unitName) && r.status !== 'Ditolak');
   const linkedRkaBudget = unitRka.reduce((sum, r) => sum + (r.budgetAmount || 0), 0);
   const materialityScore = unitRka.length > 0 ? mapBudgetToMateriality1To5(linkedRkaBudget) : 3;
 

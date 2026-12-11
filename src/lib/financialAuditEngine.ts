@@ -336,9 +336,9 @@ export const buildFinancialPerformanceAuditData = (
     auditMonthFilter
   );
 
-  // Filter RKA items
+  // Filter RKA items (exclude rejected proposals)
   const scopedRkaParents = rkaItems.filter(
-    (r) => r.year === year && matchesUnit(r.unitId)
+    (r) => r.year === year && matchesUnit(r.unitId) && r.status !== 'Ditolak'
   );
   const scopedRkaSubs = rkaSubItems.filter(
     (s) =>
@@ -347,7 +347,7 @@ export const buildFinancialPerformanceAuditData = (
       (periodType === 'TAHUNAN' || parseMonthIndex1Based(s.executionMonth) <= month)
   );
 
-  // Also check RKA absorption per parent
+  // Also check RKA absorption per parent (distinguishing BELANJA vs PENDAPATAN + MURNI vs PERUBAHAN)
   const rkaBreakdown = scopedRkaParents.map((parent) => {
     const subsForParent = rkaSubItems.filter((s) => s.parentRkaId === parent.id);
     const abs = computeRkaAbsorptionForTarget({
@@ -358,12 +358,33 @@ export const buildFinancialPerformanceAuditData = (
     const verifiedSubCount = subsForParent.filter(
       (s) => s.verificationStatus === 'Terverifikasi Keuangan'
     ).length;
+    const entryType: 'BELANJA' | 'PENDAPATAN' =
+      parent.entryType === 'PENDAPATAN' ? 'PENDAPATAN' : 'BELANJA';
+    const budgetStage: 'MURNI' | 'PERUBAHAN' =
+      parent.budgetStage === 'PERUBAHAN' || (parent.revisionNumber || 0) > 0
+        ? 'PERUBAHAN'
+        : 'MURNI';
+    const originalBudgetAmount =
+      typeof parent.originalBudgetAmount === 'number'
+        ? parent.originalBudgetAmount
+        : abs.budgetAmount;
+    const changeAmount =
+      typeof parent.changeAmount === 'number'
+        ? parent.changeAmount
+        : budgetStage === 'PERUBAHAN'
+        ? abs.budgetAmount - originalBudgetAmount
+        : 0;
+
     return {
       id: parent.id,
       code: parent.code,
       programName: parent.programName,
       category: parent.category || parent.parentCategory || '-',
       unitName: parent.unitName,
+      entryType,
+      budgetStage,
+      originalBudgetAmount,
+      changeAmount,
       budgetAmount: abs.budgetAmount,
       totalRealization: abs.totalRealization,
       remainingBudget: abs.remainingBudget,
@@ -374,15 +395,23 @@ export const buildFinancialPerformanceAuditData = (
     };
   });
 
-  const rkaTotalBudget = rkaBreakdown.reduce((s, r) => s + r.budgetAmount, 0);
-  const rkaTotalRealization = rkaBreakdown.reduce((s, r) => s + r.totalRealization, 0);
+  const belanjaBreakdown = rkaBreakdown.filter((r) => r.entryType !== 'PENDAPATAN');
+  const revenueBreakdown = rkaBreakdown.filter((r) => r.entryType === 'PENDAPATAN');
+
+  const rkaTotalBudget = belanjaBreakdown.reduce((s, r) => s + r.budgetAmount, 0);
+  const rkaTotalRealization = belanjaBreakdown.reduce((s, r) => s + r.totalRealization, 0);
   const rkaRemainingBudget = rkaTotalBudget - rkaTotalRealization;
   const rkaAbsorptionPct =
     rkaTotalBudget > 0 ? Math.round((rkaTotalRealization / rkaTotalBudget) * 10000) / 100 : 0;
-  const rkaOverbudgetCount = rkaBreakdown.filter((r) => r.isOverBudget).length;
+  const rkaOverbudgetCount = belanjaBreakdown.filter((r) => r.isOverBudget).length;
   const rkaUnverifiedSubCount = scopedRkaSubs.filter(
     (s) => s.verificationStatus !== 'Terverifikasi Keuangan'
   ).length;
+
+  const rkaRevenueBudget = revenueBreakdown.reduce((s, r) => s + r.budgetAmount, 0);
+  const rkaRevenueRealization = revenueBreakdown.reduce((s, r) => s + r.totalRealization, 0);
+  const rkaRevenuePct =
+    rkaRevenueBudget > 0 ? Math.round((rkaRevenueRealization / rkaRevenueBudget) * 10000) / 100 : 0;
 
   // PDAM Snapshots in scope
   const yearSnapshots = pdamSnapshots
@@ -1365,6 +1394,9 @@ export const buildFinancialPerformanceAuditData = (
     rkaAbsorptionPct,
     rkaOverbudgetCount,
     rkaUnverifiedSubCount,
+    rkaRevenueBudget,
+    rkaRevenueRealization,
+    rkaRevenuePct,
     pkptTotalCount: yearPkpt.length,
     pkptFinanceRelatedCount: pkptFinanceRelated.length,
     pkptCompletedCount,
@@ -1464,11 +1496,14 @@ export const generateFinancialAuditReportNarratives = (params: {
     `- Rasio Kunci: FCR = ${s.fcrPct.toFixed(2)}% (target >= 100%), Operating Ratio = ${s.operatingRatioPct.toFixed(2)}% (target <= 85%), Current Ratio = ${s.currentRatioPct.toFixed(2)}%, Cash Ratio = ${s.cashRatioPct.toFixed(2)}%, Debt-to-Equity Ratio = ${s.debtToEquityRatioPct.toFixed(2)}%, ROA = ${s.roaPct.toFixed(2)}%, dan ROE = ${s.roePct.toFixed(2)}%.`;
 
   const bab4BudgetRkaProcurementEval =
-    `Evaluasi Ekonomi dan Efektivitas Anggaran pada periode ${s.periodLabel} menguji keselarasan antara RKAP induk, sub-program kerja, transaksi pengeluaran (BKK), dan realisasi pengadaan:\n\n` +
-    `1. Realisasi Anggaran RKA (Mekanisme Anti-Double-Counting):\n` +
+    `Evaluasi Ekonomi dan Efektivitas Anggaran pada periode ${s.periodLabel} menguji keselarasan antara RKAP induk (Murni & Perubahan), sub-program kerja, transaksi kas masuk/keluar (BKM/BKK), dan realisasi pengadaan:\n\n` +
+    `1. Realisasi Anggaran RKA (Terpisah Program Kerja Belanja vs Program Penghasil Uang):\n` +
     `- Total Pos Anggaran Induk RKA tercatat sebanyak ${s.rkaParentCount} pos dengan ${s.rkaSubCount} sub-program kerja.\n` +
-    `- Total Pagu Anggaran sebesar ${formatRp(s.rkaTotalBudget)}, Total Realisasi ${formatRp(s.rkaTotalRealization)} (${s.rkaAbsorptionPct.toFixed(2)}%), dan Sisa Anggaran ${formatRp(s.rkaRemainingBudget)}.\n` +
-    `- Pengendalian pagu mendeteksi ${s.rkaOverbudgetCount} pos anggaran melebihi pagu (overbudget) dan ${s.rkaUnverifiedSubCount} sub-program yang belum terverifikasi Bidang Keuangan.\n\n` +
+    `- RKA Belanja / Program Kerja: Pagu ${formatRp(s.rkaTotalBudget)}, Total Realisasi ${formatRp(s.rkaTotalRealization)} (${s.rkaAbsorptionPct.toFixed(2)}%), Sisa Pagu ${formatRp(s.rkaRemainingBudget)}.\n` +
+    (typeof s.rkaRevenueBudget === 'number' && s.rkaRevenueBudget > 0
+      ? `- RKA Pendapatan / Penghasil Uang: Target ${formatRp(s.rkaRevenueBudget)}, Realisasi Penerimaan ${formatRp(s.rkaRevenueRealization || 0)} (${(s.rkaRevenuePct || 0).toFixed(2)}%). Proyeksi Surplus/(Defisit) RKA: ${formatRp((s.rkaRevenueBudget || 0) - s.rkaTotalBudget)}.\n`
+      : '') +
+    `- Pengendalian pagu mendeteksi ${s.rkaOverbudgetCount} pos belanja melebihi pagu (overbudget) dan ${s.rkaUnverifiedSubCount} sub-program yang belum terverifikasi Bidang Keuangan.\n\n` +
     `2. Ekonomi Pengadaan & Integrasi Perencanaan Audit (PKPT / Audit Universe):\n` +
     `- Tercatat ${s.purchasesCount} aktivitas pembelian/pengadaan senilai total ${formatRp(s.purchasesAmountTotal)} yang terhubung dengan pos RKA dan persediaan.\n` +
     `- Pada lini perencanaan pengawasan, Audit Universe mencakup ${s.auditUniverseFinanceCount} objek audit berisiko keuangan & aset, dengan ${s.pkptFinanceRelatedCount} agenda PKPT terkait keuangan (${s.pkptCompletedCount} telah selesai dilaksanakan).`;

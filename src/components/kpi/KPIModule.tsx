@@ -2797,10 +2797,10 @@ export const KPIModule: React.FC = () => {
                   />
                   <datalist id="kpi-rka-datalist">
                     {rkaItems
-                      .filter((r) => r.year === selectedYear)
+                      .filter((r) => r.year === selectedYear && r.status !== 'Ditolak')
                       .map((r) => (
                         <option key={r.id} value={r.code}>
-                          {r.programName}
+                          [{r.entryType === 'PENDAPATAN' ? 'PENDAPATAN' : 'BELANJA'}] {r.programName}
                         </option>
                       ))}
                   </datalist>

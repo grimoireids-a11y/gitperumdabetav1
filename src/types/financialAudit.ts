@@ -143,6 +143,9 @@ export interface FinancialAuditCrossLineSnapshot {
   rkaAbsorptionPct: number;
   rkaOverbudgetCount: number;
   rkaUnverifiedSubCount: number;
+  rkaRevenueBudget?: number;
+  rkaRevenueRealization?: number;
+  rkaRevenuePct?: number;
   pkptTotalCount: number;
   pkptFinanceRelatedCount: number;
   pkptCompletedCount: number;
@@ -208,6 +211,10 @@ export interface FinancialAuditCrossLineSnapshot {
     programName: string;
     category: string;
     unitName: string;
+    entryType?: 'BELANJA' | 'PENDAPATAN';
+    budgetStage?: 'MURNI' | 'PERUBAHAN';
+    originalBudgetAmount?: number;
+    changeAmount?: number;
     budgetAmount: number;
     totalRealization: number;
     remainingBudget: number;

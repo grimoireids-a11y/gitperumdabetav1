@@ -448,8 +448,8 @@ export function runBpkpCrossModuleAutomation(input: BPKPAutomationInput): BPKPAu
     bpkpMonthFilter
   );
 
-  // Scoped RKA
-  const scopedRkaParents = rkaItems.filter((r) => r.year === year);
+  // Scoped RKA (dipisah antara Program Kerja/Belanja dan Program Penghasil Uang/Pendapatan)
+  const scopedRkaParents = rkaItems.filter((r) => r.year === year && r.status !== 'Ditolak');
   const scopedRkaSubs = rkaSubItems.filter(
     (s) =>
       s.year === year &&
@@ -457,6 +457,8 @@ export function runBpkpCrossModuleAutomation(input: BPKPAutomationInput): BPKPAu
   );
   let rkaTotalBudget = 0;
   let rkaTotalRealization = 0;
+  let rkaRevenueTarget = 0;
+  let rkaRevenueRealization = 0;
   scopedRkaParents.forEach((p) => {
     const subs = rkaSubItems.filter((s) => s.parentRkaId === p.id);
     const abs = computeRkaAbsorptionForTarget({
@@ -464,10 +466,17 @@ export function runBpkpCrossModuleAutomation(input: BPKPAutomationInput): BPKPAu
       allSubItemsForParent: subs,
       allTransactions: txYtd,
     });
-    rkaTotalBudget += abs.budgetAmount;
-    rkaTotalRealization += abs.totalRealization;
+    if (p.entryType === 'PENDAPATAN') {
+      rkaRevenueTarget += abs.budgetAmount;
+      rkaRevenueRealization += abs.totalRealization;
+    } else {
+      rkaTotalBudget += abs.budgetAmount;
+      rkaTotalRealization += abs.totalRealization;
+    }
   });
   const rkaAbsorptionPct = rkaTotalBudget > 0 ? round2((rkaTotalRealization / rkaTotalBudget) * 100) : 0;
+  const rkaRevenueAchievementPct =
+    rkaRevenueTarget > 0 ? round2((rkaRevenueRealization / rkaRevenueTarget) * 100) : 0;
 
   // PDAM Snapshots in scope
   const yearSnapshots = pdamSnapshots
@@ -1212,6 +1221,9 @@ export function runBpkpCrossModuleAutomation(input: BPKPAutomationInput): BPKPAu
     rkaTotalBudget,
     rkaTotalRealization,
     rkaAbsorptionPct,
+    rkaRevenueTarget,
+    rkaRevenueRealization,
+    rkaRevenueAchievementPct,
     totalRisks,
     riskReductionPct,
     effectiveControlPct,
@@ -1293,11 +1305,11 @@ export function runBpkpCrossModuleAutomation(input: BPKPAutomationInput): BPKPAu
   // Automated Narrative
   const executiveSummary =
     `Self Assessment Kinerja BUMD Air Minum dan Maturitas Penyelenggaraan SPIP Perumda Air Minum Tirta Saiyo Kabupaten Pasaman periode ${periodLabel} yang tersinkronisasi otomatis lintas modul menghasilkan Skor Kinerja Total sebesar ${kinerjaScore.toFixed(2)} / 5.00 dengan predikat "${kinerjaCategory}" (ambang sehat > 2.80), serta Indeks Maturitas SPIP sebesar ${spipAvg.toFixed(2)} / 5.00 (${spipMaturityLevel}).\n\n` +
-    `Pada lini keuangan, realisasi pendapatan tercatat ${formatRp(finalRevenue)}, beban ${formatRp(finalExpense)}, saldo kas & bank ${formatRp(totalCashAndBank)}, Rasio Operasi ${operatingRatioDecimal.toFixed(2)}, Financial Cost Recovery (FCR) ${fcrPct.toFixed(1)}%, serta penyerapan anggaran RKA sebesar ${rkaAbsorptionPct.toFixed(1)}% (${formatRp(rkaTotalRealization)} dari pagu ${formatRp(rkaTotalBudget)}).`;
+    `Pada lini keuangan, realisasi pendapatan tercatat ${formatRp(finalRevenue)}, beban ${formatRp(finalExpense)}, saldo kas & bank ${formatRp(totalCashAndBank)}, Rasio Operasi ${operatingRatioDecimal.toFixed(2)}, Financial Cost Recovery (FCR) ${fcrPct.toFixed(1)}%, penyerapan pagu RKA Belanja sebesar ${rkaAbsorptionPct.toFixed(1)}% (${formatRp(rkaTotalRealization)} dari pagu ${formatRp(rkaTotalBudget)})${rkaRevenueTarget > 0 ? `, serta realisasi Target Pendapatan RKA sebesar ${rkaRevenueAchievementPct.toFixed(1)}% (${formatRp(rkaRevenueRealization)} dari target ${formatRp(rkaRevenueTarget)})` : ''}.`;
 
   const strengthsAndAchievements =
     `1. Likuiditas & Solvabilitas: Saldo kas/bank ${formatRp(totalCashAndBank)} dengan Cash Ratio ${cashRatioPct.toFixed(1)}% dan Solvabilitas ${solvabilitasPct.toFixed(1)}%.\n` +
-    `2. Penyerapan RKA & KPI: Serapan anggaran berjenjang mencapai ${rkaAbsorptionPct.toFixed(1)}% dan rata-rata capaian KPI lintas perspektif sebesar ${kpiAvgAchievementPct.toFixed(1)}%.\n` +
+    `2. Penyerapan RKA & KPI: Serapan anggaran RKA Belanja mencapai ${rkaAbsorptionPct.toFixed(1)}%${rkaRevenueTarget > 0 ? `, capaian RKA Pendapatan ${rkaRevenueAchievementPct.toFixed(1)}%` : ''}, dan rata-rata capaian KPI lintas perspektif sebesar ${kpiAvgAchievementPct.toFixed(1)}%.\n` +
     `3. Pengendalian Risiko & SPI: Reduksi risiko inheren ke residual ${riskReductionPct.toFixed(1)}% (${effectiveControlPct.toFixed(1)}% kontrol efektif), realisasi PKPT ${pkptRealizationPct.toFixed(1)}%, dan penyelesaian TLR ${tlrCompletionPct.toFixed(1)}%.`;
 
   const weakIndicators = mergedIndicators

@@ -34,6 +34,7 @@ import {
   matchesGlobalFilter,
   resolveMonthScopedReceivablesPayables,
 } from '../../lib/financeEngine';
+import { getRkaBudgetBreakdown, resolveRkaEntryType } from '../../lib/rkaAnalytics';
 import { FISCAL_MONTHS } from '../../lib/featureCatalog';
 
 export type FinanceSubTabId =
@@ -168,10 +169,11 @@ export const FinanceDashboardTab: React.FC<FinanceDashboardTabProps> = ({
     [scopedReceivablesPayables, filter.unitId]
   );
 
-  // RKA Budget vs Realization (respecting global filters)
+  // RKA Budget vs Realization (respecting global filters, excluding Ditolak)
   const rkaRows = useMemo(() => {
     return rkaItems
       .filter((r) => {
+        if (r.status === 'Ditolak') return false;
         if (filter.year !== 0 && r.year !== filter.year) return false;
         if (filter.bidang !== 'ALL' && r.category !== filter.bidang) return false;
         if (filter.unitId !== 'ALL' && r.unitId !== filter.unitId) return false;
@@ -184,28 +186,52 @@ export const FinanceDashboardTab: React.FC<FinanceDashboardTabProps> = ({
           allSubItemsForParent: subs,
           allTransactions,
         });
+        const entryType = resolveRkaEntryType(r);
+        const breakdown = getRkaBudgetBreakdown(r);
         return {
           rka: r,
           subCount: subs.length,
           abs,
+          entryType,
+          breakdown,
         };
       })
       .sort((a, b) => b.abs.budgetAmount - a.abs.budgetAmount);
   }, [rkaItems, rkaSubItems, allTransactions, filter.year, filter.bidang, filter.unitId]);
 
   const rkaTotals = useMemo(() => {
-    return rkaRows.reduce(
-      (acc, row) => ({
-        pagu: acc.pagu + row.abs.budgetAmount,
-        realized: acc.realized + row.abs.totalRealization,
-        remaining: acc.remaining + row.abs.remainingBudget,
-      }),
-      { pagu: 0, realized: 0, remaining: 0 }
-    );
+    const base = {
+      belanja: { pagu: 0, realized: 0, remaining: 0, count: 0 },
+      pendapatan: { target: 0, realized: 0, remaining: 0, count: 0 },
+    };
+    rkaRows.forEach((row) => {
+      if (row.entryType === 'PENDAPATAN') {
+        base.pendapatan.target += row.abs.budgetAmount;
+        base.pendapatan.realized += row.abs.totalRealization;
+        base.pendapatan.remaining += row.abs.remainingBudget;
+        base.pendapatan.count += 1;
+      } else {
+        base.belanja.pagu += row.abs.budgetAmount;
+        base.belanja.realized += row.abs.totalRealization;
+        base.belanja.remaining += row.abs.remainingBudget;
+        base.belanja.count += 1;
+      }
+    });
+    const belanjaPct =
+      base.belanja.pagu > 0
+        ? Math.round((base.belanja.realized / base.belanja.pagu) * 1000) / 10
+        : 0;
+    const pendapatanPct =
+      base.pendapatan.target > 0
+        ? Math.round((base.pendapatan.realized / base.pendapatan.target) * 1000) / 10
+        : 0;
+    return {
+      ...base,
+      belanjaPct,
+      pendapatanPct,
+      proyeksiNet: base.pendapatan.target - base.belanja.pagu,
+    };
   }, [rkaRows]);
-
-  const rkaPct =
-    rkaTotals.pagu > 0 ? Math.round((rkaTotals.realized / rkaTotals.pagu) * 1000) / 10 : 0;
 
   // Monthly Cash Flow Chart (Januari - Desember)
   const monthlyCashFlow = useMemo(() => {
@@ -658,55 +684,100 @@ export const FinanceDashboardTab: React.FC<FinanceDashboardTabProps> = ({
             <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">
-                  Realisasi Anggaran RKA Existing
+                  Realisasi RKA Pendapatan &amp; Belanja
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  Integrasi langsung dari pos induk RKA tanpa penghitungan ganda
+                  Terintegrasi pos penghasil uang &amp; belanja tanpa penghitungan ganda
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => onNavigateSubTab('pengeluaran')}
-                className="px-2.5 py-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                + Pengeluaran RKA
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onNavigateSubTab('penerimaan')}
+                  className="px-2.5 py-1 text-[11px] font-bold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg whitespace-nowrap cursor-pointer"
+                >
+                  + Penerimaan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateSubTab('pengeluaran')}
+                  className="px-2.5 py-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg whitespace-nowrap cursor-pointer"
+                >
+                  + Belanja
+                </button>
+              </div>
             </div>
 
-            <div className="mt-4 space-y-2.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-600">Total Pagu RKA Terfilter</span>
-                <span className="font-bold text-slate-900 font-mono tabular-nums">
-                  {formatRp(rkaTotals.pagu)}
-                </span>
+            <div className="mt-3.5 space-y-3">
+              {/* Pendapatan RKA */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-teal-900">Target RKA Pendapatan ({rkaTotals.pendapatan.count} pos)</span>
+                  <span className="font-bold text-slate-900 font-mono tabular-nums">
+                    {formatRp(rkaTotals.pendapatan.target)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-slate-600">Realisasi Penerimaan RKA</span>
+                  <span className="font-bold text-teal-800 font-mono tabular-nums">
+                    {formatRp(rkaTotals.pendapatan.realized)} ({rkaTotals.pendapatanPct}%)
+                  </span>
+                </div>
+                <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
+                  <div
+                    className="h-full bg-teal-600 transition-all"
+                    style={{ width: `${Math.min(100, Math.max(0, rkaTotals.pendapatanPct))}%` }}
+                  />
+                </div>
               </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-600">Total Realisasi Anggaran</span>
-                <span className="font-bold text-emerald-800 font-mono tabular-nums">
-                  {formatRp(rkaTotals.realized)} ({rkaPct}%)
-                </span>
+
+              {/* Belanja RKA */}
+              <div className="pt-2.5 border-t border-slate-100 space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-800">Pagu RKA Belanja ({rkaTotals.belanja.count} pos)</span>
+                  <span className="font-bold text-slate-900 font-mono tabular-nums">
+                    {formatRp(rkaTotals.belanja.pagu)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-slate-600">Realisasi Serap Belanja</span>
+                  <span className="font-bold text-emerald-800 font-mono tabular-nums">
+                    {formatRp(rkaTotals.belanja.realized)} ({rkaTotals.belanjaPct}%)
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-slate-600">Sisa Pagu Belanja</span>
+                  <span
+                    className={`font-bold font-mono tabular-nums ${
+                      rkaTotals.belanja.remaining < 0 ? 'text-rose-700' : 'text-slate-900'
+                    }`}
+                  >
+                    {formatRp(rkaTotals.belanja.remaining)}
+                  </span>
+                </div>
+                <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
+                  <div
+                    className={`h-full transition-all ${
+                      rkaTotals.belanjaPct > 100
+                        ? 'bg-rose-600'
+                        : rkaTotals.belanjaPct >= 85
+                        ? 'bg-amber-500'
+                        : 'bg-emerald-600'
+                    }`}
+                    style={{ width: `${Math.min(100, Math.max(0, rkaTotals.belanjaPct))}%` }}
+                  />
+                </div>
               </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-600">Sisa Anggaran Tersedia</span>
+
+              <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                <span className="text-slate-600 font-medium">Proyeksi Surplus / (Defisit) RKA</span>
                 <span
                   className={`font-bold font-mono tabular-nums ${
-                    rkaTotals.remaining < 0 ? 'text-rose-700' : 'text-slate-900'
+                    rkaTotals.proyeksiNet >= 0 ? 'text-emerald-800' : 'text-rose-700'
                   }`}
                 >
-                  {formatRp(rkaTotals.remaining)}
+                  {formatRp(rkaTotals.proyeksiNet)}
                 </span>
-              </div>
-              <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
-                <div
-                  className={`h-full transition-all ${
-                    rkaPct > 100
-                      ? 'bg-rose-600'
-                      : rkaPct >= 85
-                      ? 'bg-amber-500'
-                      : 'bg-emerald-600'
-                  }`}
-                  style={{ width: `${Math.min(100, Math.max(0, rkaPct))}%` }}
-                />
               </div>
             </div>
           </div>
@@ -741,14 +812,14 @@ export const FinanceDashboardTab: React.FC<FinanceDashboardTabProps> = ({
         <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-xs sm:text-sm font-bold text-slate-900">
-              Monitoring Penyerapan Pos Anggaran RKA Existing
+              Monitoring Target Pendapatan &amp; Penyerapan Belanja RKA Existing
             </h3>
             <p className="text-[11px] text-slate-500">
-              Rumus: Sisa Anggaran = Pagu − Total Realisasi · Persentase = Total Realisasi / Pagu × 100%
+              Mencakup Program Penghasil Uang (Pendapatan) &amp; Belanja Operasional/Modal · Status Ditolak dikecualikan otomatis
             </p>
           </div>
           <span className="text-[11px] font-semibold text-slate-600">
-            {rkaRows.length} Pos RKA
+            {rkaRows.length} Pos RKA Aktif/Usulan
           </span>
         </div>
 
@@ -756,14 +827,14 @@ export const FinanceDashboardTab: React.FC<FinanceDashboardTabProps> = ({
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-slate-600">
-                <th className="py-2.5 px-3">Kode & Kegiatan RKA</th>
+                <th className="py-2.5 px-3">Kode &amp; Kegiatan RKA</th>
                 <th className="py-2.5 px-3">Bidang / Unit</th>
-                <th className="py-2.5 px-3 text-right">Pagu Anggaran</th>
+                <th className="py-2.5 px-3 text-right">Target / Pagu Efektif</th>
                 <th className="py-2.5 px-3 text-right">Realisasi Sebelumnya</th>
                 <th className="py-2.5 px-3 text-right">Transaksi Keuangan</th>
                 <th className="py-2.5 px-3 text-right">Total Realisasi</th>
-                <th className="py-2.5 px-3 text-right">Sisa Anggaran</th>
-                <th className="py-2.5 px-3 text-right">% Serap</th>
+                <th className="py-2.5 px-3 text-right">Sisa / Selisih</th>
+                <th className="py-2.5 px-3 text-right">Capaian / Serap</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -774,11 +845,24 @@ export const FinanceDashboardTab: React.FC<FinanceDashboardTabProps> = ({
                   </td>
                 </tr>
               ) : (
-                rkaRows.slice(0, 12).map(({ rka, abs }) => (
+                rkaRows.slice(0, 14).map(({ rka, abs, entryType, breakdown }) => (
                   <tr key={rka.id} className="hover:bg-slate-50/80">
                     <td className="py-2.5 px-3">
-                      <div className="font-mono text-[11px] font-bold text-emerald-800">
-                        {rka.code} · {rka.status}
+                      <div className="font-mono text-[11px] font-bold text-slate-800">
+                        <span className={entryType === 'PENDAPATAN' ? 'text-teal-700' : 'text-emerald-800'}>
+                          {rka.code}
+                        </span>
+                        <span className="text-slate-400 font-sans font-normal"> · </span>
+                        <span className="font-sans font-semibold text-slate-600">
+                          {entryType === 'PENDAPATAN' ? 'Pendapatan' : 'Belanja'}
+                        </span>
+                        {breakdown.stage === 'PERUBAHAN' && (
+                          <>
+                            <span className="text-slate-400 font-sans font-normal"> · </span>
+                            <span className="font-sans font-semibold text-amber-700">Perubahan</span>
+                          </>
+                        )}
+                        <span className="text-slate-400 font-sans font-normal"> · {rka.status}</span>
                       </div>
                       <div className="font-medium text-slate-900 line-clamp-1">
                         {rka.programName}
@@ -802,7 +886,13 @@ export const FinanceDashboardTab: React.FC<FinanceDashboardTabProps> = ({
                     </td>
                     <td
                       className={`py-2.5 px-3 text-right font-mono tabular-nums font-bold ${
-                        abs.remainingBudget < 0 ? 'text-rose-700' : 'text-emerald-800'
+                        entryType === 'PENDAPATAN'
+                          ? abs.remainingBudget <= 0
+                            ? 'text-emerald-800'
+                            : 'text-slate-700'
+                          : abs.remainingBudget < 0
+                          ? 'text-rose-700'
+                          : 'text-emerald-800'
                       }`}
                     >
                       {formatRp(abs.remainingBudget)}
@@ -810,7 +900,13 @@ export const FinanceDashboardTab: React.FC<FinanceDashboardTabProps> = ({
                     <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold">
                       <span
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] ${
-                          abs.isOverBudget
+                          entryType === 'PENDAPATAN'
+                            ? abs.absorptionPct >= 90
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : abs.absorptionPct >= 50
+                              ? 'bg-teal-50 text-teal-800 border-teal-200'
+                              : 'bg-amber-50 text-amber-800 border-amber-200'
+                            : abs.isOverBudget
                             ? 'bg-rose-50 text-rose-800 border-rose-200'
                             : abs.absorptionPct >= 85
                             ? 'bg-amber-50 text-amber-800 border-amber-200'

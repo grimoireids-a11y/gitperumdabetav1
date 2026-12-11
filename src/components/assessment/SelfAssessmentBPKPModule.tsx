@@ -903,9 +903,12 @@ export const SelfAssessmentBPKPModule: React.FC = () => {
       ['Solvabilitas (%)', s.solvabilitasPct],
       ['Efektivitas Penagihan PDAM (%)', s.collectionEfficiencyPct],
       ['Tingkat Kehilangan Air / NRW (%)', s.nrwPct],
-      ['Total Pagu RKA', s.rkaTotalBudget],
-      ['Total Realisasi RKA', s.rkaTotalRealization],
-      ['Penyerapan RKA (%)', s.rkaAbsorptionPct],
+      ['Total Pagu RKA Belanja', s.rkaTotalBudget],
+      ['Total Realisasi RKA Belanja', s.rkaTotalRealization],
+      ['Penyerapan RKA Belanja (%)', s.rkaAbsorptionPct],
+      ['Target RKA Pendapatan', s.rkaRevenueTarget ?? 0],
+      ['Realisasi RKA Pendapatan', s.rkaRevenueRealization ?? 0],
+      ['Capaian RKA Pendapatan (%)', s.rkaRevenueAchievementPct ?? 0],
       ['Rata-rata Capaian KPI (%)', s.kpiAvgAchievementPct],
       ['Reduksi Risiko Inheren->Residual (%)', s.riskReductionPct],
       ['Realisasi PKPT (%)', s.pkptRealizationPct],
@@ -1526,37 +1529,38 @@ export const SelfAssessmentBPKPModule: React.FC = () => {
                   <div className="flex items-center justify-between border-b border-slate-200 pb-2">
                     <span className="font-bold text-slate-900 flex items-center gap-1.5">
                       <BookOpen className="w-4 h-4 text-emerald-700" />
-                      RKA Berjenjang & KPI Cascading
+                      RKA Berjenjang &amp; KPI Cascading
                     </span>
                     <span className="text-[11px] font-semibold text-emerald-700">SPIP 1.6, 2.1, 3.1 + P/O/S</span>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <span className="text-slate-500 block">Total Pagu RKA</span>
+                      <span className="text-slate-500 block">Pagu RKA Belanja</span>
                       <span className="font-mono tabular-nums font-bold text-slate-900">
                         {formatRp(cs.rkaTotalBudget)}
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-500 block">Realisasi RKA</span>
+                      <span className="text-slate-500 block">Realisasi Belanja</span>
                       <span className="font-mono tabular-nums font-bold text-emerald-800">
-                        {formatRp(cs.rkaTotalRealization)}
+                        {formatRp(cs.rkaTotalRealization)} ({cs.rkaAbsorptionPct.toFixed(1)}%)
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-500 block">Penyerapan Anggaran</span>
-                      <span className="font-mono tabular-nums font-bold text-slate-900">
-                        {cs.rkaAbsorptionPct.toFixed(1)}%
+                      <span className="text-slate-500 block">Target RKA Pendapatan</span>
+                      <span className="font-mono tabular-nums font-bold text-teal-800">
+                        {formatRp(cs.rkaRevenueTarget ?? 0)}
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-500 block">Rata-rata Capaian KPI</span>
-                      <span className="font-mono tabular-nums font-bold text-slate-900">
-                        {cs.kpiAvgAchievementPct.toFixed(1)}%
+                      <span className="text-slate-500 block">Realisasi Pendapatan</span>
+                      <span className="font-mono tabular-nums font-bold text-teal-900">
+                        {formatRp(cs.rkaRevenueRealization ?? 0)} ({(cs.rkaRevenueAchievementPct ?? 0).toFixed(1)}%)
                       </span>
                     </div>
                   </div>
                   <div className="pt-2 border-t border-slate-200 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-600 font-mono tabular-nums">
+                    <span>Capaian KPI: {cs.kpiAvgAchievementPct.toFixed(1)}%</span>
                     <span>KPI Terverifikasi SPI: {cs.kpiVerifiedCount}</span>
                     <span>Tutup Buku: {cs.periodClosedCount} periode</span>
                   </div>
@@ -2455,10 +2459,10 @@ export const SelfAssessmentBPKPModule: React.FC = () => {
                       </td>
                     </tr>
                     <tr>
-                      <td className="border border-slate-400 p-1.5 font-semibold">RKA & KPI 5 Tingkat</td>
-                      <td className="border border-slate-400 p-1.5">Penyerapan RKA / Rata-rata Capaian KPI</td>
+                      <td className="border border-slate-400 p-1.5 font-semibold">RKA &amp; KPI 5 Tingkat</td>
+                      <td className="border border-slate-400 p-1.5">Belanja RKA / Pendapatan RKA / Rata-rata KPI</td>
                       <td className="border border-slate-400 p-1.5 text-right font-mono">
-                        {cs.rkaAbsorptionPct.toFixed(1)}% ({formatRp(cs.rkaTotalRealization)}) · KPI {cs.kpiAvgAchievementPct.toFixed(1)}%
+                        Belanja {cs.rkaAbsorptionPct.toFixed(1)}% ({formatRp(cs.rkaTotalRealization)}) · Pendapatan {(cs.rkaRevenueAchievementPct ?? 0).toFixed(1)}% ({formatRp(cs.rkaRevenueRealization ?? 0)}) · KPI {cs.kpiAvgAchievementPct.toFixed(1)}%
                       </td>
                     </tr>
                     <tr>

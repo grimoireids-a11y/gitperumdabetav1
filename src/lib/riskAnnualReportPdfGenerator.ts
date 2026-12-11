@@ -547,9 +547,9 @@ export function buildRiskAnnualReportPdfDoc(opts: AnnualReportPdfOptions): jsPDF
       ],
       [
         'Integrasi RKA',
-        'Program Kerja & Anggaran Terkait',
-        `${analytics.rkaSummary.totalPrograms} RKA (${formatRupiahId(analytics.rkaSummary.totalBudget)})`,
-        `${analytics.rkaSummary.linkedPkptCount} item PKPT terhubung langsung dengan RKA`,
+        'Program Kerja & Penghasil Uang',
+        `${analytics.rkaSummary.totalPrograms} RKA (Belanja: ${formatRupiahId(analytics.rkaSummary.totalBudget)}${analytics.rkaSummary.revenueTarget > 0 ? ` · Pendapatan: ${formatRupiahId(analytics.rkaSummary.revenueTarget)}` : ''})`,
+        `${analytics.rkaSummary.linkedPkptCount} agenda PKPT ditarik dari Sub-Program RKA`,
       ],
       [
         'Temuan & TLR',

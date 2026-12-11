@@ -1289,11 +1289,14 @@ export const RiskAnnualReportModule: React.FC<RiskAnnualReportModuleProps> = ({
 
                 <div className="border border-slate-200 rounded-lg p-4">
                   <p className="text-slate-500 font-medium">PKPT &amp; Integrasi RKA</p>
-                  <p className="text-xl font-bold text-slate-900 mt-1">
+                  <p className="text-xl font-bold text-slate-900 mt-1 font-mono tabular-nums">
                     {analytics.pkptSummary.totalPlans} PKPT · {analytics.pkptSummary.realizationPct}%
                   </p>
                   <p className="text-[11px] text-slate-600 mt-1">
-                    {analytics.rkaSummary.totalPrograms} RKA ({formatRupiahId(analytics.rkaSummary.totalBudget)})
+                    {analytics.rkaSummary.totalPrograms} RKA ({analytics.rkaSummary.linkedPkptCount} Sub-Program di PKPT) · Belanja {formatRupiahId(analytics.rkaSummary.totalBudget)}
+                    {analytics.rkaSummary.revenueTarget > 0
+                      ? ` · Pendapatan ${formatRupiahId(analytics.rkaSummary.revenueTarget)}`
+                      : ''}
                   </p>
                 </div>
 

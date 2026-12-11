@@ -32,6 +32,7 @@ import {
   resolveMonthScopedInventory,
   resolveMonthScopedReceivablesPayables,
 } from '../../lib/financeEngine';
+import { getRkaBudgetBreakdown, resolveRkaEntryType } from '../../lib/rkaAnalytics';
 import { FISCAL_MONTHS } from '../../lib/featureCatalog';
 import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
 
@@ -150,6 +151,7 @@ export const FinanceReportsAnalysisTab: React.FC<FinanceReportsAnalysisTabProps>
   const rkaReportRows = useMemo(() => {
     return rkaItems
       .filter((r) => {
+        if (r.status === 'Ditolak') return false;
         if (filter.year !== 0 && r.year !== filter.year) return false;
         if (filter.bidang !== 'ALL' && r.category !== filter.bidang) return false;
         if (filter.unitId !== 'ALL' && r.unitId !== filter.unitId) return false;
@@ -162,10 +164,48 @@ export const FinanceReportsAnalysisTab: React.FC<FinanceReportsAnalysisTabProps>
           allSubItemsForParent: subs,
           allTransactions,
         });
-        return { rka: r, abs };
+        return {
+          rka: r,
+          abs,
+          entryType: resolveRkaEntryType(r),
+          breakdown: getRkaBudgetBreakdown(r),
+        };
       })
-      .sort((a, b) => a.rka.code.localeCompare(b.rka.code));
+      .sort((a, b) => {
+        if (a.entryType !== b.entryType) {
+          return a.entryType === 'PENDAPATAN' ? -1 : 1;
+        }
+        return a.rka.code.localeCompare(b.rka.code);
+      });
   }, [rkaItems, rkaSubItems, allTransactions, filter.year, filter.bidang, filter.unitId]);
+
+  const rkaReportSummary = useMemo(() => {
+    const revRows = rkaReportRows.filter((x) => x.entryType === 'PENDAPATAN');
+    const expRows = rkaReportRows.filter((x) => x.entryType !== 'PENDAPATAN');
+    const sum = (rows: typeof rkaReportRows) =>
+      rows.reduce(
+        (acc, x) => ({
+          murni: acc.murni + x.breakdown.murniBudget,
+          change: acc.change + x.breakdown.changeAmount,
+          effective: acc.effective + x.abs.budgetAmount,
+          baseline: acc.baseline + x.abs.baselineRealization,
+          finance: acc.finance + x.abs.postedFinanceRealization,
+          realized: acc.realized + x.abs.totalRealization,
+          remaining: acc.remaining + x.abs.remainingBudget,
+        }),
+        { murni: 0, change: 0, effective: 0, baseline: 0, finance: 0, realized: 0, remaining: 0 }
+      );
+    const rev = sum(revRows);
+    const exp = sum(expRows);
+    return {
+      rev,
+      exp,
+      revPct: rev.effective > 0 ? (rev.realized / rev.effective) * 100 : 0,
+      expPct: exp.effective > 0 ? (exp.realized / exp.effective) * 100 : 0,
+      netPlan: rev.effective - exp.effective,
+      netRealized: rev.realized - exp.realized,
+    };
+  }, [rkaReportRows]);
 
   const filteredInventory = useMemo(() => {
     const scoped = resolveMonthScopedInventory(inventory, filter.year, filter.month);
@@ -588,17 +628,22 @@ export const FinanceReportsAnalysisTab: React.FC<FinanceReportsAnalysisTabProps>
         break;
       }
       case 'REALISASI_RKA': {
-        sheetData = rkaReportRows.map(({ rka, abs }) => ({
+        sheetData = rkaReportRows.map(({ rka, abs, entryType, breakdown }) => ({
+          Jenis_RKA: entryType,
+          Tahap: rka.budgetStage === 'PERUBAHAN' ? 'PERUBAHAN' : 'MURNI',
           Kode_RKA: rka.code,
           Program_Kegiatan: rka.programName,
           Bidang: rka.category,
           Unit: rka.unitName,
-          Pagu_Anggaran: abs.budgetAmount,
-          Realisasi_Sebelumnya: abs.previousRealization,
+          Status_Usulan: rka.status,
+          Anggaran_Murni: breakdown.murniBudget,
+          Perubahan_Adendum: breakdown.changeAmount,
+          Target_Atau_Pagu_Efektif: abs.budgetAmount,
+          Realisasi_Sebelumnya: abs.baselineRealization,
           Realisasi_Keuangan: abs.postedFinanceRealization,
           Total_Realisasi: abs.totalRealization,
-          Sisa_Anggaran: abs.remainingBudget,
-          Persentase_Serap: `${abs.absorptionPct}%`,
+          Sisa_Atau_Selisih_Target: abs.remainingBudget,
+          Persentase_Capaian_Serap: `${abs.absorptionPct}%`,
         }));
         break;
       }
@@ -1992,30 +2037,82 @@ export const FinanceReportsAnalysisTab: React.FC<FinanceReportsAnalysisTabProps>
             <table className={tblClass}>
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 font-semibold text-slate-600">
-                  <th className="py-2 px-3">Kode RKA</th>
+                  <th className="py-2 px-3">Kode &amp; Jenis</th>
                   <th className="py-2 px-3">Program / Kegiatan</th>
-                  <th className="py-2 px-3 text-right">Pagu</th>
+                  <th className="py-2 px-3 text-right">Murni</th>
+                  <th className="py-2 px-3 text-right">Perubahan</th>
+                  <th className="py-2 px-3 text-right">Target / Pagu Efektif</th>
                   <th className="py-2 px-3 text-right">Realisasi Sebelum</th>
                   <th className="py-2 px-3 text-right">Realisasi Keuangan</th>
                   <th className="py-2 px-3 text-right">Total Realisasi</th>
-                  <th className="py-2 px-3 text-right">Sisa Anggaran</th>
+                  <th className="py-2 px-3 text-right">Sisa / Selisih</th>
                   <th className="py-2 px-3 text-right">%</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {rkaReportRows.map(({ rka, abs }) => (
+                {rkaReportRows.map(({ rka, abs, entryType, breakdown }) => (
                   <tr key={rka.id}>
-                    <td className="py-1.5 px-3 font-mono font-bold">{rka.code}</td>
-                    <td className="py-1.5 px-3">{rka.programName}</td>
-                    <td className="py-1.5 px-3 text-right font-mono">{formatRp(abs.budgetAmount)}</td>
-                    <td className="py-1.5 px-3 text-right font-mono">{formatRp(abs.baselineRealization)}</td>
-                    <td className="py-1.5 px-3 text-right font-mono">{formatRp(abs.postedFinanceRealization)}</td>
-                    <td className="py-1.5 px-3 text-right font-mono font-bold">{formatRp(abs.totalRealization)}</td>
-                    <td className="py-1.5 px-3 text-right font-mono">{formatRp(abs.remainingBudget)}</td>
-                    <td className="py-1.5 px-3 text-right font-mono font-bold">{abs.absorptionPct.toFixed(1)}%</td>
+                    <td className="py-1.5 px-3 whitespace-nowrap">
+                      <div className="font-mono font-bold text-slate-900">{rka.code}</div>
+                      <div className="text-[10px] text-slate-500">
+                        <span className={entryType === 'PENDAPATAN' ? 'font-semibold text-teal-700' : 'font-semibold text-emerald-800'}>
+                          {entryType}
+                        </span>
+                        <span> · {rka.budgetStage === 'PERUBAHAN' ? 'PERUBAHAN' : 'MURNI'}</span>
+                      </div>
+                    </td>
+                    <td className="py-1.5 px-3">
+                      <div className="font-medium text-slate-900">{rka.programName}</div>
+                      <div className="text-[10px] text-slate-500">{rka.category} · {rka.status}</div>
+                    </td>
+                    <td className="py-1.5 px-3 text-right font-mono tabular-nums text-slate-600">{formatRp(breakdown.murniBudget)}</td>
+                    <td className={`py-1.5 px-3 text-right font-mono tabular-nums ${breakdown.changeAmount === 0 ? 'text-slate-400' : breakdown.changeAmount > 0 ? 'text-amber-700' : 'text-teal-700'}`}>
+                      {breakdown.changeAmount === 0 ? '-' : `${breakdown.changeAmount > 0 ? '+' : ''}${formatRp(breakdown.changeAmount)}`}
+                    </td>
+                    <td className="py-1.5 px-3 text-right font-mono tabular-nums font-semibold">{formatRp(abs.budgetAmount)}</td>
+                    <td className="py-1.5 px-3 text-right font-mono tabular-nums">{formatRp(abs.baselineRealization)}</td>
+                    <td className="py-1.5 px-3 text-right font-mono tabular-nums">{formatRp(abs.postedFinanceRealization)}</td>
+                    <td className="py-1.5 px-3 text-right font-mono tabular-nums font-bold">{formatRp(abs.totalRealization)}</td>
+                    <td className="py-1.5 px-3 text-right font-mono tabular-nums">{formatRp(abs.remainingBudget)}</td>
+                    <td className="py-1.5 px-3 text-right font-mono tabular-nums font-bold">{abs.absorptionPct.toFixed(1)}%</td>
                   </tr>
                 ))}
               </tbody>
+              <tfoot className="border-t-2 border-slate-300 bg-slate-50 font-semibold text-slate-800">
+                <tr>
+                  <td colSpan={2} className="py-2 px-3 text-teal-900">Subtotal RKA Pendapatan (Penghasil Uang)</td>
+                  <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(rkaReportSummary.rev.murni)}</td>
+                  <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(rkaReportSummary.rev.change)}</td>
+                  <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(rkaReportSummary.rev.effective)}</td>
+                  <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(rkaReportSummary.rev.baseline)}</td>
+                  <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(rkaReportSummary.rev.finance)}</td>
+                  <td className="py-2 px-3 text-right font-mono tabular-nums font-bold text-teal-800">{formatRp(rkaReportSummary.rev.realized)}</td>
+                  <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(rkaReportSummary.rev.remaining)}</td>
+                  <td className="py-2 px-3 text-right font-mono tabular-nums font-bold">{rkaReportSummary.revPct.toFixed(1)}%</td>
+                </tr>
+                <tr className="border-t border-slate-200">
+                  <td colSpan={2} className="py-2 px-3 text-emerald-900">Subtotal RKA Belanja (Program Kerja &amp; Modal)</td>
+                  <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(rkaReportSummary.exp.murni)}</td>
+                  <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(rkaReportSummary.exp.change)}</td>
+                  <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(rkaReportSummary.exp.effective)}</td>
+                  <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(rkaReportSummary.exp.baseline)}</td>
+                  <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(rkaReportSummary.exp.finance)}</td>
+                  <td className="py-2 px-3 text-right font-mono tabular-nums font-bold text-emerald-800">{formatRp(rkaReportSummary.exp.realized)}</td>
+                  <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(rkaReportSummary.exp.remaining)}</td>
+                  <td className="py-2 px-3 text-right font-mono tabular-nums font-bold">{rkaReportSummary.expPct.toFixed(1)}%</td>
+                </tr>
+                <tr className="border-t border-slate-300 bg-slate-100/80">
+                  <td colSpan={4} className="py-2 px-3 font-bold text-slate-900">Proyeksi Surplus / (Defisit) RKA (Pendapatan − Belanja)</td>
+                  <td className={`py-2 px-3 text-right font-mono tabular-nums font-bold ${rkaReportSummary.netPlan >= 0 ? 'text-emerald-800' : 'text-rose-700'}`}>
+                    {formatRp(rkaReportSummary.netPlan)}
+                  </td>
+                  <td colSpan={2} className="py-2 px-3 text-right text-[11px] text-slate-600">Realisasi Neto:</td>
+                  <td className={`py-2 px-3 text-right font-mono tabular-nums font-bold ${rkaReportSummary.netRealized >= 0 ? 'text-emerald-800' : 'text-rose-700'}`}>
+                    {formatRp(rkaReportSummary.netRealized)}
+                  </td>
+                  <td colSpan={2} />
+                </tr>
+              </tfoot>
             </table>
           </div>
         );

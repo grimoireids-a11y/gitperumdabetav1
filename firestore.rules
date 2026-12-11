@@ -41,6 +41,10 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
+    match /rka_revisions/{revId} {
+      allow read, write: if true;
+    }
+
     match /spi_programs/{programId} {
       allow read, write: if true;
     }

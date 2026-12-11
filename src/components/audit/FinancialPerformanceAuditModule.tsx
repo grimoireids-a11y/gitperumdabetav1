@@ -839,14 +839,25 @@ export const FinancialPerformanceAuditModule: React.FC = () => {
       XLSX.utils.json_to_sheet(
         snapshot.rkaBreakdown.map((r) => ({
           'Kode RKA': r.code,
+          Jenis: r.entryType === 'PENDAPATAN' ? 'PENDAPATAN' : 'BELANJA',
+          Tahap: r.budgetStage === 'PERUBAHAN' ? 'PERUBAHAN' : 'MURNI',
           'Program Induk': r.programName,
           Kategori: r.category,
           Unit: r.unitName,
-          'Pagu (Rp)': r.budgetAmount,
+          'Murni (Rp)': r.originalBudgetAmount ?? r.budgetAmount,
+          'Perubahan (Rp)': r.changeAmount ?? 0,
+          'Target/Pagu Efektif (Rp)': r.budgetAmount,
           'Total Realisasi (Rp)': r.totalRealization,
-          'Sisa Anggaran (Rp)': r.remainingBudget,
-          'Penyerapan (%)': r.absorptionPct,
-          'Status Pagu': r.isOverBudget ? 'Overbudget' : 'Terkendali',
+          'Sisa/Selisih (Rp)': r.remainingBudget,
+          'Capaian/Serap (%)': r.absorptionPct,
+          'Status Pagu':
+            r.entryType === 'PENDAPATAN'
+              ? r.absorptionPct >= 90
+                ? 'Tercapai'
+                : 'Progres Target'
+              : r.isOverBudget
+              ? 'Overbudget'
+              : 'Terkendali',
           'Sub Program': r.subCount,
           'Sub Terverifikasi': r.verifiedSubCount,
         }))
@@ -1332,17 +1343,25 @@ export const FinancialPerformanceAuditModule: React.FC = () => {
               </p>
               <div className="space-y-1.5 text-xs pt-1 border-t border-slate-100">
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Pagu RKA</span>
+                  <span className="text-slate-500">Pagu RKA Belanja</span>
                   <span className="font-mono font-semibold tabular-nums">{formatRp(snapshot.rkaTotalBudget)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Realisasi RKA</span>
-                  <span className="font-mono font-semibold tabular-nums">{formatRp(snapshot.rkaTotalRealization)}</span>
+                  <span className="text-slate-500">Realisasi Belanja</span>
+                  <span className="font-mono font-semibold tabular-nums">
+                    {formatRp(snapshot.rkaTotalRealization)} ({snapshot.rkaAbsorptionPct.toFixed(1)}%)
+                  </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Penyerapan</span>
+                  <span className="text-slate-500">Target RKA Pendapatan</span>
+                  <span className="font-mono font-semibold tabular-nums text-teal-800">
+                    {formatRp(snapshot.rkaRevenueBudget ?? 0)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Realisasi Pendapatan</span>
                   <span className="font-mono font-bold tabular-nums text-emerald-700">
-                    {snapshot.rkaAbsorptionPct.toFixed(1)}%
+                    {formatRp(snapshot.rkaRevenueRealization ?? 0)} ({(snapshot.rkaRevenuePct ?? 0).toFixed(1)}%)
                   </span>
                 </div>
                 <div className="flex justify-between">
@@ -1955,12 +1974,12 @@ export const FinancialPerformanceAuditModule: React.FC = () => {
                   <table className="w-full text-xs text-left border-collapse border border-slate-200">
                     <thead>
                       <tr className="bg-slate-50 text-slate-700 border-b border-slate-200">
-                        <th className="py-2 px-3 font-semibold">Kode RKA</th>
-                        <th className="py-2 px-3 font-semibold">Pos Anggaran Induk</th>
-                        <th className="py-2 px-3 font-semibold text-right">Pagu</th>
+                        <th className="py-2 px-3 font-semibold">Kode &amp; Jenis</th>
+                        <th className="py-2 px-3 font-semibold">Pos Anggaran / Pendapatan RKA</th>
+                        <th className="py-2 px-3 font-semibold text-right">Target / Pagu Efektif</th>
                         <th className="py-2 px-3 font-semibold text-right">Realisasi</th>
-                        <th className="py-2 px-3 font-semibold text-right">Sisa Pagu</th>
-                        <th className="py-2 px-3 font-semibold text-right">Serap %</th>
+                        <th className="py-2 px-3 font-semibold text-right">Sisa / Selisih</th>
+                        <th className="py-2 px-3 font-semibold text-right">%</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -1971,15 +1990,22 @@ export const FinancialPerformanceAuditModule: React.FC = () => {
                           </td>
                         </tr>
                       ) : (
-                        snapshot.rkaBreakdown.slice(0, 12).map((r) => (
+                        snapshot.rkaBreakdown.slice(0, 14).map((r) => (
                           <tr key={r.id}>
-                            <td className="py-2 px-3 font-mono text-emerald-800">{r.code}</td>
+                            <td className="py-2 px-3 whitespace-nowrap">
+                              <div className={`font-mono font-bold ${r.entryType === 'PENDAPATAN' ? 'text-teal-700' : 'text-emerald-800'}`}>
+                                {r.code}
+                              </div>
+                              <div className="text-[10px] text-slate-500">
+                                {r.entryType === 'PENDAPATAN' ? 'PENDAPATAN' : 'BELANJA'} · {r.budgetStage === 'PERUBAHAN' ? 'PERUBAHAN' : 'MURNI'}
+                              </div>
+                            </td>
                             <td className="py-2 px-3 text-slate-900 font-medium">{r.programName}</td>
                             <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(r.budgetAmount)}</td>
                             <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(r.totalRealization)}</td>
                             <td
                               className={`py-2 px-3 text-right font-mono tabular-nums ${
-                                r.isOverBudget ? 'text-rose-700 font-bold' : 'text-slate-700'
+                                r.entryType !== 'PENDAPATAN' && r.isOverBudget ? 'text-rose-700 font-bold' : 'text-slate-700'
                               }`}
                             >
                               {formatRp(r.remainingBudget)}
@@ -2444,18 +2470,20 @@ export const FinancialPerformanceAuditModule: React.FC = () => {
                 <table className="w-full text-[10px]">
                   <thead>
                     <tr>
-                      <th>Kode</th>
+                      <th>Kode &amp; Jenis</th>
                       <th>Program Induk RKA</th>
-                      <th className="text-right">Pagu (Rp)</th>
+                      <th className="text-right">Target/Pagu (Rp)</th>
                       <th className="text-right">Realisasi (Rp)</th>
-                      <th className="text-right">Sisa (Rp)</th>
-                      <th className="text-right">Serap %</th>
+                      <th className="text-right">Sisa/Selisih (Rp)</th>
+                      <th className="text-right">%</th>
                     </tr>
                   </thead>
                   <tbody>
                     {snapshot.rkaBreakdown.slice(0, 15).map((r) => (
                       <tr key={r.id}>
-                        <td className="font-mono">{r.code}</td>
+                        <td className="font-mono">
+                          {r.code} ({r.entryType === 'PENDAPATAN' ? 'PENDAPATAN' : 'BELANJA'} · {r.budgetStage === 'PERUBAHAN' ? 'PERUBAHAN' : 'MURNI'})
+                        </td>
                         <td>{r.programName}</td>
                         <td className="text-right font-mono">{formatRp(r.budgetAmount)}</td>
                         <td className="text-right font-mono">{formatRp(r.totalRealization)}</td>
