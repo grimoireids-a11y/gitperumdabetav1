@@ -22,9 +22,9 @@ import {
 } from 'lucide-react';
 import { db } from '../../lib/firebase';
 import { SPIProgram } from '../../types/audit';
-import { useAuth } from '../../context/AuthContext';
 import { useAppBranding } from '../../context/AppBrandingContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 import { FISCAL_MONTHS, FiscalMonthName } from '../../lib/featureCatalog';
 import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
 
@@ -43,7 +43,7 @@ function resolveProgramMonth(p: SPIProgram): FiscalMonthName {
 }
 
 export const SPIProgramsModule: React.FC = () => {
-  const { hasRole } = useAuth();
+  const { canEditFeature } = useRolePermissions();
   const { getFeatureLabel } = useAppBranding();
   const { activeYear, availableYears, addCustomYear } = useFiscalYear();
 
@@ -73,7 +73,7 @@ export const SPIProgramsModule: React.FC = () => {
   const [formRealization, setFormRealization] = useState('');
   const [formStatus, setFormStatus] = useState<'Belum Dimulai' | 'Dalam Proses' | 'Terealisasi'>('Belum Dimulai');
 
-  const canManage = hasRole(['KEPALA_SPI', 'ADMIN_SISTEM']);
+  const canManage = canEditFeature('spi_programs');
 
   useEffect(() => {
     const unsub = onSnapshot(collection(db, 'spi_programs'), (snap) => {

@@ -31,15 +31,18 @@ import {
   Eye,
   EyeOff,
   Loader2,
+  Sliders,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import { UserProfile, UserRole, Unit } from '../../types/audit';
 import { useAuth } from '../../context/AuthContext';
 import { ProfileModal } from '../profile/ProfileModal';
 import { DatabaseBackupModal } from './DatabaseBackupModal';
+import { RolePermissionsPanel } from './RolePermissionsPanel';
 
 export const UserManagementModule: React.FC = () => {
   const { userProfile, seedInitialDataIfEmpty, approveUser, rejectUser } = useAuth();
+  const [activeModuleView, setActiveModuleView] = useState<'users' | 'permissions'>('users');
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
@@ -427,22 +430,56 @@ export const UserManagementModule: React.FC = () => {
         </div>
       </div>
 
-      {/* Notifications */}
-      {actionNotice && (
-        <div className="p-3.5 bg-emerald-50 border border-emerald-300 rounded-xl text-xs text-emerald-900 font-semibold flex items-center gap-2 animate-in fade-in">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{actionNotice}</span>
+      {/* Sub-Navigation Tabs: Daftar Pengguna vs Matriks Hak Akses Fitur (Lihat & Edit) */}
+      {isSuperUser && (
+        <div className="bg-white border border-slate-200 rounded-xl p-1.5 flex flex-wrap items-center gap-1.5 shadow-2xs">
+          <button
+            type="button"
+            onClick={() => setActiveModuleView('users')}
+            className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+              activeModuleView === 'users'
+                ? 'bg-emerald-700 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <Users className="w-4 h-4" />
+            <span>Daftar Akun &amp; Persetujuan ({users.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveModuleView('permissions')}
+            className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+              activeModuleView === 'permissions'
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <Sliders className="w-4 h-4" />
+            <span>Atur Hak Akses Fitur per Role (Lihat &amp; Edit)</span>
+          </button>
         </div>
       )}
 
-      {seedSuccessMsg && (
-        <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-lg text-xs text-emerald-800 font-medium flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{seedSuccessMsg}</span>
-        </div>
-      )}
+      {isSuperUser && activeModuleView === 'permissions' ? (
+        <RolePermissionsPanel />
+      ) : (
+        <>
+          {/* Notifications */}
+          {actionNotice && (
+            <div className="p-3.5 bg-emerald-50 border border-emerald-300 rounded-xl text-xs text-emerald-900 font-semibold flex items-center gap-2 animate-in fade-in">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{actionNotice}</span>
+            </div>
+          )}
 
-      {/* SUPER USER / KEPALA SPI HIGHLIGHT CARD */}
+          {seedSuccessMsg && (
+            <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-lg text-xs text-emerald-800 font-medium flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{seedSuccessMsg}</span>
+            </div>
+          )}
+
+          {/* SUPER USER / KEPALA SPI HIGHLIGHT CARD */}
       <div className="p-4 bg-gradient-to-r from-emerald-900 via-emerald-800 to-teal-900 text-white rounded-xl shadow-sm border border-emerald-700/60 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
           <div className="w-11 h-11 rounded-xl bg-emerald-600/40 border border-emerald-400/40 flex items-center justify-center shrink-0 shadow-inner">
@@ -809,6 +846,8 @@ export const UserManagementModule: React.FC = () => {
           </table>
         </div>
       </div>
+        </>
+      )}
 
       {/* Modal Edit User */}
       {isEditModalOpen && editingUser && (

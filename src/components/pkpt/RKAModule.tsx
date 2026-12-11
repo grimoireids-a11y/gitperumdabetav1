@@ -70,6 +70,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useAppBranding } from '../../context/AppBrandingContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 import {
   FISCAL_MONTHS,
   formatRkaExecutionSchedule,
@@ -302,25 +303,28 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
   const [syncEditedGroupCatToRka, setSyncEditedGroupCatToRka] = useState(true);
   const [groupCatSaving, setGroupCatSaving] = useState(false);
 
+  const { canEditFeature, canUseRkaSpecial } = useRolePermissions();
   const isSuperUser = hasRole(['KEPALA_SPI', 'ADMIN_SISTEM']);
-  const canManage = hasRole(['KEPALA_SPI', 'AUDITOR', 'ADMIN_SISTEM']);
-  const canPropose = hasRole([
-    'KEPALA_SPI',
-    'ADMIN_SISTEM',
-    'BIDANG_KEUANGAN',
-    'AUDITEE',
-    'AUDITOR',
-    'DIREKTUR',
-    'DEWAN_PENGAWAS',
-  ]);
-  const canApproveRka = hasRole(['KEPALA_SPI', 'ADMIN_SISTEM', 'BIDANG_KEUANGAN', 'DIREKTUR']);
+  const isAuditeeRole = hasRole(['AUDITEE']);
+  const canEditRkaFeature = canEditFeature('rka');
+  const canAddPendapatan = isSuperUser || canUseRkaSpecial('allowAddPendapatan');
+  const canAjukanUsulan = isSuperUser || canUseRkaSpecial('allowAjukanUsulan');
+  const canManage =
+    isSuperUser || (hasRole(['AUDITOR']) && canEditRkaFeature);
+  const canPropose = canAddPendapatan || canAjukanUsulan;
+  const canApproveRka =
+    isSuperUser || (hasRole(['BIDANG_KEUANGAN', 'DIREKTUR']) && canEditRkaFeature);
   const isBidangKeuangan = hasRole(['BIDANG_KEUANGAN']);
-  const canManageSub = hasRole(['BIDANG_KEUANGAN', 'KEPALA_SPI', 'AUDITOR', 'ADMIN_SISTEM']);
-  const canVerifyFinance = hasRole(['BIDANG_KEUANGAN', 'KEPALA_SPI', 'ADMIN_SISTEM']);
+  const canManageSub =
+    isSuperUser ||
+    (hasRole(['BIDANG_KEUANGAN', 'AUDITOR']) && canEditRkaFeature) ||
+    (canEditRkaFeature && !isAuditeeRole && !hasRole(['DIREKTUR', 'DEWAN_PENGAWAS']));
+  const canVerifyFinance =
+    isSuperUser || (hasRole(['BIDANG_KEUANGAN']) && canEditRkaFeature);
 
   const canManageSubForItem = (item: RKAItem): boolean => {
     if (canManageSub) return true;
-    if (!canPropose || item.status === 'Ditolak') return false;
+    if ((!canPropose && !canEditRkaFeature) || item.status === 'Ditolak') return false;
     return (
       (Boolean(userProfile?.unitId) &&
         (item.unitId === userProfile?.unitId || item.proposingUnitId === userProfile?.unitId)) ||
@@ -330,7 +334,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
 
   const canEditOrDeleteParent = (item: RKAItem): boolean => {
     if (canManage) return true;
-    if (!canPropose || item.status !== 'Usulan') return false;
+    if ((!canPropose && !canEditRkaFeature) || item.status !== 'Usulan') return false;
     return (
       (Boolean(userProfile?.unitId) &&
         (item.unitId === userProfile?.unitId || item.proposingUnitId === userProfile?.unitId)) ||
@@ -542,6 +546,22 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
   };
 
   const openAddModal = (initialEntryType: RKAEntryType = 'BELANJA') => {
+    if (initialEntryType === 'PENDAPATAN' && !canAddPendapatan) {
+      setFeedbackBanner({
+        type: 'info',
+        message:
+          'Penambahan Program Pendapatan pada RKA saat ini dinonaktifkan sementara oleh Super User.',
+      });
+      return;
+    }
+    if (initialEntryType === 'BELANJA' && !canManage && !canAjukanUsulan) {
+      setFeedbackBanner({
+        type: 'info',
+        message:
+          'Pengajuan Usulan Unit pada RKA saat ini dinonaktifkan sementara oleh Super User.',
+      });
+      return;
+    }
     const targetYr = selectedYear === 0 ? activeYear : selectedYear;
     const seq = rkaList.filter((r) => r.year === targetYr).length + 1;
     const myUnit =
@@ -2957,7 +2977,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
             </button>
           )}
 
-          {canPropose && (
+          {canAddPendapatan && (
             <button
               type="button"
               onClick={() => openAddModal('PENDAPATAN')}
@@ -2978,7 +2998,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
               <span>Input RKA Manual</span>
             </button>
           ) : (
-            canPropose && (
+            canAjukanUsulan && (
               <button
                 type="button"
                 onClick={() => openAddModal('BELANJA')}
@@ -3042,6 +3062,17 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
             <strong>Perubahan</strong> (Adendum Murni → Perubahan). Objek yang ditarik ke <strong>PKPT Berbasis Risiko</strong> adalah rincian{' '}
             <strong>Sub-Program</strong> (bukan Pos Induk).
           </p>
+          {isAuditeeRole && (!canAddPendapatan || !canAjukanUsulan) && (
+            <p className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-1.5">
+              Catatan Akses Unit Kerja: Fitur{' '}
+              {!canAddPendapatan && !canAjukanUsulan
+                ? 'Tambah Program Pendapatan dan Ajukan Usulan Unit'
+                : !canAddPendapatan
+                ? 'Tambah Program Pendapatan'
+                : 'Ajukan Usulan Unit'}{' '}
+              saat ini dinonaktifkan sementara sampai diizinkan kembali oleh Super User.
+            </p>
+          )}
         </div>
       </div>
 
@@ -5255,6 +5286,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <button
                     type="button"
+                    disabled={!editingItem && !canManage && !canAjukanUsulan}
                     onClick={() => {
                       setFormEntryType('BELANJA');
                       if (!editingItem) {
@@ -5266,7 +5298,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                         applyScopeFromCategories(activeParentCat, activeCat, 'BELANJA');
                       }
                     }}
-                    className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                    className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                       formEntryType === 'BELANJA'
                         ? 'bg-emerald-50 border-emerald-600 text-emerald-950 ring-1 ring-emerald-600'
                         : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
@@ -5279,6 +5311,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                   </button>
                   <button
                     type="button"
+                    disabled={!editingItem && !canAddPendapatan}
                     onClick={() => {
                       setFormEntryType('PENDAPATAN');
                       if (!editingItem) {
@@ -5290,7 +5323,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                         applyScopeFromCategories(activeParentCat, activeCat, 'PENDAPATAN');
                       }
                     }}
-                    className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                    className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                       formEntryType === 'PENDAPATAN'
                         ? 'bg-teal-50 border-teal-600 text-teal-950 ring-1 ring-teal-600'
                         : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'

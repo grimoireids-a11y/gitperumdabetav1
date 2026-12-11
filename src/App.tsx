@@ -43,16 +43,19 @@ import { SignatoriesModule } from './components/admin/SignatoriesModule';
 import { AppBrandingModule } from './components/admin/AppBrandingModule';
 import { AppBrandingProvider, useAppBranding } from './context/AppBrandingContext';
 import { FiscalYearProvider } from './context/FiscalYearContext';
+import { RolePermissionsProvider, useRolePermissions } from './context/RolePermissionsContext';
+import { APP_FEATURES } from './lib/featureCatalog';
 import { RKAItem, RKASubItem, AuditUniverseItem } from './types/audit';
 import { AiAssistantModal } from './components/ai/AiAssistantModal';
 import { AppManualBookModal } from './components/common/AppManualBookModal';
 import { DatabaseBackupModal } from './components/admin/DatabaseBackupModal';
 import { OfflineIndicator } from './components/pwa/OfflineIndicator';
-import { Shield, Loader2 } from 'lucide-react';
+import { Shield, Loader2, Eye } from 'lucide-react';
 
 const AppContent: React.FC = () => {
   const { currentUser, userProfile, loading } = useAuth();
   const { branding } = useAppBranding();
+  const { canViewFeature, canEditFeature, loading: permLoading } = useRolePermissions();
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
   const [selectedAssignmentForLha, setSelectedAssignmentForLha] = useState<string | undefined>(undefined);
   const [selectedAssignmentForPka, setSelectedAssignmentForPka] = useState<string | undefined>(undefined);
@@ -94,80 +97,38 @@ const AppContent: React.FC = () => {
   const isFullAccess = userProfile?.role === 'KEPALA_SPI' || userProfile?.role === 'ADMIN_SISTEM';
   const isViewer = userProfile?.role === 'VIEWER';
   const isExternalAuditor = userProfile?.role === 'AUDITOR_EKSTERNAL';
-  const isBidangKeuangan = userProfile?.role === 'BIDANG_KEUANGAN';
   const isEmployeeOnly = userProfile?.role === 'KARYAWAN';
-  const canViewFinance =
-    isFullAccess ||
-    isViewer ||
-    isBidangKeuangan ||
-    userProfile?.role === 'DIREKTUR' ||
-    userProfile?.role === 'DEWAN_PENGAWAS' ||
-    userProfile?.role === 'AUDITOR';
 
   const canAccessTab = React.useCallback(
     (tab: ActiveTab) => {
-      if (isFullAccess) return true;
-      if (tab === 'sop_management' || tab === 'legal_products') return true;
-      if (isEmployeeOnly) return tab === 'employee_attendance' || tab === 'my_findings';
-      if (isViewer) return tab !== 'user_management' && tab !== 'app_branding' && tab !== 'my_findings';
-      if (isExternalAuditor) return tab === 'findings' || tab === 'follow_ups';
-      if (isBidangKeuangan) {
-        return (
-          tab === 'dashboard' ||
-          tab === 'rka' ||
-          tab === 'finance' ||
-          tab === 'stock_opname' ||
-          tab === 'employee_attendance' ||
-          tab === 'risk_register' ||
-          tab === 'bpkp_assessment' ||
-          tab === 'kpi_management' ||
-          tab === 'follow_ups'
-        );
-      }
-      if (tab === 'finance') return canViewFinance;
-      if (tab === 'stock_opname') {
-        return canViewFinance || userProfile?.role === 'AUDITEE';
-      }
-      if (tab === 'employee_attendance') {
-        return true;
-      }
-      if (tab === 'bpkp_assessment') {
-        return (
-          userProfile?.role === 'AUDITOR' ||
-          userProfile?.role === 'DIREKTUR' ||
-          userProfile?.role === 'DEWAN_PENGAWAS'
-        );
-      }
-      if (tab === 'financial_performance_audit') {
-        return (
-          userProfile?.role === 'AUDITOR' ||
-          userProfile?.role === 'DIREKTUR' ||
-          userProfile?.role === 'DEWAN_PENGAWAS'
-        );
-      }
-      return (
-        tab === 'dashboard' ||
-        tab === 'rka' ||
-        tab === 'risk_register' ||
-        tab === 'kpi_management' ||
-        tab === 'follow_ups'
-      );
+      return canViewFeature(tab);
     },
-    [isFullAccess, isEmployeeOnly, isViewer, isExternalAuditor, isBidangKeuangan, canViewFinance, userProfile?.role]
+    [canViewFeature]
   );
 
-  // Guard routes per role
-  React.useEffect(() => {
-    if (!loading && userProfile && !canAccessTab(activeTab)) {
-      setActiveTab(
-        isEmployeeOnly
-          ? 'employee_attendance'
-          : isExternalAuditor
-          ? 'findings'
-          : 'dashboard'
-      );
+  const getFirstAccessibleTab = React.useCallback((): ActiveTab => {
+    const preferredOrder: ActiveTab[] = isEmployeeOnly
+      ? ['employee_attendance', 'my_findings', 'sop_management', 'legal_products']
+      : isExternalAuditor
+      ? ['findings', 'follow_ups', 'sop_management', 'legal_products']
+      : ['dashboard', 'rka', 'risk_register', 'kpi_management', 'follow_ups', 'sop_management', 'legal_products'];
+
+    for (const tab of preferredOrder) {
+      if (canAccessTab(tab)) return tab;
     }
-  }, [loading, userProfile, canAccessTab, activeTab, isEmployeeOnly, isExternalAuditor]);
+    const anyAllowed = APP_FEATURES.find((f) => canAccessTab(f.id));
+    return anyAllowed ? anyAllowed.id : 'dashboard';
+  }, [canAccessTab, isEmployeeOnly, isExternalAuditor]);
+
+  // Guard routes per role & dynamic Superuser permissions
+  React.useEffect(() => {
+    if (!loading && !permLoading && userProfile && !canAccessTab(activeTab)) {
+      const fallback = getFirstAccessibleTab();
+      if (fallback !== activeTab) {
+        setActiveTab(fallback);
+      }
+    }
+  }, [loading, permLoading, userProfile, canAccessTab, activeTab, getFirstAccessibleTab]);
 
   if (loading) {
     return (
@@ -483,6 +444,17 @@ const AppContent: React.FC = () => {
             isDesktopSidebarHidden ? 'max-w-[1600px]' : 'max-w-7xl'
           }`}
         >
+          {!isFullAccess &&
+            activeTab !== 'dashboard' &&
+            canAccessTab(activeTab) &&
+            !canEditFeature(activeTab) && (
+              <div className="mb-4 px-3.5 py-2 bg-slate-100 border border-slate-200 rounded-lg text-[11px] font-semibold text-slate-700 flex items-center gap-2">
+                <Eye className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                <span>
+                  Mode Lihat Saja — Anda memiliki izin melihat dan mencetak fitur ini. Hak edit diatur oleh Super User.
+                </span>
+              </div>
+            )}
           {renderActiveTab()}
         </main>
       </div>
@@ -518,12 +490,14 @@ const AppContent: React.FC = () => {
 export default function App() {
   return (
     <AuthProvider>
-      <AppBrandingProvider>
-        <FiscalYearProvider>
-          <AppContent />
-          <OfflineIndicator />
-        </FiscalYearProvider>
-      </AppBrandingProvider>
+      <RolePermissionsProvider>
+        <AppBrandingProvider>
+          <FiscalYearProvider>
+            <AppContent />
+            <OfflineIndicator />
+          </FiscalYearProvider>
+        </AppBrandingProvider>
+      </RolePermissionsProvider>
     </AuthProvider>
   );
 }

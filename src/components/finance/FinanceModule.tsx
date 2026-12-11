@@ -76,6 +76,8 @@ import { FinanceReportsAnalysisTab } from './FinanceReportsAnalysisTab';
 import { FinanceAuditTrailTab } from './FinanceAuditTrailTab';
 import { FinanceMonthlyUploadTab } from './FinanceMonthlyUploadTab';
 
+import { useRolePermissions } from '../../context/RolePermissionsContext';
+
 const FINANCE_TABS: {
   id: FinanceSubTabId;
   label: string;
@@ -107,6 +109,9 @@ const FINANCE_TABS: {
 export const FinanceModule: React.FC = () => {
   const { userProfile, hasRole } = useAuth();
   const { activeYear, availableYears } = useFiscalYear();
+  const { canViewFeature, canEditFeature } = useRolePermissions();
+  const canViewStockOpname = canViewFeature('stock_opname');
+  const canEditFinance = canEditFeature('finance');
 
   const [activeSubTab, setActiveSubTab] = useState<FinanceSubTabId>('dashboard');
   const [filter, setFilter] = useState<FinanceGlobalFilter>({
@@ -228,18 +233,15 @@ export const FinanceModule: React.FC = () => {
     return () => unsubs.forEach((u) => u());
   }, []);
 
-  // Reuse Existing Role Permissions (No New Role/User Tables)
+  // Reuse Existing Role Permissions + Dynamic Superuser RolePermissionsContext
   const permissions: FinancePermissions = useMemo(() => {
-    const canOperate = hasRole(['BIDANG_KEUANGAN', 'KEPALA_SPI', 'ADMIN_SISTEM']);
-    const canApprove = hasRole([
-      'BIDANG_KEUANGAN',
-      'DIREKTUR',
-      'KEPALA_SPI',
-      'ADMIN_SISTEM',
-    ]);
+    const isSuperUser = hasRole(['KEPALA_SPI', 'ADMIN_SISTEM']);
+    const isDirektur = hasRole(['DIREKTUR']);
+    const canOperate = isSuperUser || (canEditFinance && !isDirektur);
+    const canApprove =
+      isSuperUser || (canEditFinance && hasRole(['BIDANG_KEUANGAN', 'DIREKTUR']));
     const canClosePeriod = canApprove;
     const canAudit = hasRole(['KEPALA_SPI', 'AUDITOR', 'ADMIN_SISTEM', 'DEWAN_PENGAWAS']);
-    const isSuperUser = hasRole(['KEPALA_SPI', 'ADMIN_SISTEM']);
     return {
       canOperate,
       canApprove,
@@ -248,7 +250,7 @@ export const FinanceModule: React.FC = () => {
       isSuperUser,
       isReadOnly: !canOperate && !canApprove,
     };
-  }, [hasRole]);
+  }, [hasRole, canEditFinance]);
 
   const actor: FinanceActor = useMemo(
     () => ({
@@ -661,7 +663,11 @@ export const FinanceModule: React.FC = () => {
 
       {/* 12 Sub-Feature Navigation Bar (A - K + Upload Super User) */}
       <div className="bg-white border border-slate-200 rounded-xl p-1.5 flex items-center gap-1 overflow-x-auto">
-        {FINANCE_TABS.filter((t) => !t.superUserOnly || permissions.isSuperUser).map((t) => {
+        {FINANCE_TABS.filter(
+          (t) =>
+            (!t.superUserOnly || permissions.isSuperUser) &&
+            (t.id !== 'stock_opname' || canViewStockOpname)
+        ).map((t) => {
           const Icon = t.icon;
           const active = activeSubTab === t.id;
           return (
@@ -797,11 +803,13 @@ export const FinanceModule: React.FC = () => {
           actor={actor}
           permissions={permissions}
           onLogAudit={logFinanceAudit}
-          onOpenStockOpname={() => setActiveSubTab('stock_opname')}
+          onOpenStockOpname={
+            canViewStockOpname ? () => setActiveSubTab('stock_opname') : undefined
+          }
         />
       )}
 
-      {activeSubTab === 'stock_opname' && (
+      {activeSubTab === 'stock_opname' && canViewStockOpname && (
         <FinanceStockOpnameModule
           externalFilter={filter}
           externalInventory={inventory}

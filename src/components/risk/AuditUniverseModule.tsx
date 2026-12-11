@@ -47,6 +47,7 @@ import { AUDIT_TYPES, INITIAL_UNITS } from '../../data/initialData';
 import { useAuth } from '../../context/AuthContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
 import { useAppBranding } from '../../context/AppBrandingContext';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
 import {
   AUDIT_UNIVERSE_CATEGORIES,
@@ -90,7 +91,8 @@ export const AuditUniverseModule: React.FC<AuditUniverseModuleProps> = ({
   const { activeYear, availableYears, addCustomYear } = useFiscalYear();
   const { branding } = useAppBranding();
 
-  const canEdit = hasRole(['KEPALA_SPI', 'ADMIN_SISTEM']);
+  const { canEditFeature } = useRolePermissions();
+  const canEdit = canEditFeature('audit_universe');
 
   const [universeItems, setUniverseItems] = useState<AuditUniverseItem[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);

@@ -10,7 +10,7 @@ import { PWAInstallCard } from '../pwa/PWAInstallCard';
 export const LoginPage: React.FC = () => {
   const { login, loginWithGoogle, register } = useAuth();
   const { branding } = useAppBranding();
-  const [viewMode, setViewMode] = useState<'login' | 'wbs_submit' | 'wbs_track'>('login');
+  const [viewMode, setViewMode] = useState<'wbs_submit' | 'wbs_track' | 'login'>('wbs_submit');
   const [isRegisterMode, setIsRegisterMode] = useState(false);
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -130,21 +130,8 @@ export const LoginPage: React.FC = () => {
           )}
         </div>
 
-        {/* Mode Switcher: Login vs Portal WBS */}
+        {/* Mode Switcher: Portal WBS, Lacak Tiket, Masuk Sistem */}
         <div className="px-4 sm:px-6 pt-3 pb-2 bg-slate-100 border-b border-slate-200 grid grid-cols-3 gap-1.5 text-xs">
-          <button
-            type="button"
-            onClick={() => setViewMode('login')}
-            className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg font-bold transition-colors cursor-pointer ${
-              viewMode === 'login'
-                ? 'bg-emerald-700 text-white shadow-xs'
-                : 'bg-white text-slate-700 hover:bg-slate-50 border border-slate-200'
-            }`}
-          >
-            <LogIn className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Masuk Sistem</span>
-          </button>
-
           <button
             type="button"
             onClick={() => setViewMode('wbs_submit')}
@@ -169,6 +156,19 @@ export const LoginPage: React.FC = () => {
           >
             <Search className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">Lacak Tiket</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setViewMode('login')}
+            className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg font-bold transition-colors cursor-pointer ${
+              viewMode === 'login'
+                ? 'bg-emerald-700 text-white shadow-xs'
+                : 'bg-white text-slate-700 hover:bg-slate-50 border border-slate-200'
+            }`}
+          >
+            <LogIn className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Masuk Sistem</span>
           </button>
         </div>
 

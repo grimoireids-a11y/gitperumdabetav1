@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { db } from '../../lib/firebase';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 import {
   KPIItem,
   KPIMeasurement,
@@ -198,17 +199,18 @@ export const KPIModule: React.FC = () => {
     createDefaultKPISettings(activeYear)
   );
 
-  // Roles
+  // Roles + Dynamic Superuser Permissions
+  const { canEditFeature } = useRolePermissions();
+  const canEditKpi = canEditFeature('kpi_management');
   const role = userProfile?.role;
   const isFullAccess = role === 'KEPALA_SPI' || role === 'ADMIN_SISTEM';
   const isSpiAuditor = role === 'AUDITOR';
-  const isExec = role === 'DIREKTUR' || role === 'DEWAN_PENGAWAS';
   const isAuditee = role === 'AUDITEE';
-  const isViewer = role === 'VIEWER';
+  const isViewer = !canEditKpi;
 
   const canManageStructure = isFullAccess;
-  const canSubmitMeasurement = isFullAccess || isSpiAuditor || isAuditee || isExec;
-  const canVerifySpi = isFullAccess || isSpiAuditor;
+  const canSubmitMeasurement = canEditKpi;
+  const canVerifySpi = isFullAccess || (isSpiAuditor && canEditKpi);
 
   useEffect(() => {
     const unsubKpi = onSnapshot(collection(db, 'kpi_items'), (snap) => {

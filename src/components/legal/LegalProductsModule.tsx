@@ -48,11 +48,12 @@ import { SOPPermenpanView } from '../sop/SOPPermenpanView';
 import { SOPBuilderModal } from '../sop/SOPBuilderModal';
 import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
 import { collectTableSearchText } from '../../lib/legalTableParser';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 
 export const LegalProductsModule: React.FC = () => {
   const { userProfile } = useAuth();
-  const canManageLegal =
-    userProfile?.role === 'ADMIN_SISTEM' || userProfile?.role === 'KEPALA_SPI';
+  const { canEditFeature } = useRolePermissions();
+  const canManageLegal = canEditFeature('legal_products');
   const actorName = userProfile?.displayName || 'Pengguna';
   const actorRole = userProfile?.role || 'VIEWER';
 

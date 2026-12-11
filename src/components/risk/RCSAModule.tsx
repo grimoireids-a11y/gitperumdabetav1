@@ -20,6 +20,7 @@ import { db } from '../../lib/firebase';
 import { Unit } from '../../types/audit';
 import { useAuth } from '../../context/AuthContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 
 interface RCSAItem {
   id: string;
@@ -70,8 +71,10 @@ export const RCSAModule: React.FC = () => {
   const [reviewScore, setReviewScore] = useState<number>(3);
   const [reviewStatus, setReviewStatus] = useState<'Direviu SPI' | 'Disetujui'>('Disetujui');
 
-  const isSpiStaff = hasRole(['KEPALA_SPI', 'AUDITOR', 'ADMIN_SISTEM']);
-  const isViewer = userProfile?.role === 'VIEWER';
+  const { canEditFeature } = useRolePermissions();
+  const canEditRcsa = canEditFeature('rcsa');
+  const isSpiStaff = canEditRcsa && hasRole(['KEPALA_SPI', 'AUDITOR', 'ADMIN_SISTEM']);
+  const isViewer = !canEditRcsa;
 
   useEffect(() => {
     const unsubRcsa = onSnapshot(collection(db, 'rcsa_assessments'), (snap) => {

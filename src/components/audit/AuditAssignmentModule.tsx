@@ -24,6 +24,7 @@ import {
 import { db } from '../../lib/firebase';
 import { AuditAssignment, Unit } from '../../types/audit';
 import { useAuth } from '../../context/AuthContext';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
 import { AUDIT_TYPES } from '../../data/initialData';
 import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
@@ -43,7 +44,8 @@ export const AuditAssignmentModule: React.FC<AuditAssignmentModuleProps> = ({
   onNavigateToFindings,
   initialPrefillFromPkpt,
 }) => {
-  const { userProfile, hasRole } = useAuth();
+  const { userProfile } = useAuth();
+  const { canEditFeature } = useRolePermissions();
   const { activeYear } = useFiscalYear();
 
   const [assignments, setAssignments] = useState<AuditAssignment[]>([]);
@@ -69,8 +71,8 @@ export const AuditAssignmentModule: React.FC<AuditAssignmentModuleProps> = ({
   const [formEndDate, setFormEndDate] = useState(new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10));
   const [formStatus, setFormStatus] = useState<'Diterbitkan' | 'Berlangsung' | 'Selesai'>('Diterbitkan');
 
-  const canManage = hasRole(['KEPALA_SPI', 'AUDITOR', 'ADMIN_SISTEM']);
-  const isViewer = userProfile?.role === 'VIEWER';
+  const canManage = canEditFeature('audit_assignments');
+  const isViewer = !canManage;
 
   useEffect(() => {
     const unsubAssignments = onSnapshot(collection(db, 'audit_assignments'), (snap) => {

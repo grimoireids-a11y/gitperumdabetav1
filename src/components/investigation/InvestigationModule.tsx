@@ -25,6 +25,7 @@ import {
 import { db } from '../../lib/firebase';
 import { Investigation, Unit } from '../../types/audit';
 import { useAuth } from '../../context/AuthContext';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
 import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
 
@@ -35,7 +36,8 @@ interface InvestigationModuleProps {
 export const InvestigationModule: React.FC<InvestigationModuleProps> = ({
   onOpenAiAssistantWithContext,
 }) => {
-  const { userProfile, hasRole } = useAuth();
+  const { userProfile } = useAuth();
+  const { canEditFeature } = useRolePermissions();
   const { activeYear } = useFiscalYear();
 
   const [investigations, setInvestigations] = useState<Investigation[]>([]);
@@ -63,7 +65,7 @@ export const InvestigationModule: React.FC<InvestigationModuleProps> = ({
   >('Penelaahan');
   const [formLeadInvestigator, setFormLeadInvestigator] = useState('Kepala SPI & Tim Khusus');
 
-  const canManage = hasRole(['KEPALA_SPI', 'ADMIN_SISTEM']);
+  const canManage = canEditFeature('investigations');
 
   useEffect(() => {
     const unsubInvest = onSnapshot(collection(db, 'investigations'), (snap) => {

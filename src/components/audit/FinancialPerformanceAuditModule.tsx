@@ -31,6 +31,7 @@ import {
 import * as XLSX from 'xlsx';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import { useAuth } from '../../context/AuthContext';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
 import { useAppBranding } from '../../context/AppBrandingContext';
 import {
@@ -113,11 +114,12 @@ const AUDIT_STANDARDS_DEFAULT =
 
 export const FinancialPerformanceAuditModule: React.FC = () => {
   const { userProfile, hasRole } = useAuth();
+  const { canEditFeature } = useRolePermissions();
   const { activeYear, availableYears } = useFiscalYear();
   const { branding } = useAppBranding();
 
   const isSuperUser = hasRole(['KEPALA_SPI', 'ADMIN_SISTEM']);
-  const canEdit = hasRole(['KEPALA_SPI', 'AUDITOR', 'ADMIN_SISTEM']);
+  const canEdit = canEditFeature('financial_performance_audit');
   const canApprove = isSuperUser;
   const isViewer = !canEdit;
 

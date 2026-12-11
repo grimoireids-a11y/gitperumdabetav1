@@ -43,6 +43,7 @@ import {
 } from '../../types/audit';
 import { useAuth } from '../../context/AuthContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
 import {
   BPKP_RISK_CATEGORIES,
@@ -122,11 +123,13 @@ export const RiskRegisterModule: React.FC<RiskRegisterModuleProps> = ({
   const [reviewStatus, setReviewStatus] = useState<'Diusulkan Auditee' | 'Sesuai Kaidah' | 'Perlu Perbaikan Kaidah'>('Sesuai Kaidah');
   const [reviewNotes, setReviewNotes] = useState('');
 
-  // Role permissions
+  // Role permissions + Dynamic Superuser Permissions
+  const { canEditFeature } = useRolePermissions();
+  const canEditRisk = canEditFeature('risk_register');
   const isAuditee = userProfile?.role === 'AUDITEE';
-  const isViewer = userProfile?.role === 'VIEWER';
-  const isSpiAuditor = hasRole(['KEPALA_SPI', 'AUDITOR', 'ADMIN_SISTEM']);
-  const isDireksiOrDewas = hasRole(['DIREKTUR', 'DEWAN_PENGAWAS']);
+  const isViewer = !canEditRisk;
+  const isSpiAuditor = hasRole(['KEPALA_SPI', 'ADMIN_SISTEM']) || (hasRole(['AUDITOR']) && canEditRisk);
+  const isDireksiOrDewas = !canEditRisk && hasRole(['DIREKTUR', 'DEWAN_PENGAWAS']);
 
   // Auditee's assigned unit
   const auditeeUnitId = userProfile?.unitId || '';

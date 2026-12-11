@@ -14,6 +14,7 @@ import {
 import * as XLSX from 'xlsx';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import { useAuth } from '../../context/AuthContext';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
 import { useAppBranding } from '../../context/AppBrandingContext';
 import {
@@ -64,12 +65,13 @@ const PERIODIC_SECTIONS: Array<{ key: PeriodicSectionKey; code: string; title: s
 
 export const SPIPeriodicReportModule: React.FC = () => {
   const { userProfile, hasRole } = useAuth();
+  const { canEditFeature } = useRolePermissions();
   const { activeYear, availableYears } = useFiscalYear();
   const { branding } = useAppBranding();
 
   const canApprove = hasRole(['KEPALA_SPI', 'ADMIN_SISTEM']);
-  const isViewer = userProfile?.role === 'VIEWER';
-  const canEdit = !isViewer;
+  const canEdit = canEditFeature('spi_periodic_reports');
+  const isViewer = !canEdit;
 
   const [periodType, setPeriodType] = useState<SPIPeriodicType>('BULANAN');
   const [selectedYear, setSelectedYear] = useState<number>(activeYear);

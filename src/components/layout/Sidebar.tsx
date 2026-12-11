@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useAppBranding } from '../../context/AppBrandingContext';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 import { UserRole } from '../../types/audit';
 
 export type ActiveTab =
@@ -92,6 +93,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const { userProfile, logout } = useAuth();
   const { branding, getFeatureLabel, getSectionTitle } = useAppBranding();
+  const { canViewFeature } = useRolePermissions();
 
   const getRoleBadgeLabel = (role?: UserRole) => {
     switch (role) {
@@ -135,291 +137,91 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }
 
   const isFullAccess = userProfile?.role === 'KEPALA_SPI' || userProfile?.role === 'ADMIN_SISTEM';
-  const isViewer = userProfile?.role === 'VIEWER';
-  const isExternalAuditor = userProfile?.role === 'AUDITOR_EKSTERNAL';
-  const isBidangKeuangan = userProfile?.role === 'BIDANG_KEUANGAN';
-  const isEmployeeOnly = userProfile?.role === 'KARYAWAN';
-  const canViewAllModules = isFullAccess || isViewer;
 
-  const navSections: NavSection[] = canViewAllModules
-    ? [
-        {
-          sectionKey: 'pusat_komando',
-          title: 'Pusat Komando',
-          items: [
-            { id: 'dashboard', label: 'Dashboard Pengawasan', icon: LayoutDashboard },
-          ],
-        },
-        {
-          sectionKey: 'perencanaan_risiko',
-          title: 'Perencanaan Berbasis Risiko',
-          items: [
-            { id: 'risk_universe', label: 'Pemilik Risiko', icon: Building2 },
-            { id: 'risk_register', label: 'Register Risiko 5x5', icon: AlertTriangle },
-            {
-              id: 'risk_profile',
-              label: 'Profil Risiko Korporat',
-              icon: ShieldAlert,
-              roles: ['KEPALA_SPI', 'ADMIN_SISTEM', 'VIEWER'],
-            },
-            {
-              id: 'risk_annual_report',
-              label: 'Laporan Tahunan Risiko',
-              icon: FileBarChart2,
-              roles: ['KEPALA_SPI', 'ADMIN_SISTEM', 'VIEWER'],
-            },
-            { id: 'rcsa', label: 'Penilaian RCSA Unit', icon: ClipboardList },
-            { id: 'bpkp_assessment', label: 'Self Assessment SPIP', icon: Award },
-            { id: 'kpi_management', label: 'KPI & Cascading Kinerja', icon: Target },
-            { id: 'rka', label: 'Input RKA Manual', icon: Wallet },
-            {
-              id: 'audit_universe',
-              label: 'Audit Universe (Peta Objek)',
-              icon: Compass,
-              roles: ['KEPALA_SPI', 'ADMIN_SISTEM', 'VIEWER'],
-            },
-            { id: 'pkpt', label: 'Penyusunan PKPT', icon: CalendarCheck },
-            { id: 'spi_programs', label: 'Program Tahunan SPI', icon: BookOpen },
-          ],
-        },
-        {
-          sectionKey: 'manajemen_keuangan',
-          title: 'Manajemen Keuangan',
-          items: [
-            { id: 'finance', label: 'Manajemen Keuangan', icon: Landmark },
-            { id: 'stock_opname', label: 'Stock Opname Gudang', icon: ClipboardCheck },
-          ],
-        },
-        {
-          sectionKey: 'sdm_absensi',
-          title: 'SDM & Absensi GPS',
-          items: [
-            { id: 'employee_attendance', label: 'Karyawan & Absensi GPS', icon: MapPin },
-          ],
-        },
-        {
-          sectionKey: 'pelaksanaan_audit',
-          title: 'Pelaksanaan Audit',
-          items: [
-            { id: 'audit_assignments', label: 'Surat Tugas & Tim', icon: FileCheck2 },
-            { id: 'audit_program', label: 'Program Audit (PKA)', icon: ClipboardList },
-            { id: 'work_papers', label: 'Kertas Kerja Audit (KKA)', icon: BookOpen, hideFor: ['AUDITEE'] },
-            { id: 'audit_reports', label: 'Laporan Hasil Audit (LHA)', icon: FileText },
-            { id: 'spi_periodic_reports', label: 'Laporan SPI (Bulanan/Tahunan)', icon: FileBarChart2 },
-            { id: 'financial_performance_audit', label: 'Audit Kinerja Keuangan', icon: Scale },
-          ],
-        },
-        {
-          sectionKey: 'temuan_tl',
-          title: 'Temuan & Tindak Lanjut',
-          items: [
-            { id: 'findings', label: 'Temuan Audit (5C)', icon: AlertTriangle },
-            { id: 'follow_ups', label: 'Tindak Lanjut Rekomendasi', icon: FileCheck2 },
-          ],
-        },
-        {
-          sectionKey: 'investigasi_regulasi',
-          title: 'Investigasi & Regulasi',
-          items: [
-            {
-              id: 'wbs_management',
-              label: 'Manajemen WBS (Whistleblowing)',
-              icon: ShieldAlert,
-              roles: ['KEPALA_SPI', 'ADMIN_SISTEM', 'VIEWER'],
-            },
-            {
-              id: 'investigations',
-              label: 'Audit Investigatif & Fraud',
-              icon: Lock,
-              roles: ['KEPALA_SPI', 'AUDITOR', 'ADMIN_SISTEM', 'DIREKTUR', 'VIEWER'],
-            },
-            { id: 'sop_management', label: 'SOP PermenPAN-RB 35/2012', icon: FileText },
-            { id: 'legal_products', label: 'Produk Hukum (Perdir & SK)', icon: Scale },
-            { id: 'regulations', label: 'Review Produk Hukum', icon: BookOpen },
-          ],
-        },
-        {
-          sectionKey: 'tata_kelola',
-          title: 'Tata Kelola Sistem',
-          items: [
-            {
-              id: 'app_branding',
-              label: 'Logo, Nama Fitur & Identitas',
-              icon: Palette,
-              roles: ['KEPALA_SPI', 'ADMIN_SISTEM'],
-            },
-            {
-              id: 'user_management',
-              label: 'Manajemen Pengguna',
-              icon: Users,
-              roles: ['KEPALA_SPI', 'ADMIN_SISTEM'],
-            },
-            {
-              id: 'master_units',
-              label: 'Master Unit & Wilayah',
-              icon: Settings,
-              roles: ['KEPALA_SPI', 'ADMIN_SISTEM', 'VIEWER'],
-            },
-            {
-              id: 'signatories',
-              label: 'Fitur Jabatan & TTD',
-              icon: Award,
-            },
-          ],
-        },
-      ]
-    : isEmployeeOnly
-    ? [
-        {
-          sectionKey: 'sdm_absensi',
-          title: 'Portal Karyawan',
-          items: [
-            { id: 'employee_attendance', label: 'Absensi Karyawan GPS', icon: MapPin },
-            { id: 'my_findings', label: 'Temuan untuk Saya', icon: AlertTriangle },
-            { id: 'sop_management', label: 'SOP Perusahaan (6 Kelompok)', icon: FileText },
-            { id: 'legal_products', label: 'Produk Hukum (Perdir & SK)', icon: Scale },
-          ],
-        },
-      ]
-    : isExternalAuditor
-    ? [
-        {
-          sectionKey: 'temuan_tl',
-          title: 'Audit Eksternal & Verifikasi TLR',
-          items: [
-            { id: 'findings', label: 'Input & Matriks Temuan 5C', icon: AlertTriangle },
-            { id: 'follow_ups', label: 'Verifikasi Tindak Lanjut Unit', icon: FileCheck2 },
-            { id: 'sop_management', label: 'SOP Perusahaan (6 Kelompok)', icon: FileText },
-            { id: 'legal_products', label: 'Produk Hukum (Perdir & SK)', icon: Scale },
-          ],
-        },
-      ]
-    : isBidangKeuangan
-    ? [
-        {
-          sectionKey: 'pusat_komando',
-          title: 'Pusat Kendali Pengawasan',
-          items: [
-            { id: 'dashboard', label: 'Dashboard Pengawasan', icon: LayoutDashboard },
-          ],
-        },
-        {
-          sectionKey: 'perencanaan_risiko',
-          title: 'Anggaran & Realisasi RKA',
-          items: [
-            { id: 'rka', label: 'RKA Manual & Usulan Unit', icon: Wallet },
-            { id: 'risk_register', label: 'Register Risiko 5x5', icon: AlertTriangle },
-            { id: 'bpkp_assessment', label: 'Self Assessment SPIP', icon: Award },
-            { id: 'kpi_management', label: 'KPI & Cascading Kinerja', icon: Target },
-          ],
-        },
-        {
-          sectionKey: 'manajemen_keuangan',
-          title: 'Manajemen Keuangan',
-          items: [
-            { id: 'finance', label: 'Manajemen Keuangan', icon: Landmark },
-            { id: 'stock_opname', label: 'Stock Opname Gudang', icon: ClipboardCheck },
-          ],
-        },
-        {
-          sectionKey: 'sdm_absensi',
-          title: 'SDM & Absensi GPS',
-          items: [
-            { id: 'employee_attendance', label: 'Karyawan & Absensi GPS', icon: MapPin },
-          ],
-        },
-        {
-          sectionKey: 'temuan_tl',
-          title: 'Pemantauan & Tindak Lanjut',
-          items: [
-            { id: 'follow_ups', label: 'Tindak Lanjut Rekomendasi (Unit Kerja)', icon: FileCheck2 },
-          ],
-        },
-        {
-          sectionKey: 'investigasi_regulasi',
-          title: 'SOP & Produk Hukum',
-          items: [
-            { id: 'sop_management', label: 'SOP PermenPAN-RB 35/2012', icon: FileText },
-            { id: 'legal_products', label: 'Produk Hukum (Perdir & SK)', icon: Scale },
-          ],
-        },
-      ]
-    : [
-        {
-          sectionKey: 'pusat_komando',
-          title: 'Pusat Kendali Pengawasan',
-          items: [
-            { id: 'dashboard', label: 'Peta Risiko Korporat (5x5 Heat Map)', icon: LayoutDashboard },
-          ],
-        },
-        {
-          sectionKey: 'perencanaan_risiko',
-          title: 'Perencanaan RKA, Risiko & KPI',
-          items: [
-            { id: 'rka', label: 'RKA Manual & Usulan Unit', icon: Wallet },
-            { id: 'risk_register', label: 'Register Risiko Korporat (5x5)', icon: AlertTriangle },
-            {
-              id: 'bpkp_assessment',
-              label: 'Self Assessment SPIP',
-              icon: Award,
-              roles: ['AUDITOR', 'DIREKTUR', 'DEWAN_PENGAWAS'],
-            },
-            { id: 'kpi_management', label: 'KPI & Cascading Kinerja', icon: Target },
-          ],
-        },
-        {
-          sectionKey: 'manajemen_keuangan',
-          title: 'Manajemen Keuangan',
-          items: [
-            {
-              id: 'finance',
-              label: 'Manajemen Keuangan',
-              icon: Landmark,
-              roles: ['DIREKTUR', 'DEWAN_PENGAWAS', 'AUDITOR'],
-            },
-            {
-              id: 'stock_opname',
-              label: 'Stock Opname Gudang',
-              icon: ClipboardCheck,
-              roles: ['DIREKTUR', 'DEWAN_PENGAWAS', 'AUDITOR', 'AUDITEE'],
-            },
-          ],
-        },
-        {
-          sectionKey: 'sdm_absensi',
-          title: 'SDM & Absensi GPS',
-          items: [
-            { id: 'employee_attendance', label: 'Karyawan & Absensi GPS', icon: MapPin },
-          ],
-        },
-        {
-          sectionKey: 'pelaksanaan_audit',
-          title: 'Pelaksanaan Audit',
-          items: [
-            {
-              id: 'financial_performance_audit',
-              label: 'Audit Kinerja Keuangan',
-              icon: Scale,
-              roles: ['AUDITOR', 'DIREKTUR', 'DEWAN_PENGAWAS'],
-            },
-          ],
-        },
-        {
-          sectionKey: 'temuan_tl',
-          title: 'Pemantauan & Tindak Lanjut',
-          items: [
-            { id: 'follow_ups', label: 'Tindak Lanjut Rekomendasi (Unit Kerja)', icon: FileCheck2 },
-          ],
-        },
-        {
-          sectionKey: 'investigasi_regulasi',
-          title: 'SOP & Produk Hukum',
-          items: [
-            { id: 'sop_management', label: 'SOP PermenPAN-RB 35/2012', icon: FileText },
-            { id: 'legal_products', label: 'Produk Hukum (Perdir & SK)', icon: Scale },
-          ],
-        },
-      ];
+  // Unified master navigation tree — every item is dynamically gated by Superuser's RolePermissionsContext
+  const navSections: NavSection[] = [
+    {
+      sectionKey: 'pusat_komando',
+      title: 'Pusat Komando',
+      items: [
+        { id: 'dashboard', label: 'Dashboard Pengawasan', icon: LayoutDashboard },
+      ],
+    },
+    {
+      sectionKey: 'perencanaan_risiko',
+      title: 'Perencanaan Berbasis Risiko',
+      items: [
+        { id: 'risk_universe', label: 'Pemilik Risiko', icon: Building2 },
+        { id: 'risk_register', label: 'Register Risiko 5x5', icon: AlertTriangle },
+        { id: 'risk_profile', label: 'Profil Risiko Korporat', icon: ShieldAlert },
+        { id: 'risk_annual_report', label: 'Laporan Tahunan Risiko', icon: FileBarChart2 },
+        { id: 'rcsa', label: 'Penilaian RCSA Unit', icon: ClipboardList },
+        { id: 'bpkp_assessment', label: 'Self Assessment SPIP', icon: Award },
+        { id: 'kpi_management', label: 'KPI & Cascading Kinerja', icon: Target },
+        { id: 'rka', label: 'Input RKA Manual', icon: Wallet },
+        { id: 'audit_universe', label: 'Audit Universe (Peta Objek)', icon: Compass },
+        { id: 'pkpt', label: 'Penyusunan PKPT', icon: CalendarCheck },
+        { id: 'spi_programs', label: 'Program Tahunan SPI', icon: BookOpen },
+      ],
+    },
+    {
+      sectionKey: 'manajemen_keuangan',
+      title: 'Manajemen Keuangan',
+      items: [
+        { id: 'finance', label: 'Manajemen Keuangan', icon: Landmark },
+        { id: 'stock_opname', label: 'Stock Opname Gudang', icon: ClipboardCheck },
+      ],
+    },
+    {
+      sectionKey: 'sdm_absensi',
+      title: 'SDM & Absensi GPS',
+      items: [
+        { id: 'employee_attendance', label: 'Karyawan & Absensi GPS', icon: MapPin },
+      ],
+    },
+    {
+      sectionKey: 'pelaksanaan_audit',
+      title: 'Pelaksanaan Audit',
+      items: [
+        { id: 'audit_assignments', label: 'Surat Tugas & Tim', icon: FileCheck2 },
+        { id: 'audit_program', label: 'Program Audit (PKA)', icon: ClipboardList },
+        { id: 'work_papers', label: 'Kertas Kerja Audit (KKA)', icon: BookOpen },
+        { id: 'audit_reports', label: 'Laporan Hasil Audit (LHA)', icon: FileText },
+        { id: 'spi_periodic_reports', label: 'Laporan SPI (Bulanan/Tahunan)', icon: FileBarChart2 },
+        { id: 'financial_performance_audit', label: 'Audit Kinerja Keuangan', icon: Scale },
+      ],
+    },
+    {
+      sectionKey: 'temuan_tl',
+      title: 'Temuan & Tindak Lanjut',
+      items: [
+        { id: 'findings', label: 'Temuan Audit (5C)', icon: AlertTriangle },
+        { id: 'my_findings', label: 'Temuan untuk Saya', icon: AlertTriangle },
+        { id: 'follow_ups', label: 'Tindak Lanjut Rekomendasi', icon: FileCheck2 },
+      ],
+    },
+    {
+      sectionKey: 'investigasi_regulasi',
+      title: 'Investigasi & Regulasi',
+      items: [
+        { id: 'wbs_management', label: 'Manajemen WBS (Whistleblowing)', icon: ShieldAlert },
+        { id: 'investigations', label: 'Audit Investigatif & Fraud', icon: Lock },
+        { id: 'sop_management', label: 'SOP PermenPAN-RB 35/2012', icon: FileText },
+        { id: 'legal_products', label: 'Produk Hukum (Perdir & SK)', icon: Scale },
+        { id: 'regulations', label: 'Review Produk Hukum', icon: BookOpen },
+      ],
+    },
+    {
+      sectionKey: 'tata_kelola',
+      title: 'Tata Kelola Sistem',
+      items: [
+        { id: 'app_branding', label: 'Logo, Nama Fitur & Identitas', icon: Palette },
+        { id: 'user_management', label: 'Manajemen Pengguna', icon: Users },
+        { id: 'master_units', label: 'Master Unit & Wilayah', icon: Settings },
+        { id: 'signatories', label: 'Fitur Jabatan & TTD', icon: Award },
+      ],
+    },
+  ];
 
   return (
     <>
@@ -516,6 +318,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="flex-1 px-3 py-4 space-y-6 overflow-y-auto custom-scrollbar">
           {navSections.map((sec) => {
             const filteredItems = sec.items.filter((item) => {
+              if (!canViewFeature(item.id)) return false;
               if (item.hideFor && userProfile?.role && item.hideFor.includes(userProfile.role)) {
                 return false;
               }

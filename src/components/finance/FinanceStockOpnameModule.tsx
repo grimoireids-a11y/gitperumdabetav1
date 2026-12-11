@@ -25,6 +25,7 @@ import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
 import { useAuth } from '../../context/AuthContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 import { useAppBranding } from '../../context/AppBrandingContext';
 import { Unit } from '../../types/audit';
 import {
@@ -186,29 +187,40 @@ export const FinanceStockOpnameModule: React.FC<FinanceStockOpnameModuleProps> =
     };
   }, [externalActor, userProfile]);
 
+  const { canViewFeature, canEditFeature } = useRolePermissions();
+  const canViewOpname = canViewFeature('stock_opname');
+  const canEditOpname = canEditFeature('stock_opname');
+
   const permissions: FinancePermissions = useMemo(() => {
-    if (externalPermissions) return externalPermissions;
-    const canOperate = hasRole(['BIDANG_KEUANGAN', 'KEPALA_SPI', 'ADMIN_SISTEM']);
-    const canApprove = hasRole(['BIDANG_KEUANGAN', 'DIREKTUR', 'KEPALA_SPI', 'ADMIN_SISTEM']);
+    const isSuperUser = hasRole(['KEPALA_SPI', 'ADMIN_SISTEM']);
+    const isDirektur = hasRole(['DIREKTUR']);
+    if (externalPermissions) {
+      return {
+        ...externalPermissions,
+        canOperate: externalPermissions.isSuperUser || (canEditOpname && !isDirektur),
+        canApprove:
+          externalPermissions.isSuperUser ||
+          (canEditOpname && hasRole(['BIDANG_KEUANGAN', 'DIREKTUR'])),
+        isReadOnly: !externalPermissions.isSuperUser && !canEditOpname,
+      };
+    }
+    const canOperate = isSuperUser || (canEditOpname && !isDirektur);
+    const canApprove = isSuperUser || (canEditOpname && hasRole(['BIDANG_KEUANGAN', 'DIREKTUR']));
     const canClosePeriod = canApprove;
     const canAudit = hasRole(['KEPALA_SPI', 'AUDITOR', 'ADMIN_SISTEM', 'DEWAN_PENGAWAS']);
-    const isSuperUser = hasRole(['KEPALA_SPI', 'ADMIN_SISTEM']);
     return {
       canOperate,
       canApprove,
       canClosePeriod,
       canAudit,
       isSuperUser,
-      isReadOnly: !canOperate && !canApprove,
+      isReadOnly: !isSuperUser && !canEditOpname,
     };
-  }, [externalPermissions, hasRole]);
+  }, [externalPermissions, hasRole, canEditOpname]);
 
   const canCreateOrCount = useMemo(
-    () =>
-      permissions.canOperate ||
-      permissions.isSuperUser ||
-      hasRole(['AUDITOR', 'AUDITEE']),
-    [permissions.canOperate, permissions.isSuperUser, hasRole]
+    () => permissions.isSuperUser || canEditOpname,
+    [permissions.isSuperUser, canEditOpname]
   );
 
   // Module Local Filters & Navigation
@@ -1225,6 +1237,18 @@ export const FinanceStockOpnameModule: React.FC<FinanceStockOpnameModuleProps> =
       </div>
     );
   };
+
+  if (!canViewOpname) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-2">
+        <ClipboardCheck className="w-8 h-8 text-slate-300 mx-auto" />
+        <p className="text-sm font-bold text-slate-800">Akses Stock Opname Gudang Dibatasi</p>
+        <p className="text-xs text-slate-500">
+          Role Anda saat ini tidak memiliki izin untuk melihat fitur Stock Opname Gudang. Hubungi Super User apabila memerlukan akses.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { db } from '../../lib/firebase';
 import { useAuth } from '../../context/AuthContext';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 import {
   Finding,
   FollowUp,
@@ -25,6 +26,8 @@ import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
 
 export const MyEmployeeFindingsModule: React.FC = () => {
   const { userProfile } = useAuth();
+  const { canEditFeature } = useRolePermissions();
+  const canEditMyFindings = canEditFeature('my_findings');
   const [findings, setFindings] = useState<Finding[]>([]);
   const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
   const [followUps, setFollowUps] = useState<FollowUp[]>([]);
@@ -104,6 +107,7 @@ export const MyEmployeeFindingsModule: React.FC = () => {
   }, [findings, userProfile, linkedEmployee, myFindingIdsFromRecs]);
 
   const openSubmitModal = (rec: Recommendation) => {
+    if (!canEditMyFindings) return;
     setActiveRec(rec);
     setActionSteps('');
     setResponseNotes('');
@@ -116,7 +120,7 @@ export const MyEmployeeFindingsModule: React.FC = () => {
 
   const handleSubmitFollowUp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeRec || !userProfile) return;
+    if (!canEditMyFindings || !activeRec || !userProfile) return;
 
     let formattedUrl = evidenceFileUrl.trim();
     if (
@@ -350,7 +354,7 @@ export const MyEmployeeFindingsModule: React.FC = () => {
                               </div>
                             )}
 
-                            {rec.status !== 'Selesai' && (
+                            {canEditMyFindings && rec.status !== 'Selesai' && (
                               <div className="pt-1 flex justify-end">
                                 <button
                                   type="button"

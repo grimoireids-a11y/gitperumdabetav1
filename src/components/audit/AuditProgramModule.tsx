@@ -21,13 +21,15 @@ import {
 import { db } from '../../lib/firebase';
 import { AuditProgramStep, AuditAssignment } from '../../types/audit';
 import { useAuth } from '../../context/AuthContext';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 
 interface AuditProgramModuleProps {
   initialAssignmentId?: string;
 }
 
 export const AuditProgramModule: React.FC<AuditProgramModuleProps> = ({ initialAssignmentId }) => {
-  const { userProfile, hasRole } = useAuth();
+  const { userProfile } = useAuth();
+  const { canEditFeature } = useRolePermissions();
   const [steps, setSteps] = useState<AuditProgramStep[]>([]);
   const [assignments, setAssignments] = useState<AuditAssignment[]>([]);
   const [selectedAssignmentId, setSelectedAssignmentId] = useState<string>(initialAssignmentId || '');
@@ -54,7 +56,7 @@ export const AuditProgramModule: React.FC<AuditProgramModuleProps> = ({ initialA
   const [calcSample, setCalcSample] = useState<number>(50);
   const [calcMethod, setCalcMethod] = useState<'Random' | 'HighRisk' | 'Nominal'>('HighRisk');
 
-  const canManage = hasRole(['KEPALA_SPI', 'AUDITOR', 'ADMIN_SISTEM']);
+  const canManage = canEditFeature('audit_program');
 
   useEffect(() => {
     const unsubAssignments = onSnapshot(collection(db, 'audit_assignments'), (snap) => {

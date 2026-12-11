@@ -25,6 +25,7 @@ import {
 import { db } from '../../lib/firebase';
 import { WorkPaper, AuditAssignment, KKAStatus } from '../../types/audit';
 import { useAuth } from '../../context/AuthContext';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
 
 import { AlertTriangle } from 'lucide-react';
@@ -47,6 +48,7 @@ export const WorkPaperModule: React.FC<WorkPaperModuleProps> = ({
   initialAssignmentId,
 }) => {
   const { userProfile, hasRole } = useAuth();
+  const { canEditFeature } = useRolePermissions();
   const [workPapers, setWorkPapers] = useState<WorkPaper[]>([]);
   const [assignments, setAssignments] = useState<AuditAssignment[]>([]);
   const [selectedAssignmentId, setSelectedAssignmentId] = useState<string>(initialAssignmentId || 'ALL');
@@ -80,7 +82,7 @@ export const WorkPaperModule: React.FC<WorkPaperModuleProps> = ({
   const [approvalAction, setApprovalAction] = useState<KKAStatus>('Approved');
 
   const isKepalaSPI = hasRole(['KEPALA_SPI', 'ADMIN_SISTEM']);
-  const isAuditor = hasRole(['AUDITOR', 'KEPALA_SPI', 'ADMIN_SISTEM']);
+  const isAuditor = canEditFeature('work_papers');
 
   useEffect(() => {
     const unsubAssignments = onSnapshot(collection(db, 'audit_assignments'), (snap) => {

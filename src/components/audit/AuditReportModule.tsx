@@ -43,6 +43,7 @@ import {
   AuditReportStatus,
 } from '../../types/audit';
 import { useAuth } from '../../context/AuthContext';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
 import { requestSpiAssist } from '../../lib/spiAssistClient';
 import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
@@ -59,6 +60,7 @@ export const AuditReportModule: React.FC<AuditReportModuleProps> = ({
   onNavigateToFindings,
 }) => {
   const { userProfile, hasRole } = useAuth();
+  const { canEditFeature } = useRolePermissions();
   const { activeYear } = useFiscalYear();
 
   const [reports, setReports] = useState<AuditReport[]>([]);
@@ -123,7 +125,7 @@ export const AuditReportModule: React.FC<AuditReportModuleProps> = ({
   const [managementCommitment, setManagementCommitment] = useState('');
   const [status, setStatus] = useState<AuditReportStatus>('Draft');
 
-  const canManage = hasRole(['KEPALA_SPI', 'AUDITOR', 'ADMIN_SISTEM']);
+  const canManage = canEditFeature('audit_reports');
   const canApprove = hasRole(['KEPALA_SPI', 'ADMIN_SISTEM']);
 
   // Load Data Realtime

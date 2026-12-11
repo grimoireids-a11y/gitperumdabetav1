@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { db } from '../../lib/firebase';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 import { requestSpiAssist } from '../../lib/spiAssistClient';
 import {
   AuditAssignment,
@@ -153,9 +154,11 @@ export const SelfAssessmentBPKPModule: React.FC = () => {
     message: string;
   } | null>(null);
 
-  const canManage = hasRole(['KEPALA_SPI', 'AUDITOR', 'ADMIN_SISTEM']);
-  const canApprove = hasRole(['KEPALA_SPI', 'DIREKTUR', 'ADMIN_SISTEM']);
+  const { canEditFeature } = useRolePermissions();
+  const canEditBpkp = canEditFeature('bpkp_assessment');
   const isSuperUser = hasRole(['KEPALA_SPI', 'ADMIN_SISTEM']);
+  const canManage = isSuperUser || (canEditBpkp && !hasRole(['DIREKTUR']));
+  const canApprove = isSuperUser || (canEditBpkp && hasRole(['DIREKTUR']));
 
   // Subscribe to all integrated Firestore collections
   useEffect(() => {

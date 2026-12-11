@@ -35,6 +35,7 @@ import {
 import { db } from '../../lib/firebase';
 import { Recommendation, FollowUp, RecommendationStatus, Finding } from '../../types/audit';
 import { useAuth } from '../../context/AuthContext';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
 
 interface FollowUpModuleProps {
@@ -78,7 +79,10 @@ export const FollowUpModule: React.FC<FollowUpModuleProps> = ({ initialFindingId
   const [verifyStatus, setVerifyStatus] = useState<RecommendationStatus>('Selesai');
   const [verificationNotes, setVerificationNotes] = useState('');
 
-  const isAuditorOrHead = hasRole(['KEPALA_SPI', 'AUDITOR', 'ADMIN_SISTEM', 'AUDITOR_EKSTERNAL']);
+  const { canEditFeature } = useRolePermissions();
+  const canEditFollowUp = canEditFeature('follow_ups');
+  const isAuditorOrHead =
+    canEditFollowUp && hasRole(['KEPALA_SPI', 'AUDITOR', 'ADMIN_SISTEM', 'AUDITOR_EKSTERNAL']);
   const isExternalAuditor = userProfile?.role === 'AUDITOR_EKSTERNAL';
   const isSuperUser =
     userProfile?.role === 'KEPALA_SPI' ||
@@ -87,7 +91,7 @@ export const FollowUpModule: React.FC<FollowUpModuleProps> = ({ initialFindingId
     userProfile?.username === 'superman';
 
   const isAuditee = userProfile?.role === 'AUDITEE';
-  const isViewer = userProfile?.role === 'VIEWER';
+  const isViewer = !canEditFollowUp;
   const auditeeUnitId = userProfile?.unitId || '';
   const auditeeUnitName = userProfile?.unitName || '';
 

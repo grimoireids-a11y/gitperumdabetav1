@@ -40,6 +40,7 @@ import {
 import * as XLSX from 'xlsx';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import { useAuth } from '../../context/AuthContext';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
 import { useAppBranding } from '../../context/AppBrandingContext';
 import {
@@ -111,12 +112,13 @@ const getWbsStatusBadge = (status: WBSReportStatus) => {
 };
 
 export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) => {
-  const { userProfile, hasRole } = useAuth();
+  const { userProfile } = useAuth();
+  const { canEditFeature } = useRolePermissions();
   const { activeYear, availableYears } = useFiscalYear();
   const { branding } = useAppBranding();
 
-  const canManage = hasRole(['KEPALA_SPI', 'ADMIN_SISTEM']);
-  const isViewer = userProfile?.role === 'VIEWER';
+  const canManage = canEditFeature('wbs_management');
+  const isViewer = !canManage;
 
   const [subTab, setSubTab] = useState<WbsSubTab>('register');
   const [selectedYear, setSelectedYear] = useState<number>(activeYear);

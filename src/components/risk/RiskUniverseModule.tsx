@@ -21,10 +21,10 @@ import {
 import * as XLSX from 'xlsx';
 import { db } from '../../lib/firebase';
 import { Unit } from '../../types/audit';
-import { useAuth } from '../../context/AuthContext';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 
 export const RiskUniverseModule: React.FC = () => {
-  const { hasRole } = useAuth();
+  const { canEditFeature } = useRolePermissions();
   const [units, setUnits] = useState<Unit[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
@@ -39,7 +39,7 @@ export const RiskUniverseModule: React.FC = () => {
   const [formLocation, setFormLocation] = useState('');
   const [formIsActive, setFormIsActive] = useState(true);
 
-  const canEdit = hasRole(['KEPALA_SPI', 'ADMIN_SISTEM']);
+  const canEdit = canEditFeature('risk_universe');
 
   useEffect(() => {
     const unsub = onSnapshot(collection(db, 'units'), (snap) => {

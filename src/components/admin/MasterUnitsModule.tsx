@@ -19,10 +19,10 @@ import {
 } from 'lucide-react';
 import { db } from '../../lib/firebase';
 import { Unit } from '../../types/audit';
-import { useAuth } from '../../context/AuthContext';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 
 export const MasterUnitsModule: React.FC = () => {
-  const { hasRole } = useAuth();
+  const { canEditFeature } = useRolePermissions();
   const [units, setUnits] = useState<Unit[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -36,7 +36,7 @@ export const MasterUnitsModule: React.FC = () => {
   const [location, setLocation] = useState('');
   const [isActive, setIsActive] = useState(true);
 
-  const canManage = hasRole(['KEPALA_SPI', 'ADMIN_SISTEM']);
+  const canManage = canEditFeature('master_units');
 
   useEffect(() => {
     const unsub = onSnapshot(collection(db, 'units'), (snap) => {

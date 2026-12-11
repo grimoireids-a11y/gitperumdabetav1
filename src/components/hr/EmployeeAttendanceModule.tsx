@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { db } from '../../lib/firebase';
 import { useAuth } from '../../context/AuthContext';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 import { useAppBranding } from '../../context/AppBrandingContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
 import { INITIAL_UNITS } from '../../data/initialData';
@@ -93,9 +94,11 @@ const WORKING_DAY_OPTIONS = [
 
 export const EmployeeAttendanceModule: React.FC = () => {
   const { userProfile } = useAuth();
+  const { canEditFeature } = useRolePermissions();
   const { branding } = useAppBranding();
   const { activeYear, availableYears } = useFiscalYear();
 
+  const canEditAttendance = canEditFeature('employee_attendance');
   const isSuperUser =
     userProfile?.role === 'KEPALA_SPI' || userProfile?.role === 'ADMIN_SISTEM';
   const isEmployeeOnly = userProfile?.role === 'KARYAWAN';
@@ -368,6 +371,10 @@ export const EmployeeAttendanceModule: React.FC = () => {
   }, [records, activeEmployeeForCheckIn, todayIso]);
 
   const handleDoCheckIn = async () => {
+    if (!canEditAttendance) {
+      showNotice('error', 'Role Anda saat ini hanya memiliki akses Lihat pada modul Absensi.');
+      return;
+    }
     if (!activeEmployeeForCheckIn) {
       showNotice('error', 'Profil karyawan belum tertaut dengan akun Anda.');
       return;
@@ -419,6 +426,10 @@ export const EmployeeAttendanceModule: React.FC = () => {
   };
 
   const handleDoCheckOut = async () => {
+    if (!canEditAttendance) {
+      showNotice('error', 'Role Anda saat ini hanya memiliki akses Lihat pada modul Absensi.');
+      return;
+    }
     if (!activeEmployeeForCheckIn || !todayRecordForActiveEmployee) {
       showNotice('error', 'Anda belum melakukan absen masuk hari ini.');
       return;
@@ -1422,6 +1433,7 @@ export const EmployeeAttendanceModule: React.FC = () => {
                     type="button"
                     onClick={handleDoCheckIn}
                     disabled={
+                      !canEditAttendance ||
                       isSubmittingAttendance ||
                       !selectedTargetLocation ||
                       gpsLat === null ||
@@ -1442,6 +1454,7 @@ export const EmployeeAttendanceModule: React.FC = () => {
                     type="button"
                     onClick={handleDoCheckOut}
                     disabled={
+                      !canEditAttendance ||
                       isSubmittingAttendance ||
                       !selectedTargetLocation ||
                       gpsLat === null ||

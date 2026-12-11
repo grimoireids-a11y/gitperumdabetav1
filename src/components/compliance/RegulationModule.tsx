@@ -23,11 +23,11 @@ import {
 import * as XLSX from 'xlsx';
 import { db } from '../../lib/firebase';
 import { Regulation } from '../../types/audit';
-import { useAuth } from '../../context/AuthContext';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
 
 export const RegulationModule: React.FC = () => {
-  const { hasRole } = useAuth();
+  const { canEditFeature } = useRolePermissions();
   const [regulations, setRegulations] = useState<Regulation[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
@@ -46,7 +46,7 @@ export const RegulationModule: React.FC = () => {
   const [formRecommendation, setFormRecommendation] = useState('');
   const [formStatus, setFormStatus] = useState<Regulation['status']>('Berlaku');
 
-  const canManage = hasRole(['KEPALA_SPI', 'AUDITOR', 'ADMIN_SISTEM']);
+  const canManage = canEditFeature('regulations');
 
   useEffect(() => {
     const unsub = onSnapshot(collection(db, 'regulations'), (snap) => {

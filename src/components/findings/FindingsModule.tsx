@@ -32,6 +32,7 @@ import { Employee } from '../../types/hr';
 import { INITIAL_UNITS } from '../../data/initialData';
 import { useAuth } from '../../context/AuthContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
 
 interface FindingsModuleProps {
@@ -109,9 +110,12 @@ export const FindingsModule: React.FC<FindingsModuleProps> = ({
   const [formRecSuccessIndicator, setFormRecSuccessIndicator] = useState('');
   const [formRecTargetEmployeeId, setFormRecTargetEmployeeId] = useState('');
 
+  const { canEditFeature } = useRolePermissions();
+  const canEditFindings = canEditFeature('findings');
   const isExternalAuditor = userProfile?.role === 'AUDITOR_EKSTERNAL';
-  const isInternalStaff = hasRole(['KEPALA_SPI', 'AUDITOR', 'ADMIN_SISTEM']);
-  const canManage = hasRole(['KEPALA_SPI', 'AUDITOR', 'ADMIN_SISTEM', 'AUDITOR_EKSTERNAL']);
+  const isInternalStaff =
+    hasRole(['KEPALA_SPI', 'ADMIN_SISTEM']) || (canEditFindings && !isExternalAuditor);
+  const canManage = canEditFindings;
 
   const isOwnedByCurrentExternalAccount = React.useCallback(
     (f: Finding) => {
@@ -132,7 +136,7 @@ export const FindingsModule: React.FC<FindingsModuleProps> = ({
   );
 
   const canManageFindingRecord = (f: Finding) =>
-    isInternalStaff || (isExternalAuditor && isOwnedByCurrentExternalAccount(f));
+    canEditFindings && (isInternalStaff || (isExternalAuditor && isOwnedByCurrentExternalAccount(f)));
 
   useEffect(() => {
     const unsubFindings = onSnapshot(collection(db, 'findings'), (snap) => {

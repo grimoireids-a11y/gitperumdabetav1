@@ -31,6 +31,7 @@ import {
 } from '../../types/audit';
 import { useAuth } from '../../context/AuthContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 import { AUDIT_TYPES } from '../../data/initialData';
 import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
 import { calculateRkaWeightScore } from './RKAModule';
@@ -119,8 +120,10 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
   const [formRkaSubId, setFormRkaSubId] = useState<string>('');
   const [formAuditUniverseId, setFormAuditUniverseId] = useState<string>('');
 
+  const { canEditFeature } = useRolePermissions();
+  const canEditPkpt = canEditFeature('pkpt');
   const isKepalaSPI = hasRole(['KEPALA_SPI', 'ADMIN_SISTEM']);
-  const isViewer = userProfile?.role === 'VIEWER';
+  const isViewer = !canEditPkpt;
 
   useEffect(() => {
     const unsubPkpt = onSnapshot(collection(db, 'pkpt'), (snap) => {

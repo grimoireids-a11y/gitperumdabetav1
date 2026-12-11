@@ -28,11 +28,12 @@ import {
 import { SOPPermenpanView } from './SOPPermenpanView';
 import { SOPBuilderModal } from './SOPBuilderModal';
 import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 
 export const SOPManagementModule: React.FC = () => {
   const { userProfile } = useAuth();
-  const canManageSop =
-    userProfile?.role === 'KEPALA_SPI' || userProfile?.role === 'ADMIN_SISTEM';
+  const { canEditFeature } = useRolePermissions();
+  const canManageSop = canEditFeature('sop_management');
   const actorName = userProfile?.displayName || 'Pengguna';
   const actorRole = userProfile?.role || 'VIEWER';
 

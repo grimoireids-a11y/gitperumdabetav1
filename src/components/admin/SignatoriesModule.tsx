@@ -26,11 +26,11 @@ import { db } from '../../lib/firebase';
 import { OfficialSignatory } from '../../types/audit';
 import { INITIAL_OFFICIALS } from '../../data/initialData';
 import { DigitalSignaturePad } from '../common/DigitalSignaturePad';
-import { useAuth } from '../../context/AuthContext';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 
 export const SignatoriesModule: React.FC = () => {
-  const { hasRole } = useAuth();
-  const canManage = hasRole(['KEPALA_SPI', 'AUDITOR', 'ADMIN_SISTEM']);
+  const { canEditFeature } = useRolePermissions();
+  const canManage = canEditFeature('signatories');
   const [officials, setOfficials] = useState<OfficialSignatory[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [isFormOpen, setIsFormOpen] = useState(false);

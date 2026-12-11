@@ -22,6 +22,7 @@ import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import { useAuth } from '../../context/AuthContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
 import { useAppBranding } from '../../context/AppBrandingContext';
+import { useRolePermissions } from '../../context/RolePermissionsContext';
 import {
   BPKPSelfAssessment,
   Finding,
@@ -62,11 +63,10 @@ export const RiskProfileModule: React.FC<RiskProfileModuleProps> = ({
   const { activeYear, availableYears } = useFiscalYear();
   const { branding } = useAppBranding();
 
-  const isSuperOrKepalaSpi =
-    userProfile?.role === 'KEPALA_SPI' || userProfile?.role === 'ADMIN_SISTEM';
-  const isViewer = userProfile?.role === 'VIEWER';
-  const canAccess = isSuperOrKepalaSpi || isViewer;
-  const canEdit = isSuperOrKepalaSpi;
+  const { canViewFeature, canEditFeature } = useRolePermissions();
+  const canAccess = canViewFeature('risk_profile');
+  const canEdit = canEditFeature('risk_profile');
+  const isViewer = !canEdit;
 
   const [selectedYear, setSelectedYear] = useState<number>(activeYear);
   const [subTab, setSubTab] = useState<ProfileSubTab>('matrix');
