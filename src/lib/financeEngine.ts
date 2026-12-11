@@ -182,6 +182,31 @@ export interface RKAAbsorptionResult {
   isOverBudget: boolean;
 }
 
+export const resolveHealedBaselineRealization = (
+  record: {
+    realizationAmount?: number;
+    financeBaselineRealization?: number;
+    financePostedRealization?: number;
+  },
+  postedFinanceAmount: number
+): number => {
+  if (typeof record.financeBaselineRealization === 'number') {
+    return Math.max(0, record.financeBaselineRealization);
+  }
+  if (typeof record.financePostedRealization === 'number') {
+    return Math.max(
+      0,
+      (record.realizationAmount || 0) - Math.max(0, record.financePostedRealization)
+    );
+  }
+  // Auto-heal legacy/edited RKA documents whose financeBaselineRealization & financePostedRealization
+  // were not saved alongside realizationAmount: realizationAmount already includes posted vouchers.
+  if (postedFinanceAmount > 0) {
+    return Math.max(0, (record.realizationAmount || 0) - postedFinanceAmount);
+  }
+  return Math.max(0, record.realizationAmount || 0);
+};
+
 export const getRkaBaselineRealization = (
   parentRka: RKAItem,
   subItemsForParent: RKASubItem[],
@@ -235,29 +260,81 @@ export const computeRkaAbsorptionForTarget = (params: {
     ? Number(targetSub.allocatedBudget) || 0
     : Number(parentRka.budgetAmount) || 0;
 
-  const baselineRealization = getRkaBaselineRealization(
-    parentRka,
-    allSubItemsForParent,
-    targetSub
-  );
-
   const parentEntryType = resolveRkaEntryType(parentRka);
   const effectiveEntryType = targetSub
     ? resolveSubEntryType(targetSub, parentRka)
     : parentEntryType;
 
-  const postedFinanceRealization = allTransactions
-    .filter((tx) => {
-      if (tx.id === excludeTxId || tx.status !== 'Disetujui / Diposting') return false;
-      const matchesTarget = targetSub ? tx.rkaSubId === targetSub.id : tx.rkaId === parentRka.id;
-      if (!matchesTarget) return false;
-      if (effectiveEntryType === 'NON_PENDAPATAN_BELANJA') {
-        return tx.type === 'PENERIMAAN' || tx.type === 'PENGELUARAN';
-      }
-      const expectedTxType = effectiveEntryType === 'PENDAPATAN' ? 'PENERIMAAN' : 'PENGELUARAN';
-      return tx.type === expectedTxType;
-    })
-    .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+  const matchesTxType = (
+    txType: FinanceTransaction['type'],
+    entryType: ReturnType<typeof resolveRkaEntryType>
+  ): boolean => {
+    if (entryType === 'NON_PENDAPATAN_BELANJA') {
+      return txType === 'PENERIMAAN' || txType === 'PENGELUARAN';
+    }
+    const expectedTxType = entryType === 'PENDAPATAN' ? 'PENERIMAAN' : 'PENGELUARAN';
+    return txType === expectedTxType;
+  };
+
+  let baselineRealization = 0;
+  let postedFinanceRealization = 0;
+
+  if (targetSub) {
+    postedFinanceRealization = allTransactions
+      .filter(
+        (tx) =>
+          tx.id !== excludeTxId &&
+          tx.status === 'Disetujui / Diposting' &&
+          tx.rkaSubId === targetSub.id &&
+          matchesTxType(tx.type, effectiveEntryType)
+      )
+      .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+
+    baselineRealization = resolveHealedBaselineRealization(targetSub, postedFinanceRealization);
+  } else if (allSubItemsForParent.length > 0) {
+    // Parent with sub-programs: aggregate strictly per sub-program + any direct parent-level posted tx
+    const knownSubIds = new Set(allSubItemsForParent.map((s) => s.id));
+    allSubItemsForParent.forEach((s) => {
+      const subType = resolveSubEntryType(s, parentRka);
+      const subPosted = allTransactions
+        .filter(
+          (tx) =>
+            tx.id !== excludeTxId &&
+            tx.status === 'Disetujui / Diposting' &&
+            tx.rkaSubId === s.id &&
+            matchesTxType(tx.type, subType)
+        )
+        .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+      const subBase = resolveHealedBaselineRealization(s, subPosted);
+      baselineRealization += subBase;
+      postedFinanceRealization += subPosted;
+    });
+
+    const directParentPosted = allTransactions
+      .filter(
+        (tx) =>
+          tx.id !== excludeTxId &&
+          tx.status === 'Disetujui / Diposting' &&
+          tx.rkaId === parentRka.id &&
+          (!tx.rkaSubId || !knownSubIds.has(tx.rkaSubId)) &&
+          matchesTxType(tx.type, parentEntryType)
+      )
+      .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+
+    postedFinanceRealization += directParentPosted;
+  } else {
+    postedFinanceRealization = allTransactions
+      .filter(
+        (tx) =>
+          tx.id !== excludeTxId &&
+          tx.status === 'Disetujui / Diposting' &&
+          tx.rkaId === parentRka.id &&
+          matchesTxType(tx.type, parentEntryType)
+      )
+      .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+
+    baselineRealization = resolveHealedBaselineRealization(parentRka, postedFinanceRealization);
+  }
 
   const previousRealization = baselineRealization + postedFinanceRealization;
   const currentRealization = Math.max(0, Number(currentAmount) || 0);
@@ -1565,10 +1642,17 @@ export const computeAccountingStatements = (params: {
       };
 
       if (entryType === 'NON_PENDAPATAN_BELANJA' && subs.length > 0) {
+        let sumSubAlloc = 0;
         subs.forEach((s) => {
           const sType = resolveSubEntryType(s, r);
-          addCfPlan(sType === 'PENDAPATAN', Number(s.allocatedBudget) || 0);
+          const sAlloc = Number(s.allocatedBudget) || 0;
+          sumSubAlloc += sAlloc;
+          addCfPlan(sType === 'PENDAPATAN', sAlloc);
         });
+        const remAlloc = Math.max(0, abs.budgetAmount - sumSubAlloc);
+        if (remAlloc > 0) {
+          addCfPlan(bsGroup === 'EKUITAS', remAlloc);
+        }
       } else {
         const isInflow =
           entryType === 'PENDAPATAN' ||

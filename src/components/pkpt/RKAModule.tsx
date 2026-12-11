@@ -238,6 +238,8 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
   const [subFormStatus, setSubFormStatus] = useState<RKAStatus>('Berjalan');
   const [subFormPic, setSubFormPic] = useState('');
   const [subFormNotes, setSubFormNotes] = useState('');
+  const [subFormError, setSubFormError] = useState('');
+  const [syncParentBudgetWithSubs, setSyncParentBudgetWithSubs] = useState(false);
   const [subSaving, setSubSaving] = useState(false);
 
   // RKA Perubahan (Adendum RKAP) Modal states
@@ -1084,12 +1086,35 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
     const existingChildren = editingItem
       ? subItems.filter((s) => s.parentRkaId === editingItem.id)
       : [];
+    const totalExistingSubAlloc = existingChildren.reduce(
+      (sum, c) => sum + (c.allocatedBudget || 0),
+      0
+    );
     const aggregatedChildRealization = existingChildren.reduce(
       (sum, c) => sum + (c.realizationAmount || 0),
       0
     );
+    const aggregatedChildPosted = existingChildren.reduce(
+      (sum, c) => sum + (c.financePostedRealization || 0),
+      0
+    );
+    const aggregatedChildBaseline = existingChildren.reduce((sum, c) => {
+      const base =
+        typeof c.financeBaselineRealization === 'number'
+          ? Math.max(0, c.financeBaselineRealization)
+          : Math.max(0, (c.realizationAmount || 0) - (c.financePostedRealization || 0));
+      return sum + base;
+    }, 0);
 
     const numericBudget = Number(formBudgetAmount) || 0;
+    if (existingChildren.length > 0 && numericBudget > 0 && numericBudget < totalExistingSubAlloc) {
+      setFeedbackBanner({
+        type: 'error',
+        message: `Pagu/Target Pos Induk (Rp ${numericBudget.toLocaleString('id-ID')}) tidak boleh lebih kecil dari total alokasi ${existingChildren.length} sub-program yang sudah ada (Rp ${totalExistingSubAlloc.toLocaleString('id-ID')}). Sesuaikan sub-program terlebih dahulu.`,
+      });
+      return;
+    }
+
     const prevBreakdown = editingItem ? getRkaBudgetBreakdown(editingItem) : null;
     const isPerubahanStage = prevBreakdown?.stage === 'PERUBAHAN';
     const originalBudgetAmount = isPerubahanStage
@@ -1144,6 +1169,19 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
         existingChildren.length > 0
           ? aggregatedChildRealization
           : editingItem?.realizationAmount ?? 0,
+      financePostedRealization:
+        existingChildren.length > 0
+          ? aggregatedChildPosted
+          : editingItem?.financePostedRealization ?? 0,
+      financeBaselineRealization:
+        existingChildren.length > 0
+          ? aggregatedChildBaseline
+          : typeof editingItem?.financeBaselineRealization === 'number'
+          ? Math.max(0, editingItem.financeBaselineRealization)
+          : Math.max(
+              0,
+              (editingItem?.realizationAmount ?? 0) - (editingItem?.financePostedRealization ?? 0)
+            ),
       realizationDate: editingItem?.realizationDate || '',
       strategicPriority: formStrategicPriority,
       executionMonth: editingItem?.executionMonth || '',
@@ -1242,15 +1280,15 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
         batch.update(doc(db, 'rka_items', editingItem.id), updatePayload);
         if (existingChildren.length > 0) {
           existingChildren.forEach((child) => {
-            const preservedChildEntryType: RKASubEntryType = resolveSubEntryType(
-              child,
-              editingItem
-            );
+            const nextChildEntryType: RKASubEntryType =
+              formEntryType === 'PENDAPATAN' || formEntryType === 'BELANJA'
+                ? formEntryType
+                : resolveSubEntryType(child, editingItem);
             batch.update(
               doc(db, 'rka_sub_items', child.id),
               sanitizeFirestoreObj({
                 parentRkaCode: formCode.trim().toUpperCase(),
-                entryType: preservedChildEntryType,
+                entryType: nextChildEntryType,
                 accountingScope: effectiveAccountingScope,
                 balanceSheetGroup:
                   effectiveAccountingScope === 'NERACA_ARUS_KAS'
@@ -1397,6 +1435,19 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
       const batch = writeBatch(db);
       if (revisionTarget.mode === 'parent') {
         const item = revisionTarget.item;
+        const existingChildren = subItems.filter((s) => s.parentRkaId === item.id);
+        const totalExistingSubAlloc = existingChildren.reduce(
+          (sum, c) => sum + (c.allocatedBudget || 0),
+          0
+        );
+        if (existingChildren.length > 0 && newVal > 0 && newVal < totalExistingSubAlloc) {
+          setFeedbackBanner({
+            type: 'error',
+            message: `Perubahan Pos Induk ditolak: nilai baru (Rp ${newVal.toLocaleString('id-ID')}) lebih kecil dari total alokasi ${existingChildren.length} sub-program (Rp ${totalExistingSubAlloc.toLocaleString('id-ID')}).`,
+          });
+          setRevSaving(false);
+          return;
+        }
         const bd = getRkaBudgetBreakdown(item);
         const nextRevNum = bd.revisionNumber + 1;
         const deltaFromCurrent = newVal - bd.effectiveBudget;
@@ -1447,6 +1498,19 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
         });
       } else {
         const { parent, sub } = revisionTarget;
+        const siblingAllocated = subItems
+          .filter((s) => s.parentRkaId === parent.id && s.id !== sub.id)
+          .reduce((sum, s) => sum + (s.allocatedBudget || 0), 0);
+        const projectedTotal = siblingAllocated + newVal;
+        const parentCeiling = parent.budgetAmount || 0;
+        if (parentCeiling > 0 && projectedTotal > parentCeiling) {
+          setFeedbackBanner({
+            type: 'error',
+            message: `Perubahan Sub-Program ditolak: total alokasi sub-program (Rp ${projectedTotal.toLocaleString('id-ID')}) melebihi Pagu/Target Pos Induk ${parent.code} (Rp ${parentCeiling.toLocaleString('id-ID')}). Lakukan RKA Perubahan pada Pos Induk terlebih dahulu.`,
+          });
+          setRevSaving(false);
+          return;
+        }
         const subBd = getSubBudgetBreakdown(sub);
         const nextRevNum = subBd.revisionNumber + 1;
         const deltaFromCurrent = newVal - subBd.effectiveBudget;
@@ -1516,6 +1580,8 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
     if (nextChildren.length === 0) {
       return {
         realizationAmount: 0,
+        financeBaselineRealization: 0,
+        financePostedRealization: 0,
         realizationDate: '',
         verificationStatus: 'Menunggu Verifikasi' as RKAVerificationStatus,
         verifiedAt: '',
@@ -1525,6 +1591,17 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
     }
 
     const totalReal = nextChildren.reduce((sum, c) => sum + (c.realizationAmount || 0), 0);
+    const totalPosted = nextChildren.reduce(
+      (sum, c) => sum + Math.max(0, c.financePostedRealization || 0),
+      0
+    );
+    const totalBaseline = nextChildren.reduce((sum, c) => {
+      const base =
+        typeof c.financeBaselineRealization === 'number'
+          ? Math.max(0, c.financeBaselineRealization)
+          : Math.max(0, (c.realizationAmount || 0) - (c.financePostedRealization || 0));
+      return sum + base;
+    }, 0);
     const realDates = nextChildren
       .map((c) => (c.realizationDate || '').trim())
       .filter(Boolean)
@@ -1551,6 +1628,8 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
 
     return {
       realizationAmount: totalReal,
+      financeBaselineRealization: totalBaseline,
+      financePostedRealization: totalPosted,
       realizationDate: latestRealDate,
       verificationStatus: nextVerStatus,
       verifiedAt: verDates[0]?.date || '',
@@ -1583,6 +1662,8 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
     setSubFormStatus(parent.status === 'Usulan' ? 'Usulan' : 'Berjalan');
     setSubFormPic(parent.pic || parent.unitName || '');
     setSubFormNotes('');
+    setSubFormError('');
+    setSyncParentBudgetWithSubs(false);
     setIsSubModalOpen(true);
   };
 
@@ -1608,23 +1689,53 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
     setSubFormStatus(sub.status || 'Berjalan');
     setSubFormPic(sub.pic || '');
     setSubFormNotes(sub.notes || '');
+    setSubFormError('');
+    setSyncParentBudgetWithSubs(false);
     setIsSubModalOpen(true);
   };
 
   const handleSaveSubItem = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!subParentItem || !subFormCode.trim() || !subFormProgramName.trim()) return;
+    setSubFormError('');
     if (serviceLocationUnits.length > 0 && !subFormLocationUnitId) {
-      setFeedbackBanner({
-        type: 'error',
-        message: 'Silakan pilih Unit Lokasi dari Master Data Unit Pelayanan terlebih dahulu.',
-      });
+      setSubFormError('Silakan pilih Unit Lokasi dari Master Data Unit Pelayanan terlebih dahulu.');
       return;
     }
+
+    const subId = editingSubItem ? editingSubItem.id : `rka-sub-${Date.now()}`;
+    const siblingSubs = subItems.filter(
+      (s) => s.parentRkaId === subParentItem.id && s.id !== subId
+    );
+    const siblingAllocated = siblingSubs.reduce((sum, s) => sum + (s.allocatedBudget || 0), 0);
+    const numericAlloc = Math.max(0, Number(subFormAllocatedBudget) || 0);
+    const projectedTotal = siblingAllocated + numericAlloc;
+    const parentCeiling = subParentItem.budgetAmount || 0;
+    const willAutoRaiseParent =
+      parentCeiling > 0 &&
+      projectedTotal > parentCeiling &&
+      syncParentBudgetWithSubs &&
+      canEditOrDeleteParent(subParentItem);
+
+    if (parentCeiling > 0 && projectedTotal > parentCeiling && !willAutoRaiseParent) {
+      const excess = projectedTotal - parentCeiling;
+      setSubFormError(
+        `Total alokasi sub-program (Rp ${projectedTotal.toLocaleString('id-ID')}) melebihi Pagu/Target Pos Induk (Rp ${parentCeiling.toLocaleString('id-ID')}) sebesar Rp ${excess.toLocaleString('id-ID')}. Kurangi nominal sub-program agar tidak melebihi Pos Induk${canEditOrDeleteParent(subParentItem) ? ', atau centang opsi penyesuaian Pos Induk di atas' : ''}.`
+      );
+      return;
+    }
+
+    const realAmt = Math.max(0, Number(subFormRealizationAmount) || 0);
+    const prevPosted = Math.max(0, editingSubItem?.financePostedRealization || 0);
+    if (editingSubItem && prevPosted > 0 && realAmt < prevPosted) {
+      setSubFormError(
+        `Realisasi tidak boleh lebih kecil dari realisasi transaksi yang sudah diposting di Manajemen Keuangan (Rp ${prevPosted.toLocaleString('id-ID')}).`
+      );
+      return;
+    }
+
     setSubSaving(true);
     const nowIso = new Date().toISOString();
-    const subId = editingSubItem ? editingSubItem.id : `rka-sub-${Date.now()}`;
-    const realAmt = Number(subFormRealizationAmount) || 0;
     const resolvedRealDate =
       subFormRealizationDate.trim() || (realAmt > 0 ? getTodayIsoDate() : '');
     const selectedLocUnit = effectiveUnits.find((u) => u.id === subFormLocationUnitId);
@@ -1643,7 +1754,6 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
       ''
     ).slice(0, 128);
 
-    const numericAlloc = Number(subFormAllocatedBudget) || 0;
     const prevSubBd = editingSubItem ? getSubBudgetBreakdown(editingSubItem) : null;
     const isSubPerubahan = prevSubBd?.stage === 'PERUBAHAN';
     const originalAllocatedBudget = isSubPerubahan
@@ -1687,6 +1797,8 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
       unitPrice: Number(subFormUnitPrice) > 0 ? Number(subFormUnitPrice) : undefined,
       targetOutput: subFormTargetOutput.trim() || undefined,
       realizationAmount: realAmt,
+      financePostedRealization: prevPosted,
+      financeBaselineRealization: Math.max(0, realAmt - prevPosted),
       realizationDate: resolvedRealDate,
       pic: subFormPic.trim() || subParentItem.pic || subParentItem.unitName,
       notes: subFormNotes.trim(),
@@ -1702,11 +1814,18 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
     });
 
     try {
-      const siblingSubs = subItems.filter(
-        (s) => s.parentRkaId === subParentItem.id && s.id !== subId
-      );
       const nextChildren = [...siblingSubs, subPayload];
-      const parentSync = buildParentSyncFields(subParentItem, nextChildren);
+      const parentSync: Record<string, unknown> = {
+        ...buildParentSyncFields(subParentItem, nextChildren),
+      };
+
+      if (willAutoRaiseParent) {
+        const parentBd = getRkaBudgetBreakdown(subParentItem);
+        const isParentPerubahan = parentBd.stage === 'PERUBAHAN';
+        parentSync.budgetAmount = projectedTotal;
+        parentSync.originalBudgetAmount = isParentPerubahan ? parentBd.murniBudget : projectedTotal;
+        parentSync.changeAmount = isParentPerubahan ? projectedTotal - parentBd.murniBudget : 0;
+      }
 
       const batch = writeBatch(db);
       batch.set(doc(db, 'rka_sub_items', subId), subPayload);
@@ -1717,7 +1836,9 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
       setIsSubModalOpen(false);
       setFeedbackBanner({
         type: 'success',
-        message: `Sub-Program ${subPayload.subCode} berhasil disimpan dan siap ditarik ke PKPT.`,
+        message: willAutoRaiseParent
+          ? `Sub-Program ${subPayload.subCode} berhasil disimpan dan Pagu/Target Pos Induk ${subParentItem.code} diselaraskan menjadi Rp ${projectedTotal.toLocaleString('id-ID')}.`
+          : `Sub-Program ${subPayload.subCode} berhasil disimpan dan siap ditarik ke PKPT.`,
       });
     } catch (err) {
       console.error('Error saving RKA sub-program:', err);
@@ -1807,9 +1928,21 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
 
     try {
       if (verifyTarget.mode === 'sub') {
+        const prevPosted = Math.max(0, verifyTarget.sub.financePostedRealization || 0);
+        if (prevPosted > 0 && realAmt < prevPosted) {
+          setFeedbackBanner({
+            type: 'error',
+            message: `Realisasi verifikasi (Rp ${realAmt.toLocaleString('id-ID')}) tidak boleh lebih kecil dari realisasi terposting Manajemen Keuangan (Rp ${prevPosted.toLocaleString('id-ID')}).`,
+          });
+          setVerifySaving(false);
+          return;
+        }
+        const nextBaseline = Math.max(0, realAmt - prevPosted);
         const updatedSub: RKASubItem = {
           ...verifyTarget.sub,
           realizationAmount: realAmt,
+          financePostedRealization: prevPosted,
+          financeBaselineRealization: nextBaseline,
           realizationDate: resolvedRealDate,
           verificationStatus: verifyStatus,
           verifiedAt: resolvedVerifyDate,
@@ -1826,6 +1959,8 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
         const batch = writeBatch(db);
         batch.update(doc(db, 'rka_sub_items', updatedSub.id), {
           realizationAmount: updatedSub.realizationAmount,
+          financePostedRealization: prevPosted,
+          financeBaselineRealization: nextBaseline,
           realizationDate: updatedSub.realizationDate,
           verificationStatus: updatedSub.verificationStatus,
           verifiedAt: updatedSub.verifiedAt,
@@ -1836,8 +1971,19 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
         batch.update(doc(db, 'rka_items', verifyTarget.parent.id), parentSync);
         await batch.commit();
       } else {
+        const prevPosted = Math.max(0, verifyTarget.parent.financePostedRealization || 0);
+        if (prevPosted > 0 && realAmt < prevPosted) {
+          setFeedbackBanner({
+            type: 'error',
+            message: `Realisasi verifikasi (Rp ${realAmt.toLocaleString('id-ID')}) tidak boleh lebih kecil dari realisasi terposting Manajemen Keuangan (Rp ${prevPosted.toLocaleString('id-ID')}).`,
+          });
+          setVerifySaving(false);
+          return;
+        }
         await updateDoc(doc(db, 'rka_items', verifyTarget.parent.id), {
           realizationAmount: realAmt,
+          financePostedRealization: prevPosted,
+          financeBaselineRealization: Math.max(0, realAmt - prevPosted),
           realizationDate: resolvedRealDate,
           verificationStatus: verifyStatus,
           verifiedAt: resolvedVerifyDate,
@@ -2129,11 +2275,15 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
     });
 
     let unscheduledParentCount = 0;
+    let overAllocatedParentCount = 0;
 
     rkaForDashboard.forEach((item) => {
       if (item.status === 'Ditolak') return;
       const summary = getParentSummary(item);
       const entryType = resolveRkaEntryType(item);
+      if (summary.isOverCeiling) {
+        overAllocatedParentCount += 1;
+      }
       if (summary.hasChildren) {
         summary.children.forEach((sub) => {
           const m = resolveExecutionMonth({ executionMonth: sub.executionMonth });
@@ -2142,15 +2292,14 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
           entry.count += 1;
           const alloc = sub.allocatedBudget || 0;
           const real = sub.realizationAmount || 0;
-          if (entryType !== 'NON_PENDAPATAN_BELANJA') {
-            const subType = resolveSubEntryType(sub, item);
-            if (subType === 'PENDAPATAN') {
-              entry.revBudget += alloc;
-              entry.revRealization += real;
-            } else {
-              entry.expBudget += alloc;
-              entry.expRealization += real;
-            }
+          // Klasifikasi Pendapatan vs Belanja bulanan mengikuti jenis Pos Induk agar total bulanan
+          // selalu konsisten dan tidak pernah melebihi Total Pos Induk Pendapatan / Belanja.
+          if (entryType === 'PENDAPATAN') {
+            entry.revBudget += alloc;
+            entry.revRealization += real;
+          } else if (entryType === 'BELANJA') {
+            entry.expBudget += alloc;
+            entry.expRealization += real;
           }
           entry.budget += alloc;
           entry.realization += real;
@@ -2182,7 +2331,14 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
     );
     const activeMonthsCount = list.filter((m) => m.count > 0).length;
 
-    return { list, maxBudget, peakMonth, activeMonthsCount, unscheduledParentCount };
+    return {
+      list,
+      maxBudget,
+      peakMonth,
+      activeMonthsCount,
+      unscheduledParentCount,
+      overAllocatedParentCount,
+    };
   }, [rkaForDashboard, linkedPkptSubMap, subItemsByParentMap]);
 
   // Dedicated 12-Month Dashboard khusus Sub-Program Kategori Investasi (Pagu & Realisasi per Bulan)
@@ -3154,6 +3310,14 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                   {' · '}
                   <span className="text-amber-700 font-medium">
                     {monthlyStats.unscheduledParentCount} pos induk belum memiliki sub-program
+                  </span>
+                </>
+              )}
+              {monthlyStats.overAllocatedParentCount > 0 && (
+                <>
+                  {' · '}
+                  <span className="text-rose-700 font-semibold">
+                    {monthlyStats.overAllocatedParentCount} pos induk memiliki total sub-program melebihi pagu induk (harap sesuaikan)
                   </span>
                 </>
               )}
@@ -5823,44 +5987,77 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                   .filter((s) => s.id !== editingSubItem?.id)
                   .reduce((sum, s) => sum + (s.allocatedBudget || 0), 0);
                 const projectedTotal = siblingAllocated + (Number(subFormAllocatedBudget) || 0);
-                const ceilingDiff = (subParentItem.budgetAmount || 0) - projectedTotal;
+                const parentCeiling = subParentItem.budgetAmount || 0;
+                const ceilingDiff = parentCeiling - projectedTotal;
+                const isExceeded = parentCeiling > 0 && ceilingDiff < 0;
+                const canAutoRaise = canEditOrDeleteParent(subParentItem);
 
                 return (
                   <div
-                    className={`p-3 rounded-xl border text-[11px] grid grid-cols-3 gap-2 ${
-                      ceilingDiff < 0
+                    className={`p-3 rounded-xl border text-[11px] space-y-2 ${
+                      isExceeded
                         ? 'bg-rose-50 border-rose-300 text-rose-900'
                         : 'bg-slate-50 border-slate-200 text-slate-700'
                     }`}
                   >
-                    <div>
-                      <span className="text-slate-500 block">
-                        {resolveRkaEntryType(subParentItem) === 'PENDAPATAN'
-                          ? 'Target Induk'
-                          : resolveRkaEntryType(subParentItem) === 'NON_PENDAPATAN_BELANJA'
-                          ? 'Alokasi Induk'
-                          : 'Pagu Induk'}
-                      </span>
-                      <strong className="font-mono text-slate-900">
-                        Rp {(subParentItem.budgetAmount || 0).toLocaleString('id-ID')}
-                      </strong>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <span className="text-slate-500 block">
+                          {resolveRkaEntryType(subParentItem) === 'PENDAPATAN'
+                            ? 'Target Induk'
+                            : resolveRkaEntryType(subParentItem) === 'NON_PENDAPATAN_BELANJA'
+                            ? 'Alokasi Induk'
+                            : 'Pagu Induk'}
+                        </span>
+                        <strong className="font-mono text-slate-900">
+                          Rp {parentCeiling.toLocaleString('id-ID')}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Total Alokasi Sub</span>
+                        <strong className="font-mono">Rp {projectedTotal.toLocaleString('id-ID')}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">
+                          {isExceeded ? 'Melebihi Induk' : 'Sisa Pagu/Target Induk'}
+                        </span>
+                        <strong
+                          className={`font-mono ${
+                            isExceeded ? 'text-rose-700' : 'text-emerald-800'
+                          }`}
+                        >
+                          Rp {Math.abs(ceilingDiff).toLocaleString('id-ID')}
+                        </strong>
+                      </div>
                     </div>
-                    <div>
-                      <span className="text-slate-500 block">Total Alokasi Sub</span>
-                      <strong className="font-mono">Rp {projectedTotal.toLocaleString('id-ID')}</strong>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block">
-                        {ceilingDiff < 0 ? 'Melebihi Induk' : 'Sisa Pagu/Target Induk'}
-                      </span>
-                      <strong
-                        className={`font-mono ${
-                          ceilingDiff < 0 ? 'text-rose-700' : 'text-emerald-800'
-                        }`}
-                      >
-                        Rp {Math.abs(ceilingDiff).toLocaleString('id-ID')}
-                      </strong>
-                    </div>
+                    {isExceeded && (
+                      <div className="pt-2 border-t border-rose-200 space-y-1.5 text-[11px]">
+                        <p className="font-semibold text-rose-800">
+                          Total sub-program tidak boleh melebihi Pos Induk (lebih Rp{' '}
+                          {Math.abs(ceilingDiff).toLocaleString('id-ID')}).
+                        </p>
+                        {canAutoRaise && (
+                          <label className="flex items-start gap-2 cursor-pointer text-rose-900 font-medium">
+                            <input
+                              type="checkbox"
+                              checked={syncParentBudgetWithSubs}
+                              onChange={(e) => {
+                                setSyncParentBudgetWithSubs(e.target.checked);
+                                setSubFormError('');
+                              }}
+                              className="mt-0.5 rounded border-rose-400 text-emerald-700 focus:ring-emerald-600"
+                            />
+                            <span>
+                              Otomatis naikkan Pagu/Target Pos Induk menjadi{' '}
+                              <strong className="font-mono">
+                                Rp {projectedTotal.toLocaleString('id-ID')}
+                              </strong>{' '}
+                              agar selaras dengan total sub-program.
+                            </span>
+                          </label>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })()}
@@ -5900,6 +6097,25 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                     </p>
                   </button>
                 </div>
+                {(() => {
+                  const parentType = resolveRkaEntryType(subParentItem);
+                  if (
+                    parentType !== 'NON_PENDAPATAN_BELANJA' &&
+                    subFormEntryType !== parentType
+                  ) {
+                    return (
+                      <p className="mt-1.5 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[10px] text-amber-900">
+                        Catatan: Pos Induk ini bertipe{' '}
+                        <strong>{RKA_ENTRY_TYPE_SHORT_LABELS[parentType]}</strong>. Sub-program tetap
+                        dihitung dalam plafon Pos Induk tersebut pada rekap RKA &amp; Dashboard Bulanan.
+                        Gunakan Pos Induk yang sesuai atau tipe{' '}
+                        <strong>Tidak Masuk Belanja &amp; Pendapatan</strong> bila membutuhkan arus kas
+                        campuran.
+                      </p>
+                    );
+                  }
+                  return null;
+                })()}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -6071,11 +6287,19 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                   </label>
                   <input
                     type="number"
-                    min={0}
+                    min={editingSubItem?.financePostedRealization || 0}
                     value={subFormRealizationAmount}
-                    onChange={(e) => setSubFormRealizationAmount(parseInt(e.target.value, 10) || 0)}
+                    onChange={(e) => {
+                      setSubFormRealizationAmount(parseInt(e.target.value, 10) || 0);
+                      setSubFormError('');
+                    }}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono font-bold text-emerald-900"
                   />
+                  {(editingSubItem?.financePostedRealization || 0) > 0 && (
+                    <p className="text-[10px] text-slate-500 mt-1 font-mono">
+                      Termasuk Rp {(editingSubItem?.financePostedRealization || 0).toLocaleString('id-ID')} dari Manajemen Keuangan
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Tanggal Realisasi</label>
@@ -6123,6 +6347,13 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
                 />
               </div>
+
+              {subFormError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-[11px] font-medium flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span>{subFormError}</span>
+                </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-4 border-t border-slate-200">
                 <button

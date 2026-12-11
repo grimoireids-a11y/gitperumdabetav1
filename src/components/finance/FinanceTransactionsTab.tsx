@@ -45,7 +45,6 @@ import {
   formatDateShort,
   formatRp,
   getMonthNameFromDate,
-  getRkaBaselineRealization,
   getTodayIso,
   isPeriodLocked,
   matchesGlobalFilter,
@@ -477,59 +476,55 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
     const subIds = new Set<string>();
     targets.forEach((t) => {
       if (t.rkaId) parentIds.add(t.rkaId);
-      if (t.rkaSubId) subIds.add(t.rkaSubId);
+      if (t.rkaSubId) {
+        subIds.add(t.rkaSubId);
+        const subObj = rkaSubItems.find((s) => s.id === t.rkaSubId);
+        if (subObj?.parentRkaId) parentIds.add(subObj.parentRkaId);
+      }
     });
 
-    parentIds.forEach((pid) => {
-      const parentRka = rkaItems.find((r) => r.id === pid);
-      if (!parentRka) return;
-      const subsForParent = rkaSubItems.filter((s) => s.parentRkaId === parentRka.id);
-      const parentBaseline = getRkaBaselineRealization(parentRka, subsForParent);
-      const parentType = resolveRkaEntryType(parentRka);
-      const postedParentTotal = updatedAllTxs
-        .filter((t) => {
-          if (t.status !== 'Disetujui / Diposting' || t.rkaId !== parentRka.id) return false;
-          if (parentType === 'NON_PENDAPATAN_BELANJA') {
-            return t.type === 'PENERIMAAN' || t.type === 'PENGELUARAN';
-          }
-          const expectedTxType = parentType === 'PENDAPATAN' ? 'PENERIMAAN' : 'PENGELUARAN';
-          return t.type === expectedTxType;
-        })
-        .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    const nowIso = new Date().toISOString();
 
-      batch.update(doc(db, 'rka_items', parentRka.id), {
-        financeBaselineRealization: parentBaseline,
-        financePostedRealization: postedParentTotal,
-        realizationAmount: parentBaseline + postedParentTotal,
-        realizationDate: txDate,
-        updatedAt: new Date().toISOString(),
-      });
-    });
-
+    // 1. Update affected Sub-Programs first using healed baseline + posted vouchers
     subIds.forEach((sid) => {
       const subItem = rkaSubItems.find((s) => s.id === sid);
       if (!subItem) return;
       const parentRka = rkaItems.find((r) => r.id === subItem.parentRkaId);
       if (!parentRka) return;
       const subsForParent = rkaSubItems.filter((s) => s.parentRkaId === parentRka.id);
-      const subBaseline = getRkaBaselineRealization(parentRka, subsForParent, subItem);
-      const expectedTxType =
-        resolveSubEntryType(subItem, parentRka) === 'PENDAPATAN' ? 'PENERIMAAN' : 'PENGELUARAN';
-      const postedSubTotal = updatedAllTxs
-        .filter(
-          (t) =>
-            t.type === expectedTxType &&
-            t.status === 'Disetujui / Diposting' &&
-            t.rkaSubId === subItem.id
-        )
-        .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+      const subAbs = computeRkaAbsorptionForTarget({
+        parentRka,
+        targetSub: subItem,
+        allSubItemsForParent: subsForParent,
+        allTransactions: updatedAllTxs,
+      });
 
       batch.update(doc(db, 'rka_sub_items', subItem.id), {
-        financeBaselineRealization: subBaseline,
-        financePostedRealization: postedSubTotal,
-        realizationAmount: subBaseline + postedSubTotal,
+        financeBaselineRealization: subAbs.baselineRealization,
+        financePostedRealization: subAbs.postedFinanceRealization,
+        realizationAmount: subAbs.totalRealization,
         realizationDate: txDate,
-        updatedAt: new Date().toISOString(),
+        updatedAt: nowIso,
+      });
+    });
+
+    // 2. Sync Parent Pos Induk from exact sub-program rollup + any direct parent-only posted vouchers
+    parentIds.forEach((pid) => {
+      const parentRka = rkaItems.find((r) => r.id === pid);
+      if (!parentRka) return;
+      const subsForParent = rkaSubItems.filter((s) => s.parentRkaId === parentRka.id);
+      const parentAbs = computeRkaAbsorptionForTarget({
+        parentRka,
+        allSubItemsForParent: subsForParent,
+        allTransactions: updatedAllTxs,
+      });
+
+      batch.update(doc(db, 'rka_items', parentRka.id), {
+        financeBaselineRealization: parentAbs.baselineRealization,
+        financePostedRealization: parentAbs.postedFinanceRealization,
+        realizationAmount: parentAbs.totalRealization,
+        realizationDate: txDate,
+        updatedAt: nowIso,
       });
     });
   };

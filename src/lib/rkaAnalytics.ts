@@ -667,9 +667,13 @@ export const computeRkaCrossModuleSummary = (params: {
       };
 
       if (entryType === 'NON_PENDAPATAN_BELANJA' && subs.length > 0) {
+        let sumSubMurni = 0;
+        let sumSubEff = 0;
         subs.forEach((s) => {
           const sBd = getSubBudgetBreakdown(s);
           const sType = resolveSubEntryType(s, p);
+          sumSubMurni += sBd.murniBudget;
+          sumSubEff += sBd.effectiveBudget;
           addNrFlow(
             sType === 'PENDAPATAN',
             sBd.murniBudget,
@@ -677,6 +681,11 @@ export const computeRkaCrossModuleSummary = (params: {
             Number(s.realizationAmount) || 0
           );
         });
+        const remMurni = Math.max(0, bd.murniBudget - sumSubMurni);
+        const remEff = Math.max(0, bd.effectiveBudget - sumSubEff);
+        if (remMurni > 0 || remEff > 0) {
+          addNrFlow(bsKey === 'EKUITAS', remMurni, remEff, 0);
+        }
       } else {
         const isInflow =
           entryType === 'PENDAPATAN' ||
