@@ -28,6 +28,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useRolePermissions } from '../../context/RolePermissionsContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
 import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
+import { AuditLegalAiCrossRefPanel } from '../audit/AuditLegalAiCrossRefPanel';
 
 interface InvestigationModuleProps {
   onOpenAiAssistantWithContext?: (context: any) => void;
@@ -350,12 +351,77 @@ export const InvestigationModule: React.FC<InvestigationModuleProps> = ({
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
           <div className="w-full max-w-2xl max-h-[92vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
-            <div className="px-6 py-4 bg-gradient-to-r from-slate-900 to-rose-950 text-white flex items-center justify-between">
+            <div className="px-6 py-4 bg-gradient-to-r from-slate-900 to-rose-950 text-white flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-bold flex items-center gap-2">
                 <Lock className="w-4 h-4 text-rose-400" />
                 Registrasi Berkas Investigatif Khusus
               </h3>
-              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-white">✕</button>
+              <div className="flex items-center gap-2">
+                <AuditLegalAiCrossRefPanel
+                  reportType="INVESTIGATION"
+                  reportTitle={formTitle || 'Laporan Penelaahan & Audit Investigatif'}
+                  reportNumber={formCaseNumber}
+                  unitName={units.find((u) => u.id === formUnitId)?.name || ''}
+                  contextSummary={[
+                    `Sumber Pengaduan: ${formSource} | Tanggal: ${formReceiptDate} | Risiko: ${formRiskLevel}`,
+                    `Estimasi Kerugian: Rp ${(formEstimatedLoss || 0).toLocaleString('id-ID')}`,
+                    `Dugaan Modus Operandi: ${formSuspectedModus}`,
+                    `Kronologi Kejadian: ${formChronology}`,
+                  ]
+                    .filter(Boolean)
+                    .join('\n')}
+                  findingsSummary={formInitialAnalysis}
+                  buttonLabel="AI Produk Hukum & SOP"
+                  buttonVariant="secondary"
+                  legalBasisLabel="Analisis & Dasar Hukum"
+                  analysisLabel="Analisis Awal Investigasi"
+                  executiveSummaryLabel="Analisis Awal Investigasi"
+                  recommendationsLabel="Keputusan / Tindak Lanjut"
+                  onApplyLegalBasis={(text) =>
+                    setFormInitialAnalysis((prev) =>
+                      prev.trim() ? `${prev.trim()}\n\nDASAR HUKUM & SOP:\n${text}` : text
+                    )
+                  }
+                  onApplyAnalysis={(text) =>
+                    setFormInitialAnalysis((prev) =>
+                      prev.trim() ? `${prev.trim()}\n\n${text}` : text
+                    )
+                  }
+                  onApplyExecutiveSummary={(text) =>
+                    setFormInitialAnalysis((prev) =>
+                      prev.trim() ? `${text}\n\n${prev.trim()}` : text
+                    )
+                  }
+                  onApplyRecommendations={(text) =>
+                    setFormDecision((prev) =>
+                      prev.trim() ? `${prev.trim()} — ${text.split('\n')[0]}` : text
+                    )
+                  }
+                  onApplyAll={(payload) => {
+                    const combined = [
+                      payload.executiveSummaryAddition,
+                      `DASAR HUKUM & SOP TERKAIT:\n${payload.legalBasisNarrative}`,
+                      payload.enrichedAnalysis,
+                      payload.complianceMatrixText,
+                    ]
+                      .filter(Boolean)
+                      .join('\n\n');
+                    setFormInitialAnalysis((prev) =>
+                      prev.trim() ? `${prev.trim()}\n\n${combined}` : combined
+                    );
+                    if (payload.strategicRecommendations) {
+                      setFormDecision(payload.strategicRecommendations);
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="text-slate-400 hover:text-white"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
 
             <form onSubmit={handleSave} className="p-6 space-y-4 text-xs overflow-y-auto flex-1">
@@ -492,9 +558,22 @@ export const InvestigationModule: React.FC<InvestigationModuleProps> = ({
               </div>
 
               <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Analisis Awal &amp; Dasar Hukum / SOP yang Dilanggar
+                </label>
+                <textarea
+                  rows={4}
+                  value={formInitialAnalysis}
+                  onChange={(e) => setFormInitialAnalysis(e.target.value)}
+                  placeholder="Hasil telaah awal investigator, pasal peraturan/Perdir/SOP yang diduga dilanggar, dan bukti awal..."
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div>
                 <label className="block font-semibold text-slate-700 mb-1">Keputusan / Arahan Tindak Lanjut</label>
-                <input
-                  type="text"
+                <textarea
+                  rows={2}
                   value={formDecision}
                   onChange={(e) => setFormDecision(e.target.value)}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"

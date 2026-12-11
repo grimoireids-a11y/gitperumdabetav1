@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   collection,
   onSnapshot,
@@ -41,12 +41,20 @@ import {
   AuditReport,
   AuditOpinion,
   AuditReportStatus,
+  Regulation,
 } from '../../types/audit';
+import { LegalProductDocument } from '../../types/legalProduct';
+import { SOPDocument } from '../../types/sop';
 import { useAuth } from '../../context/AuthContext';
 import { useRolePermissions } from '../../context/RolePermissionsContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
 import { requestSpiAssist } from '../../lib/spiAssistClient';
+import {
+  buildLegalCorpus,
+  selectRelevantLegalCorpus,
+} from '../../lib/legalAiContext';
 import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
+import { AuditLegalAiCrossRefPanel } from './AuditLegalAiCrossRefPanel';
 
 interface AuditReportModuleProps {
   onOpenAiAssistantWithContext?: (ctx: any) => void;
@@ -68,6 +76,9 @@ export const AuditReportModule: React.FC<AuditReportModuleProps> = ({
   const [workPapers, setWorkPapers] = useState<WorkPaper[]>([]);
   const [findings, setFindings] = useState<Finding[]>([]);
   const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
+  const [legalProducts, setLegalProducts] = useState<LegalProductDocument[]>([]);
+  const [sopDocs, setSopDocs] = useState<SOPDocument[]>([]);
+  const [regulations, setRegulations] = useState<Regulation[]>([]);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
@@ -152,14 +163,34 @@ export const AuditReportModule: React.FC<AuditReportModuleProps> = ({
       setRecommendations(snap.docs.map((d) => ({ id: d.id, ...d.data() } as Recommendation)));
     });
 
+    const unsubLp = onSnapshot(collection(db, 'legal_products'), (snap) => {
+      setLegalProducts(snap.docs.map((d) => ({ id: d.id, ...d.data() } as LegalProductDocument)));
+    });
+
+    const unsubSop = onSnapshot(collection(db, 'sop_documents'), (snap) => {
+      setSopDocs(snap.docs.map((d) => ({ id: d.id, ...d.data() } as SOPDocument)));
+    });
+
+    const unsubReg = onSnapshot(collection(db, 'regulations'), (snap) => {
+      setRegulations(snap.docs.map((d) => ({ id: d.id, ...d.data() } as Regulation)));
+    });
+
     return () => {
       unsubReports();
       unsubAssignments();
       unsubWorkPapers();
       unsubFindings();
       unsubRecs();
+      unsubLp();
+      unsubSop();
+      unsubReg();
     };
   }, []);
+
+  const legalCorpus = useMemo(
+    () => buildLegalCorpus(legalProducts, sopDocs, regulations),
+    [legalProducts, sopDocs, regulations]
+  );
 
   // Handle initialAssignmentId if navigated from another page
   useEffect(() => {
@@ -383,11 +414,20 @@ export const AuditReportModule: React.FC<AuditReportModuleProps> = ({
       const relevantWorkPapers = workPapers.filter((w) => w.assignmentId === assignmentId);
       const relevantFindings = findings.filter((f) => f.assignmentId === assignmentId);
 
+      const relevantLegal = selectRelevantLegalCorpus(
+        legalCorpus,
+        `${selectedAssignment?.objectName || auditTitle} ${selectedAssignment?.unitName || unitName} ${relevantFindings
+          .map((f) => `${f.title} ${f.condition} ${f.criteria}`)
+          .join(' ')}`,
+        { maxDetailed: 10 }
+      );
+
       const data = await requestSpiAssist('generate_lha_draft', {
         assignment: selectedAssignment,
         workPapers: relevantWorkPapers,
         findings: relevantFindings,
-        notes: 'Susun laporan hasil audit formal dan terstruktur sesuai standar SPI BUMD Air Minum Pasaman.',
+        legalCorpus: relevantLegal,
+        notes: 'Susun laporan hasil audit formal dan terstruktur sesuai standar SPI BUMD Air Minum Pasaman serta kaitkan secara eksplisit dengan Produk Hukum, Pedoman, dan SOP yang tersedia di aplikasi.',
       });
       const rawText = data.text || '';
 
@@ -441,12 +481,21 @@ export const AuditReportModule: React.FC<AuditReportModuleProps> = ({
       const selectedAssignment = assignments.find((a) => a.id === assignmentId);
       const relevantFindings = findings.filter((f) => f.assignmentId === assignmentId);
 
+      const relevantLegal = selectRelevantLegalCorpus(
+        legalCorpus,
+        `${sectionTitle} ${auditTitle} ${unitName} ${currentVal} ${relevantFindings
+          .map((f) => `${f.title} ${f.criteria}`)
+          .join(' ')}`,
+        { maxDetailed: 8 }
+      );
+
       const data = await requestSpiAssist('assist_lha_section', {
         sectionName: sectionTitle,
         assignment: selectedAssignment,
         findings: relevantFindings,
+        legalCorpus: relevantLegal,
         currentContent: currentVal,
-        userPrompt: 'Formulasikan narasi yang sangat tajam, berbobot, berbasis bukti, dan bernilai strategis bagi perbaikan tata kelola Perumda Tirta Saiyo.',
+        userPrompt: 'Formulasikan narasi yang sangat tajam, berbobot, berbasis bukti, mengkaitkan peraturan/pedoman/SOP aplikasi secara spesifik, dan bernilai strategis bagi perbaikan tata kelola Perumda Tirta Saiyo.',
       });
       if (data.text) {
         setter(data.text.trim());
@@ -895,14 +944,96 @@ export const AuditReportModule: React.FC<AuditReportModuleProps> = ({
                 </div>
               </div>
 
-              {/* AI Auto-Generate Button in Top Header */}
-              <div className="flex items-center gap-2">
+              {/* AI Auto-Generate & Legal Cross-Ref Buttons in Top Header */}
+              <div className="flex flex-wrap items-center gap-2">
+                <AuditLegalAiCrossRefPanel
+                  reportType="LHA"
+                  reportTitle={auditTitle || 'Laporan Hasil Audit (LHA)'}
+                  reportNumber={reportNumber}
+                  unitName={unitName}
+                  periodLabel={auditPeriod}
+                  contextSummary={[
+                    `Jenis Audit: ${auditType}`,
+                    `Ruang Lingkup: ${auditScope}`,
+                    `Dasar Hukum Saat Ini: ${backgroundAndBasis}`,
+                    `Evaluasi Pengendalian Intern: ${internalControlEvaluation}`,
+                    `Ringkasan Eksekutif: ${executiveSummary}`,
+                  ]
+                    .filter(Boolean)
+                    .join('\n')}
+                  findingsSummary={findings
+                    .filter((f) => !assignmentId || f.assignmentId === assignmentId)
+                    .slice(0, 12)
+                    .map(
+                      (f, i) =>
+                        `${i + 1}. [${f.riskLevel}] ${f.title} — Kondisi: ${f.condition} | Kriteria: ${f.criteria}`
+                    )
+                    .join('\n')}
+                  externalCorpus={legalCorpus}
+                  buttonLabel="AI Produk Hukum & SOP"
+                  buttonVariant="secondary"
+                  legalBasisLabel="Dasar Hukum LHA"
+                  analysisLabel="Evaluasi Pengendalian Intern"
+                  executiveSummaryLabel="Ringkasan Eksekutif"
+                  recommendationsLabel="Rekomendasi Strategis"
+                  onApplyLegalBasis={(text) => {
+                    setBackgroundAndBasis((prev) =>
+                      prev.trim() ? `${prev.trim()}\n\n${text}` : text
+                    );
+                    setAiSuccessMessage('Narasi dasar hukum Produk Hukum & SOP ditambahkan ke LHA.');
+                  }}
+                  onApplyAnalysis={(text) => {
+                    setInternalControlEvaluation((prev) =>
+                      prev.trim() ? `${prev.trim()}\n\n${text}` : text
+                    );
+                    setAiSuccessMessage('Analisis kepatuhan Produk Hukum & SOP ditambahkan ke Evaluasi Pengendalian Intern.');
+                  }}
+                  onApplyExecutiveSummary={(text) => {
+                    setExecutiveSummary((prev) =>
+                      prev.trim() ? `${prev.trim()}\n\n${text}` : text
+                    );
+                    setAiSuccessMessage('Ringkasan kepatuhan ditambahkan ke Ringkasan Eksekutif LHA.');
+                  }}
+                  onApplyRecommendations={(text) => {
+                    setStrategicRecommendations((prev) =>
+                      prev.trim() ? `${prev.trim()}\n\n${text}` : text
+                    );
+                    setAiSuccessMessage('Rekomendasi strategis berbasis Produk Hukum & SOP diterapkan ke LHA.');
+                  }}
+                  onApplyAll={(payload) => {
+                    setBackgroundAndBasis((prev) =>
+                      prev.trim()
+                        ? `${prev.trim()}\n\n${payload.legalBasisNarrative}`
+                        : payload.legalBasisNarrative
+                    );
+                    const fullAnalysis = `${payload.enrichedAnalysis}${
+                      payload.complianceMatrixText ? `\n\n${payload.complianceMatrixText}` : ''
+                    }`;
+                    setInternalControlEvaluation((prev) =>
+                      prev.trim() ? `${prev.trim()}\n\n${fullAnalysis}` : fullAnalysis
+                    );
+                    setExecutiveSummary((prev) =>
+                      prev.trim()
+                        ? `${prev.trim()}\n\n${payload.executiveSummaryAddition}`
+                        : payload.executiveSummaryAddition
+                    );
+                    setStrategicRecommendations((prev) =>
+                      prev.trim()
+                        ? `${prev.trim()}\n\n${payload.strategicRecommendations}`
+                        : payload.strategicRecommendations
+                    );
+                    setAiSuccessMessage(
+                      `Seluruh keterkaitan Produk Hukum & SOP (${payload.result.citedDocCount} dokumen) berhasil diterapkan ke LHA.`
+                    );
+                  }}
+                />
+
                 <button
                   type="button"
                   onClick={handleGenerateFullLhaWithAi}
                   disabled={isAiGeneratingAll || !assignmentId}
                   className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-emerald-950 bg-gradient-to-r from-amber-300 via-amber-200 to-yellow-300 hover:from-amber-400 hover:to-yellow-400 rounded-lg shadow-sm transition-all disabled:opacity-50 cursor-pointer"
-                  title="Generate draf lengkap LHA secara otomatis dengan AI Gemini berdasarkan data SPT, KKA, dan Temuan 5C"
+                  title="Generate draf lengkap LHA secara otomatis dengan AI Gemini berdasarkan data SPT, KKA, Temuan 5C, dan Produk Hukum/SOP"
                 >
                   {isAiGeneratingAll ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-900" />

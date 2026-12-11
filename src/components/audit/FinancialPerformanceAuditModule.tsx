@@ -81,6 +81,7 @@ import {
   recomputeIndicatorsTotal,
 } from '../../lib/financialAuditEngine';
 import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
+import { AuditLegalAiCrossRefPanel } from './AuditLegalAiCrossRefPanel';
 
 type SubTabKey = 'dashboard' | 'kka' | 'laporan' | 'arsip';
 type ChapterKey =
@@ -1102,6 +1103,94 @@ export const FinancialPerformanceAuditModule: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             {canEdit && (
               <>
+                <AuditLegalAiCrossRefPanel
+                  reportType="FINANCIAL_PERFORMANCE"
+                  reportTitle={
+                    auditTitle || `Audit Kinerja Keuangan ${snapshot.periodLabel}`
+                  }
+                  reportNumber={auditNumber}
+                  unitName={targetUnitName}
+                  periodLabel={snapshot.periodLabel}
+                  contextSummary={[
+                    `Periode: ${snapshot.periodLabel} (${periodType}) | Entitas: ${targetUnitName}`,
+                    `Skor Komposit 3E & BPKP: ${effectiveScored.totalScore}/100 (${effectiveScored.predicate})`,
+                    `Total Pendapatan: ${formatRp(snapshot.totalRevenue)} | Total Beban: ${formatRp(snapshot.totalExpense)} | Laba/Rugi: ${formatRp(snapshot.netIncome)}`,
+                    `FCR: ${snapshot.fcrPct.toFixed(1)}% | Operating Ratio: ${snapshot.operatingRatioPct.toFixed(1)}% | Current Ratio: ${snapshot.currentRatioPct.toFixed(1)}% | Cash Ratio: ${snapshot.cashRatioPct.toFixed(1)}%`,
+                    `Penyerapan RKA: ${snapshot.rkaAbsorptionPct.toFixed(1)}% | Efisiensi Penagihan: ${snapshot.pdamCollectionEfficiencyPct.toFixed(1)}% | NRW: ${snapshot.pdamNrwPct.toFixed(1)}%`,
+                    `Temuan Keuangan 5C: ${snapshot.financeFindingsTotal} (Potensi Kerugian: ${formatRp(snapshot.financeFindingsPotentialLoss)})`,
+                    `Standar Audit: ${auditStandards}`,
+                  ].join('\n')}
+                  findingsSummary={effectiveScored.indicators
+                    .filter((ind) => ind.auditorScore <= 3)
+                    .map(
+                      (ind, i) =>
+                        `${i + 1}. [${ind.code}] ${ind.name}: ${ind.systemFormatted} (Skor ${ind.auditorScore}/5 - ${ind.verdict}). ${ind.evidenceSummary}`
+                    )
+                    .join('\n')}
+                  buttonLabel="AI Produk Hukum & SOP"
+                  buttonVariant="primary"
+                  legalBasisLabel="BAB II (Dasar Hukum)"
+                  analysisLabel="BAB VII (Pengendalian Intern)"
+                  executiveSummaryLabel="BAB I (Ringkasan Eksekutif)"
+                  recommendationsLabel="BAB IX (Rekomendasi)"
+                  onApplyLegalBasis={(text) => {
+                    setBab2BasisScopeMethodology((prev) =>
+                      prev.trim() ? `${prev.trim()}\n\n${text}` : text
+                    );
+                    setActiveSubTab('laporan');
+                    pushNotice('success', 'Dasar hukum Produk Hukum & SOP diterapkan ke BAB II Laporan Audit Kinerja.');
+                  }}
+                  onApplyAnalysis={(text) => {
+                    setBab7InternalControlFindingsTlr((prev) =>
+                      prev.trim() ? `${prev.trim()}\n\n${text}` : text
+                    );
+                    setActiveSubTab('laporan');
+                    pushNotice('success', 'Analisis kepatuhan Produk Hukum & SOP diterapkan ke BAB VII Laporan Audit Kinerja.');
+                  }}
+                  onApplyExecutiveSummary={(text) => {
+                    setBab1ExecutiveSummary((prev) =>
+                      prev.trim() ? `${prev.trim()}\n\n${text}` : text
+                    );
+                    setActiveSubTab('laporan');
+                    pushNotice('success', 'Ringkasan kepatuhan diterapkan ke BAB I Laporan Audit Kinerja.');
+                  }}
+                  onApplyRecommendations={(text) => {
+                    setBab9ConclusionRecommendations((prev) =>
+                      prev.trim() ? `${prev.trim()}\n\n${text}` : text
+                    );
+                    setActiveSubTab('laporan');
+                    pushNotice('success', 'Rekomendasi strategis berbasis Produk Hukum & SOP diterapkan ke BAB IX.');
+                  }}
+                  onApplyAll={(payload) => {
+                    setBab1ExecutiveSummary((prev) =>
+                      prev.trim()
+                        ? `${prev.trim()}\n\n${payload.executiveSummaryAddition}`
+                        : payload.executiveSummaryAddition
+                    );
+                    setBab2BasisScopeMethodology((prev) =>
+                      prev.trim()
+                        ? `${prev.trim()}\n\n${payload.legalBasisNarrative}`
+                        : payload.legalBasisNarrative
+                    );
+                    const bab7Add = `${payload.enrichedAnalysis}${
+                      payload.complianceMatrixText ? `\n\n${payload.complianceMatrixText}` : ''
+                    }`;
+                    setBab7InternalControlFindingsTlr((prev) =>
+                      prev.trim() ? `${prev.trim()}\n\n${bab7Add}` : bab7Add
+                    );
+                    setBab9ConclusionRecommendations((prev) =>
+                      prev.trim()
+                        ? `${prev.trim()}\n\n${payload.strategicRecommendations}`
+                        : payload.strategicRecommendations
+                    );
+                    setActiveSubTab('laporan');
+                    pushNotice(
+                      'success',
+                      `Analisis AI Produk Hukum & SOP (${payload.result.citedDocCount} dokumen) diterapkan ke BAB I, II, VII, dan IX Laporan Audit Kinerja Keuangan.`
+                    );
+                  }}
+                />
+
                 <button
                   type="button"
                   onClick={handleResyncSystemMetrics}

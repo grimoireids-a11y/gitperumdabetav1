@@ -8,6 +8,10 @@ import dotenv from 'dotenv';
 
 import { handleParseFinanceReportAction } from './api/gemini/parse-finance-report';
 import { handleParseLegalProductAction } from './api/gemini/parse-legal-product';
+import {
+  handleAuditLegalAssistAction,
+  handleLegalReviewAction,
+} from './api/gemini/legal-ai';
 
 dotenv.config();
 
@@ -196,25 +200,35 @@ Prinsip utama:
 2. Bersikap objektif, konstruktif, dan solutif (mitra strategis manajemen).
 3. Gunakan Bahasa Indonesia baku, elegan, berwibawa, dan tepat guna.`;
 
+      const legalRefsSummary = Array.isArray(payload.legalCorpus) && payload.legalCorpus.length > 0
+        ? `\n\nREFERENSI PRODUK HUKUM, PEDOMAN & SOP YANG TERINPUT DI APLIKASI (WAJIB DIKAITKAN & DIKUTIP NOMOR/JUDULNYA JIKA RELEVAN):\n${payload.legalCorpus
+            .slice(0, 35)
+            .map(
+              (c: any, idx: number) =>
+                `${idx + 1}. [${c.categoryLabel || c.category || 'Produk Hukum'}] ${c.docNumber || ''} (${c.year || ''}) - ${c.title || ''}${c.excerpt ? ` | Cuplikan: ${String(c.excerpt).slice(0, 360)}` : ''}`
+            )
+            .join('\n')}`
+        : '';
+
       if (action === 'formulate_5c') {
-        prompt = `Rumuskan analisis temuan audit 5C (Condition, Criteria, Cause, Consequence, Corrective Action) berdasarkan fakta: ${payload.facts || payload.title || ''} pada unit ${payload.unitName || ''}.`;
+        prompt = `Rumuskan analisis temuan audit 5C (Condition, Criteria, Cause, Consequence, Corrective Action) berdasarkan fakta: ${payload.facts || payload.title || ''} pada unit ${payload.unitName || ''}.${legalRefsSummary}`;
       } else if (action === 'suggest_mitigation') {
-        prompt = `Berikan rencana mitigasi risiko komprehensif untuk risiko: ${payload.event || ''} pada ${payload.unitName || ''} dengan skor inherent ${payload.inherentScore || ''}.`;
+        prompt = `Berikan rencana mitigasi risiko komprehensif untuk risiko: ${payload.event || ''} pada ${payload.unitName || ''} dengan skor inherent ${payload.inherentScore || ''}.${legalRefsSummary}`;
       } else if (action === 'fraud_red_flags') {
-        prompt = `Berikan indikasi red flags dan panduan pengumpulan bukti audit investigatif untuk kasus: ${payload.suspectedModus || ''} pada ${payload.unitName || ''}.`;
+        prompt = `Berikan indikasi red flags dan panduan pengumpulan bukti audit investigatif untuk kasus: ${payload.suspectedModus || ''} pada ${payload.unitName || ''}.${legalRefsSummary}`;
       } else if (action === 'generate_lha_draft') {
-        prompt = `Susun draf Laporan Hasil Audit (LHA) lengkap berformat JSON untuk penugasan ${payload.assignment?.objectName || ''} (${payload.assignment?.unitName || ''}). Kembalikan persis JSON dengan key: executiveSummary, backgroundAndBasis, auditScope, generalOverview, internalControlEvaluation, keyFindingsSummary, auditOpinion, overallConclusion, strategicRecommendations, managementCommitment.`;
+        prompt = `Susun draf Laporan Hasil Audit (LHA) lengkap berformat JSON untuk penugasan ${payload.assignment?.objectName || ''} (${payload.assignment?.unitName || ''}). Kaitkan dasar hukum, evaluasi pengendalian, kriteria temuan, dan rekomendasi secara eksplisit dengan Produk Hukum, Pedoman, dan SOP yang telah diinput di aplikasi. Kembalikan persis JSON dengan key: executiveSummary, backgroundAndBasis, auditScope, generalOverview, internalControlEvaluation, keyFindingsSummary, auditOpinion, overallConclusion, strategicRecommendations, managementCommitment.${legalRefsSummary}`;
       } else if (action === 'assist_lha_section') {
-        prompt = `Sempurnakan narasi untuk bagian "${payload.sectionName}" pada LHA Perumda Tirta Saiyo dengan arahan: ${payload.userPrompt || ''}. Teks draf: ${payload.currentContent || ''}.`;
+        prompt = `Sempurnakan narasi untuk bagian "${payload.sectionName}" pada LHA Perumda Tirta Saiyo dengan arahan: ${payload.userPrompt || ''}. Kaitkan dengan peraturan, pedoman, dan SOP internal yang relevan. Teks draf: ${payload.currentContent || ''}.${legalRefsSummary}`;
       } else if (action === 'analyze_bpkp_assessment') {
-        prompt = `Lakukan analisis diagnostik BPKP atas hasil Self Assessment Kinerja BUMD Air Minum Tirta Saiyo Tahun ${payload.year || 2026} (Skor: ${payload.kinerjaScore}, Predikat: ${payload.kinerjaCategory}, SPIP: ${payload.spipMaturityScore}). Kembalikan persis JSON dengan key: executiveSummary, strengthsAndAchievements, gapAnalysisAndWeaknesses, strategicRecommendations, spipRoadmap.`;
+        prompt = `Lakukan analisis diagnostik BPKP atas hasil Self Assessment Kinerja BUMD Air Minum Tirta Saiyo Tahun ${payload.year || 2026} (Skor: ${payload.kinerjaScore}, Predikat: ${payload.kinerjaCategory}, SPIP: ${payload.spipMaturityScore}). Kembalikan persis JSON dengan key: executiveSummary, strengthsAndAchievements, gapAnalysisAndWeaknesses, strategicRecommendations, spipRoadmap.${legalRefsSummary}`;
       } else {
-        prompt = payload.customPrompt || 'Berikan panduan pengawasan intern untuk BUMD Air Minum.';
+        prompt = `${payload.customPrompt || 'Berikan panduan pengawasan intern untuk BUMD Air Minum.'}${legalRefsSummary}`;
       }
 
       try {
         const timeoutPromise = new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('Gemini API timeout')), 3500)
+          setTimeout(() => reject(new Error('Gemini API timeout')), 35000)
         );
 
         const geminiPromise = ai.models.generateContent({
@@ -265,6 +279,32 @@ app.post('/api/gemini/parse-legal-product', async (req: Request, res: Response) 
     console.error('Unhandled Express parse-legal-product error:', err);
     return res.status(500).json({
       error: err?.message || 'Terjadi kesalahan server saat mengonversi produk hukum.',
+    });
+  }
+});
+
+// AI Legal Review Route: Automated Legal Compliance & Cross-Reference Review
+app.post('/api/gemini/legal-review', async (req: Request, res: Response) => {
+  try {
+    const result = await handleLegalReviewAction(req.body, ai);
+    return res.status(result.status).json(result.json);
+  } catch (err: any) {
+    console.error('Unhandled Express legal-review error:', err);
+    return res.status(500).json({
+      error: err?.message || 'Terjadi kesalahan server saat menjalankan reviu produk hukum AI.',
+    });
+  }
+});
+
+// AI Audit Legal Cross-Reference Route: Link Audit Reports with Legal Products, Guidelines & SOPs
+app.post('/api/gemini/audit-legal-assist', async (req: Request, res: Response) => {
+  try {
+    const result = await handleAuditLegalAssistAction(req.body, ai);
+    return res.status(result.status).json(result.json);
+  } catch (err: any) {
+    console.error('Unhandled Express audit-legal-assist error:', err);
+    return res.status(500).json({
+      error: err?.message || 'Terjadi kesalahan server saat menganalisis keterkaitan produk hukum pada laporan audit.',
     });
   }
 });

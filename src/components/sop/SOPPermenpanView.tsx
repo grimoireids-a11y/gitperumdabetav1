@@ -1,6 +1,7 @@
 import React, { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { SOPDocument, SOPStep, SOPSymbolType } from '../../types/sop';
 import { computeTotalDurationSummary } from '../../lib/sopEngine';
+import { HighlightCounter, highlightQueryInText } from '../../lib/textHighlight';
 
 interface SOPPermenpanViewProps {
   sop: SOPDocument;
@@ -8,6 +9,8 @@ interface SOPPermenpanViewProps {
   showIdentitySection?: boolean;
   showFlowchartSection?: boolean;
   showDistributionSection?: boolean;
+  highlightQuery?: string;
+  activeMatchIndex?: number;
 }
 
 const DEFAULT_ACTOR_COL_WIDTH = 86;
@@ -112,11 +115,19 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
   showIdentitySection = true,
   showFlowchartSection = true,
   showDistributionSection = true,
+  highlightQuery,
+  activeMatchIndex,
 }) => {
   const uid = useId().replace(/:/g, '');
   const arrowDefaultId = `sop-arrow-default-${uid}`;
   const arrowYesId = `sop-arrow-yes-${uid}`;
   const arrowNoId = `sop-arrow-no-${uid}`;
+  const hlCounter: HighlightCounter = { current: 0 };
+  const activeQuery = (highlightQuery || '').trim();
+  const hl = (val?: string) =>
+    activeQuery
+      ? highlightQueryInText(val || '', activeQuery, hlCounter, activeMatchIndex)
+      : val || '';
   const sortedActors = useMemo(
     () => [...(sop.actors || [])].sort((a, b) => a.order - b.order),
     [sop.actors]
@@ -580,7 +591,7 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
                   Nama SOP
                 </div>
                 <div className="col-span-8 px-3 py-2 font-bold text-slate-900 text-[13px] leading-snug">
-                  {sop.title}
+                  {hl(sop.title)}
                 </div>
               </div>
             </div>
@@ -591,7 +602,7 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
               <span className="font-bold uppercase text-[10px] text-slate-600 mr-2">
                 Tujuan SOP:
               </span>
-              <span className="text-slate-800">{sop.summaryObjective}</span>
+              <span className="text-slate-800">{hl(sop.summaryObjective)}</span>
             </div>
           )}
 
@@ -605,7 +616,7 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
                 </div>
                 <ol className="list-decimal pl-4 space-y-1 text-slate-700 leading-relaxed">
                   {(sop.legalBasis || []).map((item, i) => (
-                    <li key={i}>{item}</li>
+                    <li key={i}>{hl(item)}</li>
                   ))}
                 </ol>
               </div>
@@ -615,7 +626,7 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
                 </div>
                 <ul className="list-disc pl-4 space-y-1 text-slate-700 leading-relaxed">
                   {(sop.relatedSops || []).map((item, i) => (
-                    <li key={i}>{item}</li>
+                    <li key={i}>{hl(item)}</li>
                   ))}
                 </ul>
               </div>
@@ -623,7 +634,7 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
                 <div className="font-bold uppercase text-[11px] text-slate-900 mb-1.5">
                   5. Peringatan
                 </div>
-                <p className="text-slate-700 leading-relaxed">{sop.warnings || '-'}</p>
+                <p className="text-slate-700 leading-relaxed">{hl(sop.warnings || '-')}</p>
               </div>
             </div>
 
@@ -635,7 +646,7 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
                 </div>
                 <ol className="list-decimal pl-4 space-y-1 text-slate-700 leading-relaxed">
                   {(sop.executorQualifications || []).map((item, i) => (
-                    <li key={i}>{item}</li>
+                    <li key={i}>{hl(item)}</li>
                   ))}
                 </ol>
               </div>
@@ -645,7 +656,7 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
                 </div>
                 <ul className="list-disc pl-4 space-y-1 text-slate-700 leading-relaxed">
                   {(sop.equipmentAndTools || []).map((item, i) => (
-                    <li key={i}>{item}</li>
+                    <li key={i}>{hl(item)}</li>
                   ))}
                 </ul>
               </div>
@@ -653,7 +664,7 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
                 <div className="font-bold uppercase text-[11px] text-slate-900 mb-1.5">
                   6. Pencatatan dan Pendataan
                 </div>
-                <p className="text-slate-700 leading-relaxed">{sop.recordingAndFiling || '-'}</p>
+                <p className="text-slate-700 leading-relaxed">{hl(sop.recordingAndFiling || '-')}</p>
               </div>
             </div>
           </div>
@@ -812,7 +823,7 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
                           compactForPrint ? 'text-[10.5px]' : 'min-w-[220px] max-w-[270px] leading-relaxed'
                         }`}
                       >
-                        {step.activity}
+                        {hl(step.activity)}
                       </td>
 
                       {/* Kolom Pelaksana: render overlay SVG di sel kolom pertama pelaksana */}
@@ -886,16 +897,16 @@ export const SOPPermenpanView: React.FC<SOPPermenpanViewProps> = ({
                       ))}
 
                       <td className="border-b border-r border-slate-300 px-1.5 py-2 text-slate-700 leading-snug text-[10.5px] break-words">
-                        {step.mutuBaku?.kelengkapan || '-'}
+                        {hl(step.mutuBaku?.kelengkapan || '-')}
                       </td>
                       <td className="border-b border-r border-slate-300 px-1.5 py-2 text-center font-medium tabular-nums text-slate-800 text-[10.5px] break-words">
-                        {step.mutuBaku?.waktu || '-'}
+                        {hl(step.mutuBaku?.waktu || '-')}
                       </td>
                       <td className="border-b border-r border-slate-300 px-1.5 py-2 text-slate-700 leading-snug text-[10.5px] break-words">
-                        {step.mutuBaku?.output || '-'}
+                        {hl(step.mutuBaku?.output || '-')}
                       </td>
                       <td className="border-b border-slate-300 px-1.5 py-2 text-slate-600 leading-snug text-[10px] break-words">
-                        {step.notes || '-'}
+                        {hl(step.notes || '-')}
                       </td>
                     </tr>
                   ))}

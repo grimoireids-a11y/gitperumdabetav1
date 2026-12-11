@@ -539,6 +539,28 @@ export interface Investigation {
   createdAt: string;
 }
 
+export interface RegulationRiskClause {
+  clauseRef: string;
+  riskLevel: 'Tinggi' | 'Sedang' | 'Rendah';
+  issue: string;
+  legalImpact: string;
+  suggestedRevision: string;
+}
+
+export interface RegulationCrossReference {
+  refDocId: string;
+  refDocNumber: string;
+  refDocTitle: string;
+  refCategory: string;
+  relationType:
+    | 'Dasar Hukum / Selaras'
+    | 'Tumpang Tindih / Duplikasi'
+    | 'Potensi Bertentangan'
+    | 'Perlu Diselaraskan / Turunan'
+    | 'Rujukan SOP Terkait';
+  analysisNote: string;
+}
+
 export interface Regulation {
   id: string;
   title: string;
@@ -549,6 +571,25 @@ export interface Regulation {
   riskArticles: string;
   recommendation: string;
   status: 'Berlaku' | 'Dalam Review' | 'Dicabut';
+  // Enhanced AI & Manual Review fields (linked to Produk Hukum & SOP)
+  reviewMode?: 'AI' | 'MANUAL' | 'HYBRID';
+  linkedLegalProductId?: string;
+  linkedLegalProductCategory?: string;
+  linkedSourceType?: 'LEGAL_PRODUCT' | 'SOP' | 'MANUAL';
+  complianceScore?: number;
+  complianceVerdict?:
+    | 'Selaras & Memadai'
+    | 'Perlu Penyesuaian Minor'
+    | 'Perlu Revisi Substansial'
+    | 'Berpotensi Bertentangan';
+  executiveSummary?: string;
+  hierarchyAnalysis?: string;
+  spipNotes?: string;
+  riskClauseItems?: RegulationRiskClause[];
+  crossReferences?: RegulationCrossReference[];
+  reviewedBy?: string;
+  reviewedAt?: string;
+  aiModel?: string;
 }
 
 export interface OfficialSignatory {

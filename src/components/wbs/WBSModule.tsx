@@ -43,6 +43,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useRolePermissions } from '../../context/RolePermissionsContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
 import { useAppBranding } from '../../context/AppBrandingContext';
+import { AuditLegalAiCrossRefPanel } from '../audit/AuditLegalAiCrossRefPanel';
 import {
   Finding,
   FindingRiskLevel,
@@ -3010,7 +3011,7 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
             onSubmit={(e) => handleSaveResult(e, false)}
             className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden"
           >
-            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+            <div className="px-6 py-4 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-bold">
                   {editingResult ? 'Edit Laporan Hasil WBS (LHWBS)' : 'Susun Laporan Hasil WBS (LHWBS)'}
@@ -3019,9 +3020,79 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
                   Dapat langsung diterbitkan dan dikonversi otomatis menjadi Temuan Audit 5C &amp; Rekomendasi SPI.
                 </p>
               </div>
-              <button type="button" onClick={() => setIsResultModalOpen(false)}>
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-2">
+                <AuditLegalAiCrossRefPanel
+                  reportType="WBS_RESULT"
+                  reportTitle={resTitle || 'Laporan Hasil Pemeriksaan WBS (LHWBS)'}
+                  reportNumber={resNumber}
+                  unitName={
+                    reports.find((r) => r.id === resReportId)?.reportedUnitName || ''
+                  }
+                  contextSummary={[
+                    `Kesimpulan Pembuktian: ${resProofConclusion} | Risiko: ${resRiskLevel} | Potensi Kerugian: Rp ${resPotentialLoss.toLocaleString('id-ID')}`,
+                    `Ringkasan Eksekutif: ${resExecSummary}`,
+                    `Fakta Pemeriksaan: ${resFacts}`,
+                    `Kategori Aduan: ${reports.find((r) => r.id === resReportId)?.category || '-'}`,
+                    `Uraian Aduan: ${reports.find((r) => r.id === resReportId)?.chronology || '-'}`,
+                  ]
+                    .filter(Boolean)
+                    .join('\n')}
+                  findingsSummary={[
+                    `Condition: ${resCondition}`,
+                    `Criteria Saat Ini: ${resCriteria}`,
+                    `Cause: ${resCause}`,
+                    `Consequence: ${resConsequence}`,
+                  ]
+                    .filter(Boolean)
+                    .join('\n')}
+                  buttonLabel="AI Produk Hukum & SOP"
+                  buttonVariant="secondary"
+                  legalBasisLabel="2. Criteria (SOP/Aturan)"
+                  analysisLabel="Fakta & Analisis WBS"
+                  executiveSummaryLabel="Ringkasan Eksekutif"
+                  recommendationsLabel="5. Rekomendasi (Corrective Action)"
+                  onApplyLegalBasis={(text) =>
+                    setResCriteria((prev) => (prev.trim() ? `${prev.trim()}\n\n${text}` : text))
+                  }
+                  onApplyAnalysis={(text) =>
+                    setResFacts((prev) => (prev.trim() ? `${prev.trim()}\n\n${text}` : text))
+                  }
+                  onApplyExecutiveSummary={(text) =>
+                    setResExecSummary((prev) =>
+                      prev.trim() ? `${prev.trim()}\n\n${text}` : text
+                    )
+                  }
+                  onApplyRecommendations={(text) =>
+                    setResRecText((prev) => (prev.trim() ? `${prev.trim()}\n\n${text}` : text))
+                  }
+                  onApplyAll={(payload) => {
+                    setResCriteria((prev) =>
+                      prev.trim()
+                        ? `${prev.trim()}\n\n${payload.legalBasisNarrative}`
+                        : payload.legalBasisNarrative
+                    );
+                    const analysisWithMatrix = `${payload.enrichedAnalysis}${
+                      payload.complianceMatrixText ? `\n\n${payload.complianceMatrixText}` : ''
+                    }`;
+                    setResFacts((prev) =>
+                      prev.trim() ? `${prev.trim()}\n\n${analysisWithMatrix}` : analysisWithMatrix
+                    );
+                    setResExecSummary((prev) =>
+                      prev.trim()
+                        ? `${prev.trim()}\n\n${payload.executiveSummaryAddition}`
+                        : payload.executiveSummaryAddition
+                    );
+                    setResRecText((prev) =>
+                      prev.trim()
+                        ? `${prev.trim()}\n\n${payload.strategicRecommendations}`
+                        : payload.strategicRecommendations
+                    );
+                  }}
+                />
+                <button type="button" onClick={() => setIsResultModalOpen(false)}>
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             <div className="flex-1 overflow-y-auto p-6 space-y-4 text-xs">

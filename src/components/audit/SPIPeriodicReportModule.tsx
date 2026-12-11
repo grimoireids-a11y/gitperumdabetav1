@@ -49,6 +49,7 @@ import { formatPkptExecutionSchedule } from '../../lib/featureCatalog';
 import { formatRupiahId } from '../../lib/riskAnalytics';
 import { downloadSpiPeriodicReportPdf } from '../../lib/spiPeriodicReportPdfGenerator';
 import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
+import { AuditLegalAiCrossRefPanel } from './AuditLegalAiCrossRefPanel';
 import { INITIAL_OFFICIALS } from '../../data/initialData';
 
 type PeriodicSectionKey = 'all' | 'identitas' | 'bab1' | 'bab2' | 'bab3' | 'bab4' | 'bab5' | 'bab6';
@@ -655,6 +656,86 @@ export const SPIPeriodicReportModule: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2">
             {canEdit && (
               <>
+                <AuditLegalAiCrossRefPanel
+                  reportType="SPI_PERIODIC"
+                  reportTitle={
+                    reportTitle || `Laporan Kinerja SPI ${periodType} ${analytics.periodLabel}`
+                  }
+                  reportNumber={reportNumber}
+                  periodLabel={analytics.periodLabel}
+                  contextSummary={[
+                    `Periode: ${analytics.periodLabel} (${periodType})`,
+                    `Realisasi PKPT: ${analytics.pkptItems.length} program`,
+                    `SPT: ${analytics.assignments.length}, KKA: ${analytics.workPapers.length}, LHA: ${analytics.auditReports.length}`,
+                    `Temuan 5C: ${analytics.findings.length}, Rekomendasi: ${analytics.recommendations.length}`,
+                    `Investigasi: ${analytics.investigations.length}, WBS: ${analytics.wbsReports.length}`,
+                    `Ringkasan Eksekutif: ${executiveSummary.slice(0, 700)}`,
+                    `Bab Kepatuhan/Regulasi: ${investigationAndComplianceSummary.slice(0, 700)}`,
+                  ].join('\n')}
+                  findingsSummary={analytics.findings
+                    .slice(0, 12)
+                    .map(
+                      (f, i) =>
+                        `${i + 1}. [${f.riskLevel}] ${f.unitName} — ${f.title} (${f.status})`
+                    )
+                    .join('\n')}
+                  buttonLabel="AI Produk Hukum & SOP"
+                  buttonVariant="primary"
+                  legalBasisLabel="BAB V (Regulasi & Kepatuhan)"
+                  analysisLabel="BAB V (Analisis Kepatuhan)"
+                  executiveSummaryLabel="BAB I (Ringkasan Eksekutif)"
+                  recommendationsLabel="BAB VI (Rekomendasi)"
+                  onApplyLegalBasis={(text) => {
+                    setInvestigationAndComplianceSummary((prev) =>
+                      prev.trim() ? `${prev.trim()}\n\n${text}` : text
+                    );
+                    setNotice('Dasar hukum Produk Hukum & SOP ditambahkan ke BAB V Laporan SPI.');
+                  }}
+                  onApplyAnalysis={(text) => {
+                    setInvestigationAndComplianceSummary((prev) =>
+                      prev.trim() ? `${prev.trim()}\n\n${text}` : text
+                    );
+                    setNotice('Analisis kepatuhan Produk Hukum & SOP diterapkan ke BAB V Laporan SPI.');
+                  }}
+                  onApplyExecutiveSummary={(text) => {
+                    setExecutiveSummary((prev) =>
+                      prev.trim() ? `${prev.trim()}\n\n${text}` : text
+                    );
+                    setNotice('Paragraf kepatuhan ditambahkan ke BAB I Ringkasan Eksekutif.');
+                  }}
+                  onApplyRecommendations={(text) => {
+                    setConstraintsAndRecommendations((prev) =>
+                      prev.trim() ? `${prev.trim()}\n\n${text}` : text
+                    );
+                    setNotice('Rekomendasi berbasis Produk Hukum & SOP diterapkan ke BAB VI.');
+                  }}
+                  onApplyAll={(payload) => {
+                    setExecutiveSummary((prev) =>
+                      prev.trim()
+                        ? `${prev.trim()}\n\n${payload.executiveSummaryAddition}`
+                        : payload.executiveSummaryAddition
+                    );
+                    const bab5Addition = [
+                      payload.legalBasisNarrative,
+                      payload.enrichedAnalysis,
+                      payload.complianceMatrixText,
+                    ]
+                      .filter(Boolean)
+                      .join('\n\n');
+                    setInvestigationAndComplianceSummary((prev) =>
+                      prev.trim() ? `${prev.trim()}\n\n${bab5Addition}` : bab5Addition
+                    );
+                    setConstraintsAndRecommendations((prev) =>
+                      prev.trim()
+                        ? `${prev.trim()}\n\n${payload.strategicRecommendations}`
+                        : payload.strategicRecommendations
+                    );
+                    setNotice(
+                      `Analisis AI Produk Hukum & SOP (${payload.result.citedDocCount} dokumen terkait) berhasil diterapkan ke Laporan SPI Periodik.`
+                    );
+                  }}
+                />
+
                 <button
                   type="button"
                   onClick={handleSyncNarratives}

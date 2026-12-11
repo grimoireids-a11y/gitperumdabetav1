@@ -9,31 +9,57 @@ import {
   buildLegalBodySegments,
   unwrapLegalParagraphText,
 } from '../../lib/legalTableParser';
+import { HighlightCounter, highlightQueryInText } from '../../lib/textHighlight';
 
 interface LegalProductDocumentViewProps {
   docItem: LegalProductDocument;
   showKop?: boolean;
   kopMode?: 'digital' | 'manual';
   kopSpacingCm?: number;
+  highlightQuery?: string;
+  activeMatchIndex?: number;
 }
 
-function renderInlineItalics(text: string): React.ReactNode {
+interface HighlightCtx {
+  query?: string;
+  counter: HighlightCounter;
+  activeMatchIndex?: number;
+}
+
+function renderInlineItalics(text: string, hl?: HighlightCtx): React.ReactNode {
   const parts = text.split(/(\*[^*\n]+\*)/g);
-  if (parts.length === 1) return text;
+  if (parts.length === 1) {
+    return hl?.query
+      ? highlightQueryInText(text, hl.query, hl.counter, hl.activeMatchIndex)
+      : text;
+  }
   return parts.map((part, idx) => {
     if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
-      return <em key={idx}>{part.slice(1, -1)}</em>;
+      const inner = part.slice(1, -1);
+      return (
+        <em key={idx}>
+          {hl?.query
+            ? highlightQueryInText(inner, hl.query, hl.counter, hl.activeMatchIndex)
+            : inner}
+        </em>
+      );
     }
-    return <React.Fragment key={idx}>{part}</React.Fragment>;
+    return (
+      <React.Fragment key={idx}>
+        {hl?.query
+          ? highlightQueryInText(part, hl.query, hl.counter, hl.activeMatchIndex)
+          : part}
+      </React.Fragment>
+    );
   });
 }
 
-function renderMultilineCell(text: string): React.ReactNode {
+function renderMultilineCell(text: string, hl?: HighlightCtx): React.ReactNode {
   const cellLines = String(text || '').split('\n');
   return cellLines.map((line, idx) => (
     <React.Fragment key={idx}>
       {idx > 0 && <br />}
-      {renderInlineItalics(line)}
+      {renderInlineItalics(line, hl)}
     </React.Fragment>
   ));
 }
@@ -42,11 +68,12 @@ const LegalContentTableBlock: React.FC<{
   caption?: string;
   headers: string[];
   rows: LegalTableRow[];
-}> = ({ caption, headers, rows }) => (
+  hl?: HighlightCtx;
+}> = ({ caption, headers, rows, hl }) => (
   <div className="my-2.5 overflow-x-auto">
     {caption && (
       <div className="text-[11.5px] font-semibold text-center mb-1.5">
-        {renderInlineItalics(caption)}
+        {renderInlineItalics(caption, hl)}
       </div>
     )}
     <table className="w-full border-collapse border border-black text-[11.5px] leading-[1.45] text-black">
@@ -57,7 +84,7 @@ const LegalContentTableBlock: React.FC<{
               key={idx}
               className="border border-black px-2.5 py-2 font-bold text-center align-middle bg-slate-50/60 print:bg-transparent"
             >
-              {renderMultilineCell(header)}
+              {renderMultilineCell(header, hl)}
             </th>
           ))}
         </tr>
@@ -72,7 +99,7 @@ const LegalContentTableBlock: React.FC<{
                   key={cIdx}
                   className="border border-black px-2.5 py-2 text-left align-top break-words"
                 >
-                  {renderMultilineCell(val)}
+                  {renderMultilineCell(val, hl)}
                 </td>
               );
             })}
@@ -83,7 +110,7 @@ const LegalContentTableBlock: React.FC<{
   </div>
 );
 
-function renderFormattedTextLines(bodyText: string) {
+function renderFormattedTextLines(bodyText: string, hl?: HighlightCtx) {
   const unwrappedText = unwrapLegalParagraphText(bodyText);
   const lines = unwrappedText
     .split('\n')
@@ -103,7 +130,7 @@ function renderFormattedTextLines(bodyText: string) {
           afterColonLetter = false;
           return (
             <div key={idx} className="text-center font-medium pt-2 pb-0.5 leading-snug">
-              {bracketHeaderMatch[1]}
+              {renderInlineItalics(bracketHeaderMatch[1], hl)}
             </div>
           );
         }
@@ -119,7 +146,7 @@ function renderFormattedTextLines(bodyText: string) {
           afterColonLetter = false;
           return (
             <div key={idx} className="text-center font-medium pt-2 pb-0.5 leading-snug">
-              {trimmed}
+              {renderInlineItalics(trimmed, hl)}
             </div>
           );
         }
@@ -128,7 +155,7 @@ function renderFormattedTextLines(bodyText: string) {
           afterColonLetter = false;
           return (
             <div key={idx} className="font-semibold pt-2 text-left">
-              {trimmed}
+              {renderInlineItalics(trimmed, hl)}
             </div>
           );
         }
@@ -137,7 +164,7 @@ function renderFormattedTextLines(bodyText: string) {
           afterColonLetter = false;
           return (
             <div key={idx} className="font-semibold pt-1 text-left">
-              {trimmed}
+              {renderInlineItalics(trimmed, hl)}
             </div>
           );
         }
@@ -149,7 +176,7 @@ function renderFormattedTextLines(bodyText: string) {
           return (
             <div key={idx} className="flex items-start gap-2.5">
               <span className="w-7 shrink-0 text-left tabular-nums">{ayatMatch[1]}</span>
-              <span className="flex-1 text-justify">{renderInlineItalics(ayatMatch[2])}</span>
+              <span className="flex-1 text-justify">{renderInlineItalics(ayatMatch[2], hl)}</span>
             </div>
           );
         }
@@ -161,7 +188,7 @@ function renderFormattedTextLines(bodyText: string) {
           return (
             <div key={idx} className="flex items-start gap-2 pl-7">
               <span className="w-5 shrink-0">{letterMatch[1]}</span>
-              <span className="flex-1 text-justify">{renderInlineItalics(letterMatch[2])}</span>
+              <span className="flex-1 text-justify">{renderInlineItalics(letterMatch[2], hl)}</span>
             </div>
           );
         }
@@ -177,7 +204,7 @@ function renderFormattedTextLines(bodyText: string) {
               className={`flex items-start gap-2 ${isParenSubNum ? 'pl-12' : 'pl-3'}`}
             >
               <span className="w-6 shrink-0 tabular-nums">{numMatch[1]}</span>
-              <span className="flex-1 text-justify">{renderInlineItalics(numMatch[2])}</span>
+              <span className="flex-1 text-justify">{renderInlineItalics(numMatch[2], hl)}</span>
             </div>
           );
         }
@@ -189,7 +216,7 @@ function renderFormattedTextLines(bodyText: string) {
           return (
             <div key={idx} className="flex items-start gap-2 pl-7">
               <span className="w-4 shrink-0">•</span>
-              <span className="flex-1 text-justify">{renderInlineItalics(bulletMatch[2])}</span>
+              <span className="flex-1 text-justify">{renderInlineItalics(bulletMatch[2], hl)}</span>
             </div>
           );
         }
@@ -197,7 +224,7 @@ function renderFormattedTextLines(bodyText: string) {
         afterColonLetter = false;
         return (
           <p key={idx} className="text-justify">
-            {renderInlineItalics(trimmed)}
+            {renderInlineItalics(trimmed, hl)}
           </p>
         );
       })}
@@ -205,7 +232,11 @@ function renderFormattedTextLines(bodyText: string) {
   );
 }
 
-function renderFormattedLegalLines(bodyText: string, tables?: LegalContentTable[]) {
+function renderFormattedLegalLines(
+  bodyText: string,
+  tables?: LegalContentTable[],
+  hl?: HighlightCtx
+) {
   const segments = buildLegalBodySegments(bodyText, tables);
   if (segments.length === 0) return null;
 
@@ -218,10 +249,11 @@ function renderFormattedLegalLines(bodyText: string, tables?: LegalContentTable[
             caption={seg.caption}
             headers={seg.headers}
             rows={seg.rows}
+            hl={hl}
           />
         ) : (
           <React.Fragment key={`txt-${idx}`}>
-            {renderFormattedTextLines(seg.text)}
+            {renderFormattedTextLines(seg.text, hl)}
           </React.Fragment>
         )
       )}
@@ -262,9 +294,18 @@ export const LegalProductDocumentView: React.FC<LegalProductDocumentViewProps> =
   showKop = true,
   kopMode = 'digital',
   kopSpacingCm = 3.2,
+  highlightQuery,
+  activeMatchIndex,
 }) => {
   const { branding } = useAppBranding();
   const rightLogo = docItem.rightLogoUrl || (branding.logoType === 'image' ? branding.logoUrl : '');
+  const hlCtx: HighlightCtx | undefined = highlightQuery?.trim()
+    ? { query: highlightQuery.trim(), counter: { current: 0 }, activeMatchIndex }
+    : undefined;
+  const hl = (val?: string) =>
+    hlCtx
+      ? highlightQueryInText(val || '', hlCtx.query, hlCtx.counter, hlCtx.activeMatchIndex)
+      : val || '';
 
   if (docItem.structureMode === 'TEKS_ASLI') {
     const margins = docItem.pageMargins || {};
@@ -289,7 +330,7 @@ export const LegalProductDocumentView: React.FC<LegalProductDocumentViewProps> =
           className="text-[12.5px] leading-[1.6] whitespace-pre-wrap break-words"
           style={{ tabSize: 4 }}
         >
-          {textContent}
+          {hl(textContent)}
         </div>
       </div>
     );
@@ -361,14 +402,14 @@ export const LegalProductDocumentView: React.FC<LegalProductDocumentViewProps> =
 
         {/* BLOK JUDUL NASKAH */}
         <div className="text-center space-y-1.5 pt-1 text-[13px] leading-snug">
-          <div className="uppercase">{docItem.documentHeading}</div>
-          <div className="uppercase">{docItem.institutionTitleLine}</div>
-          <div className="uppercase pt-1">{docItem.numberLineDisplay}</div>
+          <div className="uppercase">{hl(docItem.documentHeading)}</div>
+          <div className="uppercase">{hl(docItem.institutionTitleLine)}</div>
+          <div className="uppercase pt-1">{hl(docItem.numberLineDisplay)}</div>
           <div className="uppercase pt-2">TENTANG</div>
           <div className="uppercase pt-1 font-semibold max-w-xl mx-auto">
-            {docItem.titleSubject}
+            {hl(docItem.titleSubject)}
           </div>
-          <div className="uppercase pt-3">{docItem.enactingOfficerHeading}</div>
+          <div className="uppercase pt-3">{hl(docItem.enactingOfficerHeading)}</div>
         </div>
 
         {/* KONSIDERANS: MENIMBANG, MENGINGAT, MEMPERHATIKAN */}
@@ -381,7 +422,7 @@ export const LegalProductDocumentView: React.FC<LegalProductDocumentViewProps> =
               {(docItem.menimbang || []).map((item, idx) => (
                 <div key={idx} className="flex items-start gap-2">
                   <span className="w-5 shrink-0">{letters[idx] || `${idx + 1}`}.</span>
-                  <span className="flex-1 text-justify">{unwrapLegalParagraphText(item)}</span>
+                  <span className="flex-1 text-justify">{hl(unwrapLegalParagraphText(item))}</span>
                 </div>
               ))}
             </div>
@@ -395,7 +436,7 @@ export const LegalProductDocumentView: React.FC<LegalProductDocumentViewProps> =
               {(docItem.mengingat || []).map((item, idx) => (
                 <div key={idx} className="flex items-start gap-2">
                   <span className="w-5 shrink-0 tabular-nums">{idx + 1}.</span>
-                  <span className="flex-1 text-justify">{unwrapLegalParagraphText(item)}</span>
+                  <span className="flex-1 text-justify">{hl(unwrapLegalParagraphText(item))}</span>
                 </div>
               ))}
             </div>
@@ -410,7 +451,7 @@ export const LegalProductDocumentView: React.FC<LegalProductDocumentViewProps> =
                 {docItem.memperhatikan.map((item, idx) => (
                   <div key={idx} className="flex items-start gap-2">
                     <span className="w-5 shrink-0 tabular-nums">{idx + 1}.</span>
-                    <span className="flex-1 text-justify">{unwrapLegalParagraphText(item)}</span>
+                    <span className="flex-1 text-justify">{hl(unwrapLegalParagraphText(item))}</span>
                   </div>
                 ))}
               </div>
@@ -424,7 +465,7 @@ export const LegalProductDocumentView: React.FC<LegalProductDocumentViewProps> =
           <div className="flex items-start gap-2">
             <div className="w-28 shrink-0">Menetapkan</div>
             <div className="w-3 shrink-0">:</div>
-            <div className="flex-1 text-justify uppercase">{docItem.menetapkanText}</div>
+            <div className="flex-1 text-justify uppercase">{hl(docItem.menetapkanText)}</div>
           </div>
         </div>
 
@@ -434,10 +475,10 @@ export const LegalProductDocumentView: React.FC<LegalProductDocumentViewProps> =
             {(docItem.chapters || []).map((bab) => (
               <section key={bab.id} className="space-y-4">
                 <div className="text-center leading-snug pt-2">
-                  <div className="text-[13px] uppercase">BAB {bab.babNumber}</div>
-                  <div className="text-[13px] uppercase font-semibold">{bab.babTitle}</div>
+                  <div className="text-[13px] uppercase">BAB {hl(bab.babNumber)}</div>
+                  <div className="text-[13px] uppercase font-semibold">{hl(bab.babTitle)}</div>
                   {bab.bagianLabel && (
-                    <div className="text-[12.5px] mt-2">{bab.bagianLabel}</div>
+                    <div className="text-[12.5px] mt-2">{hl(bab.bagianLabel)}</div>
                   )}
                 </div>
 
@@ -445,10 +486,10 @@ export const LegalProductDocumentView: React.FC<LegalProductDocumentViewProps> =
                   {(bab.pasals || []).map((pasal) => (
                     <div key={pasal.id} className="space-y-2">
                       <div className="text-center text-[12.5px] font-medium">
-                        Pasal {pasal.pasalNumber}
-                        {pasal.pasalTitle ? ` — ${pasal.pasalTitle}` : ''}
+                        Pasal {hl(pasal.pasalNumber)}
+                        {pasal.pasalTitle ? <> — {hl(pasal.pasalTitle)}</> : ''}
                       </div>
-                      {renderFormattedLegalLines(pasal.bodyText, pasal.tables)}
+                      {renderFormattedLegalLines(pasal.bodyText, pasal.tables, hlCtx)}
                     </div>
                   ))}
                 </div>
@@ -459,13 +500,13 @@ export const LegalProductDocumentView: React.FC<LegalProductDocumentViewProps> =
           <div className="space-y-4 pt-3 text-[12.5px] leading-[1.6]">
             {(docItem.dictums || []).map((diktum) => (
               <div key={diktum.id} className="flex items-start gap-2">
-                <div className="w-28 shrink-0 uppercase">{diktum.label}</div>
+                <div className="w-28 shrink-0 uppercase">{hl(diktum.label)}</div>
                 <div className="w-3 shrink-0">:</div>
                 <div className="flex-1 space-y-1.5">
                   {diktum.title && (
-                    <div className="font-semibold">{diktum.title}</div>
+                    <div className="font-semibold">{hl(diktum.title)}</div>
                   )}
-                  {renderFormattedLegalLines(diktum.bodyText, diktum.tables)}
+                  {renderFormattedLegalLines(diktum.bodyText, diktum.tables, hlCtx)}
                 </div>
               </div>
             ))}
@@ -521,25 +562,25 @@ export const LegalProductDocumentView: React.FC<LegalProductDocumentViewProps> =
 
           {/* Judul Lampiran */}
           <div className="text-center uppercase font-medium pt-2">
-            {att.headingTitle}
+            {hl(att.headingTitle)}
           </div>
 
-          {att.introNote && <p className="text-justify">{att.introNote}</p>}
+          {att.introNote && <p className="text-justify">{hl(att.introNote)}</p>}
 
           {/* Baris Lampiran sejajar ":" persis halaman 30 */}
           {att.rows && att.rows.length > 0 && (
             <div className="space-y-1 max-w-[560px] mx-auto">
               {att.rows.map((row, rIdx) => (
                 <div key={rIdx} className="flex items-start gap-2">
-                  <div className="w-64 shrink-0">{row.label}</div>
+                  <div className="w-64 shrink-0">{hl(row.label)}</div>
                   <div className="w-4 shrink-0 text-center">:</div>
-                  <div className="flex-1">{row.value}</div>
+                  <div className="flex-1">{hl(row.value)}</div>
                 </div>
               ))}
             </div>
           )}
 
-          {att.freeBodyText && renderFormattedLegalLines(att.freeBodyText)}
+          {att.freeBodyText && renderFormattedLegalLines(att.freeBodyText, undefined, hlCtx)}
 
           {/* Tanda Tangan Lampiran */}
           <div className="pt-8 flex justify-end leading-snug">
