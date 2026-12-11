@@ -839,7 +839,12 @@ export const FinancialPerformanceAuditModule: React.FC = () => {
       XLSX.utils.json_to_sheet(
         snapshot.rkaBreakdown.map((r) => ({
           'Kode RKA': r.code,
-          Jenis: r.entryType === 'PENDAPATAN' ? 'PENDAPATAN' : 'BELANJA',
+          Jenis:
+            r.entryType === 'PENDAPATAN'
+              ? 'PENDAPATAN'
+              : r.entryType === 'NON_PENDAPATAN_BELANJA'
+              ? 'NON-BP (NERACA & ARUS KAS)'
+              : 'BELANJA',
           Tahap: r.budgetStage === 'PERUBAHAN' ? 'PERUBAHAN' : 'MURNI',
           'Program Induk': r.programName,
           Kategori: r.category,
@@ -855,6 +860,8 @@ export const FinancialPerformanceAuditModule: React.FC = () => {
               ? r.absorptionPct >= 90
                 ? 'Tercapai'
                 : 'Progres Target'
+              : r.entryType === 'NON_PENDAPATAN_BELANJA'
+              ? 'Pos Neraca / Arus Kas'
               : r.isOverBudget
               ? 'Overbudget'
               : 'Terkendali',
@@ -1993,11 +2000,24 @@ export const FinancialPerformanceAuditModule: React.FC = () => {
                         snapshot.rkaBreakdown.slice(0, 14).map((r) => (
                           <tr key={r.id}>
                             <td className="py-2 px-3 whitespace-nowrap">
-                              <div className={`font-mono font-bold ${r.entryType === 'PENDAPATAN' ? 'text-teal-700' : 'text-emerald-800'}`}>
+                              <div
+                                className={`font-mono font-bold ${
+                                  r.entryType === 'PENDAPATAN'
+                                    ? 'text-teal-700'
+                                    : r.entryType === 'NON_PENDAPATAN_BELANJA'
+                                    ? 'text-indigo-700'
+                                    : 'text-emerald-800'
+                                }`}
+                              >
                                 {r.code}
                               </div>
                               <div className="text-[10px] text-slate-500">
-                                {r.entryType === 'PENDAPATAN' ? 'PENDAPATAN' : 'BELANJA'} · {r.budgetStage === 'PERUBAHAN' ? 'PERUBAHAN' : 'MURNI'}
+                                {r.entryType === 'PENDAPATAN'
+                                  ? 'PENDAPATAN'
+                                  : r.entryType === 'NON_PENDAPATAN_BELANJA'
+                                  ? 'NON-BP (NERACA)'
+                                  : 'BELANJA'}{' '}
+                                · {r.budgetStage === 'PERUBAHAN' ? 'PERUBAHAN' : 'MURNI'}
                               </div>
                             </td>
                             <td className="py-2 px-3 text-slate-900 font-medium">{r.programName}</td>
@@ -2005,7 +2025,7 @@ export const FinancialPerformanceAuditModule: React.FC = () => {
                             <td className="py-2 px-3 text-right font-mono tabular-nums">{formatRp(r.totalRealization)}</td>
                             <td
                               className={`py-2 px-3 text-right font-mono tabular-nums ${
-                                r.entryType !== 'PENDAPATAN' && r.isOverBudget ? 'text-rose-700 font-bold' : 'text-slate-700'
+                                r.entryType === 'BELANJA' && r.isOverBudget ? 'text-rose-700 font-bold' : 'text-slate-700'
                               }`}
                             >
                               {formatRp(r.remainingBudget)}
@@ -2482,7 +2502,13 @@ export const FinancialPerformanceAuditModule: React.FC = () => {
                     {snapshot.rkaBreakdown.slice(0, 15).map((r) => (
                       <tr key={r.id}>
                         <td className="font-mono">
-                          {r.code} ({r.entryType === 'PENDAPATAN' ? 'PENDAPATAN' : 'BELANJA'} · {r.budgetStage === 'PERUBAHAN' ? 'PERUBAHAN' : 'MURNI'})
+                          {r.code} (
+                          {r.entryType === 'PENDAPATAN'
+                            ? 'PENDAPATAN'
+                            : r.entryType === 'NON_PENDAPATAN_BELANJA'
+                            ? 'NON-BP'
+                            : 'BELANJA'}{' '}
+                          · {r.budgetStage === 'PERUBAHAN' ? 'PERUBAHAN' : 'MURNI'})
                         </td>
                         <td>{r.programName}</td>
                         <td className="text-right font-mono">{formatRp(r.budgetAmount)}</td>

@@ -40,6 +40,7 @@ import {
 } from '../../lib/financeEngine';
 import {
   RKA_BALANCE_SHEET_SHORT_LABELS,
+  RKA_ENTRY_TYPE_SHORT_LABELS,
   getRkaBudgetBreakdown,
   resolveRkaAccountingClassification,
   resolveRkaEntryType,
@@ -219,10 +220,12 @@ export const FinanceReportsAnalysisTab: React.FC<FinanceReportsAnalysisTabProps>
     );
     const plExpRows = rkaReportRows.filter(
       (x) =>
-        x.classification.accountingScope === 'LABA_RUGI' && x.entryType !== 'PENDAPATAN'
+        x.classification.accountingScope === 'LABA_RUGI' && x.entryType === 'BELANJA'
     );
     const nonPlRows = rkaReportRows.filter(
-      (x) => x.classification.accountingScope === 'NERACA_ARUS_KAS'
+      (x) =>
+        x.classification.accountingScope === 'NERACA_ARUS_KAS' ||
+        x.entryType === 'NON_PENDAPATAN_BELANJA'
     );
     const sum = (rows: typeof rkaReportRows) =>
       rows.reduce(
@@ -675,7 +678,7 @@ export const FinanceReportsAnalysisTab: React.FC<FinanceReportsAnalysisTabProps>
       }
       case 'REALISASI_RKA': {
         sheetData = rkaReportRows.map(({ rka, abs, entryType, breakdown, classification }) => ({
-          Jenis_RKA: entryType,
+          Jenis_RKA: RKA_ENTRY_TYPE_SHORT_LABELS[entryType],
           Perlakuan_Laporan:
             classification.accountingScope === 'NERACA_ARUS_KAS'
               ? 'Non-Laba Rugi (Neraca & Arus Kas)'
@@ -2303,8 +2306,16 @@ export const FinanceReportsAnalysisTab: React.FC<FinanceReportsAnalysisTabProps>
                       <td className="py-1.5 px-3 whitespace-nowrap">
                         <div className="font-mono font-bold text-slate-900">{rka.code}</div>
                         <div className="text-[10px] text-slate-500">
-                          <span className={entryType === 'PENDAPATAN' ? 'font-semibold text-teal-700' : 'font-semibold text-emerald-800'}>
-                            {entryType}
+                          <span
+                            className={
+                              entryType === 'PENDAPATAN'
+                                ? 'font-semibold text-teal-700'
+                                : entryType === 'NON_PENDAPATAN_BELANJA'
+                                ? 'font-semibold text-indigo-700'
+                                : 'font-semibold text-emerald-800'
+                            }
+                          >
+                            {RKA_ENTRY_TYPE_SHORT_LABELS[entryType]}
                           </span>
                           <span> · {rka.budgetStage === 'PERUBAHAN' ? 'PERUBAHAN' : 'MURNI'}</span>
                         </div>

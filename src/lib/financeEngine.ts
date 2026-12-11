@@ -1,6 +1,7 @@
 import {
   RKABalanceSheetGroup,
   RKACategoryItem,
+  RKAEntryType,
   RKAGroupCategoryItem,
   RKAItem,
   RKASubItem,
@@ -24,6 +25,7 @@ import {
   RKA_BALANCE_SHEET_SHORT_LABELS,
   resolveRkaAccountingClassification,
   resolveRkaEntryType,
+  resolveSubEntryType,
 } from './rkaAnalytics';
 
 export const isContraAssetAccount = (account: FinanceAccount): boolean => {
@@ -239,17 +241,22 @@ export const computeRkaAbsorptionForTarget = (params: {
     targetSub
   );
 
-  const entryType = parentRka.entryType === 'PENDAPATAN' ? 'PENDAPATAN' : 'BELANJA';
-  const expectedTxType = entryType === 'PENDAPATAN' ? 'PENERIMAAN' : 'PENGELUARAN';
+  const parentEntryType = resolveRkaEntryType(parentRka);
+  const effectiveEntryType = targetSub
+    ? resolveSubEntryType(targetSub, parentRka)
+    : parentEntryType;
 
   const postedFinanceRealization = allTransactions
-    .filter(
-      (tx) =>
-        tx.id !== excludeTxId &&
-        tx.type === expectedTxType &&
-        tx.status === 'Disetujui / Diposting' &&
-        (targetSub ? tx.rkaSubId === targetSub.id : tx.rkaId === parentRka.id)
-    )
+    .filter((tx) => {
+      if (tx.id === excludeTxId || tx.status !== 'Disetujui / Diposting') return false;
+      const matchesTarget = targetSub ? tx.rkaSubId === targetSub.id : tx.rkaId === parentRka.id;
+      if (!matchesTarget) return false;
+      if (effectiveEntryType === 'NON_PENDAPATAN_BELANJA') {
+        return tx.type === 'PENERIMAAN' || tx.type === 'PENGELUARAN';
+      }
+      const expectedTxType = effectiveEntryType === 'PENDAPATAN' ? 'PENERIMAAN' : 'PENGELUARAN';
+      return tx.type === expectedTxType;
+    })
     .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
 
   const previousRealization = baselineRealization + postedFinanceRealization;
@@ -269,7 +276,7 @@ export const computeRkaAbsorptionForTarget = (params: {
     remainingBudget,
     absorptionPct,
     isOverBudget:
-      entryType === 'BELANJA' &&
+      effectiveEntryType === 'BELANJA' &&
       totalRealization > budgetAmount &&
       budgetAmount > 0,
   };
@@ -932,7 +939,7 @@ export interface AccountingStatements {
         programName: string;
         category: string;
         parentCategory?: string;
-        entryType: 'BELANJA' | 'PENDAPATAN';
+        entryType: RKAEntryType;
         balanceSheetGroup: RKABalanceSheetGroup;
         cashFlowGroup: 'Operasional' | 'Investasi' | 'Pendanaan';
         budgetAmount: number;
@@ -1522,7 +1529,7 @@ export const computeAccountingStatements = (params: {
     const entryType = resolveRkaEntryType(r);
     const cls = resolveRkaAccountingClassification(r, rkaCategories, rkaGroupCategories);
 
-    if (cls.accountingScope === 'NERACA_ARUS_KAS') {
+    if (cls.accountingScope === 'NERACA_ARUS_KAS' || entryType === 'NON_PENDAPATAN_BELANJA') {
       nrProgCount += 1;
       const bsGroup: RKABalanceSheetGroup = cls.balanceSheetGroup || 'ASET_TETAP';
       const cfGroup = cls.cashFlowGroup || 'Investasi';
@@ -1544,15 +1551,29 @@ export const computeAccountingStatements = (params: {
         equityRealized += abs.totalRealization;
       }
 
-      if (cfGroup === 'Investasi') {
-        if (entryType === 'PENDAPATAN') nrCfPlan.investasiIn += abs.budgetAmount;
-        else nrCfPlan.investasiOut += abs.budgetAmount;
-      } else if (cfGroup === 'Pendanaan') {
-        if (entryType === 'PENDAPATAN') nrCfPlan.pendanaanIn += abs.budgetAmount;
-        else nrCfPlan.pendanaanOut += abs.budgetAmount;
+      const addCfPlan = (isInflow: boolean, amountVal: number) => {
+        if (cfGroup === 'Investasi') {
+          if (isInflow) nrCfPlan.investasiIn += amountVal;
+          else nrCfPlan.investasiOut += amountVal;
+        } else if (cfGroup === 'Pendanaan') {
+          if (isInflow) nrCfPlan.pendanaanIn += amountVal;
+          else nrCfPlan.pendanaanOut += amountVal;
+        } else {
+          if (isInflow) nrCfPlan.operasionalIn += amountVal;
+          else nrCfPlan.operasionalOut += amountVal;
+        }
+      };
+
+      if (entryType === 'NON_PENDAPATAN_BELANJA' && subs.length > 0) {
+        subs.forEach((s) => {
+          const sType = resolveSubEntryType(s, r);
+          addCfPlan(sType === 'PENDAPATAN', Number(s.allocatedBudget) || 0);
+        });
       } else {
-        if (entryType === 'PENDAPATAN') nrCfPlan.operasionalIn += abs.budgetAmount;
-        else nrCfPlan.operasionalOut += abs.budgetAmount;
+        const isInflow =
+          entryType === 'PENDAPATAN' ||
+          (entryType === 'NON_PENDAPATAN_BELANJA' && bsGroup === 'EKUITAS');
+        addCfPlan(isInflow, abs.budgetAmount);
       }
 
       nrItemsSummary.push({
@@ -1830,18 +1851,15 @@ export const computeFinancialAnalysisAndWarnings = (params: {
   const cashFlowProjection: FinancialAnalysisResult['cashFlowProjection'] = [];
   let runningProjBalance = totalCashAndBank;
 
-  const rkaParentEntryMap = new Map(
-    rkaItems.map((r) => [r.id, r.entryType === 'PENDAPATAN' ? 'PENDAPATAN' : 'BELANJA'])
-  );
+  const rkaParentObjMap = new Map(rkaItems.map((r) => [r.id, r]));
 
   for (let offset = 1; offset <= 6; offset++) {
     const mIdx = (currentMonthIdx + offset) % 12;
     const mName = FISCAL_MONTHS[mIdx];
-    // Scheduled remaining RKA Belanja & Non-Laba-Rugi cash inflows/outflows
+    // Scheduled remaining RKA Belanja & Non-Laba-Rugi cash inflows/outflows (mengikuti pilihan sub-program Pendapatan/Pengeluaran)
     const scheduledRkaOut = rkaSubItems
       .filter((s) => {
-        const type =
-          s.entryType || rkaParentEntryMap.get(s.parentRkaId) || 'BELANJA';
+        const type = resolveSubEntryType(s, rkaParentObjMap.get(s.parentRkaId));
         return (
           type === 'BELANJA' &&
           (year === 0 || s.year === year) &&
@@ -1854,8 +1872,7 @@ export const computeFinancialAnalysisAndWarnings = (params: {
 
     const scheduledRkaIn = rkaSubItems
       .filter((s) => {
-        const type =
-          s.entryType || rkaParentEntryMap.get(s.parentRkaId) || 'BELANJA';
+        const type = resolveSubEntryType(s, rkaParentObjMap.get(s.parentRkaId));
         return (
           type === 'PENDAPATAN' &&
           (year === 0 || s.year === year) &&
@@ -1974,7 +1991,7 @@ export const computeFinancialAnalysisAndWarnings = (params: {
   rkaItems
     .filter((r) => (year === 0 || r.year === year) && r.status !== 'Ditolak')
     .forEach((r) => {
-      if (r.entryType === 'PENDAPATAN') return;
+      if (resolveRkaEntryType(r) !== 'BELANJA') return;
       const subs = rkaSubItems.filter((s) => s.parentRkaId === r.id);
       const abs = computeRkaAbsorptionForTarget({
         parentRka: r,

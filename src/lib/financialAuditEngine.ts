@@ -49,6 +49,7 @@ import {
   resolveMonthScopedAssets,
   resolveMonthScopedReceivablesPayables,
 } from './financeEngine';
+import { resolveRkaEntryType } from './rkaAnalytics';
 
 const MONTHS_ARRAY: readonly string[] = FISCAL_MONTHS;
 
@@ -360,8 +361,7 @@ export const buildFinancialPerformanceAuditData = (
     const verifiedSubCount = subsForParent.filter(
       (s) => s.verificationStatus === 'Terverifikasi Keuangan'
     ).length;
-    const entryType: 'BELANJA' | 'PENDAPATAN' =
-      parent.entryType === 'PENDAPATAN' ? 'PENDAPATAN' : 'BELANJA';
+    const entryType = resolveRkaEntryType(parent);
     const budgetStage: 'MURNI' | 'PERUBAHAN' =
       parent.budgetStage === 'PERUBAHAN' || (parent.revisionNumber || 0) > 0
         ? 'PERUBAHAN'
@@ -397,7 +397,7 @@ export const buildFinancialPerformanceAuditData = (
     };
   });
 
-  const belanjaBreakdown = rkaBreakdown.filter((r) => r.entryType !== 'PENDAPATAN');
+  const belanjaBreakdown = rkaBreakdown.filter((r) => r.entryType === 'BELANJA');
   const revenueBreakdown = rkaBreakdown.filter((r) => r.entryType === 'PENDAPATAN');
 
   const rkaTotalBudget = belanjaBreakdown.reduce((s, r) => s + r.budgetAmount, 0);

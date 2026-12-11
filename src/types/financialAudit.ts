@@ -211,7 +211,7 @@ export interface FinancialAuditCrossLineSnapshot {
     programName: string;
     category: string;
     unitName: string;
-    entryType?: 'BELANJA' | 'PENDAPATAN';
+    entryType?: 'BELANJA' | 'PENDAPATAN' | 'NON_PENDAPATAN_BELANJA';
     budgetStage?: 'MURNI' | 'PERUBAHAN';
     originalBudgetAmount?: number;
     changeAmount?: number;

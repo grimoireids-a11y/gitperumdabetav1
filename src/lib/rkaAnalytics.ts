@@ -8,6 +8,7 @@ import {
   RKAEntryType,
   RKAGroupCategoryItem,
   RKAItem,
+  RKASubEntryType,
   RKASubItem,
 } from '../types/audit';
 import { FinanceTransaction } from '../types/finance';
@@ -32,10 +33,26 @@ export const RKA_CASH_FLOW_LABELS: Record<RKACashFlowCategory, string> = {
   Pendanaan: 'Arus Kas Aktivitas Pendanaan',
 };
 
+export const RKA_ENTRY_TYPE_LABELS: Record<RKAEntryType, string> = {
+  BELANJA: 'Belanja (Program Kerja)',
+  PENDAPATAN: 'Pendapatan (Penghasil Uang)',
+  NON_PENDAPATAN_BELANJA: 'Tidak Masuk Belanja & Pendapatan',
+};
+
+export const RKA_ENTRY_TYPE_SHORT_LABELS: Record<RKAEntryType, string> = {
+  BELANJA: 'Belanja',
+  PENDAPATAN: 'Pendapatan',
+  NON_PENDAPATAN_BELANJA: 'Non-Belanja & Pendapatan',
+};
+
 export const resolveRkaEntryType = (
   item?: Partial<Pick<RKAItem, 'entryType' | 'code' | 'parentCategory' | 'category' | 'programName'>> | null
 ): RKAEntryType => {
-  if (item?.entryType === 'PENDAPATAN' || item?.entryType === 'BELANJA') {
+  if (
+    item?.entryType === 'PENDAPATAN' ||
+    item?.entryType === 'BELANJA' ||
+    item?.entryType === 'NON_PENDAPATAN_BELANJA'
+  ) {
     return item.entryType;
   }
   return 'BELANJA';
@@ -44,11 +61,12 @@ export const resolveRkaEntryType = (
 export const resolveSubEntryType = (
   sub?: Partial<Pick<RKASubItem, 'entryType'>> | null,
   parent?: Partial<Pick<RKAItem, 'entryType' | 'code' | 'parentCategory' | 'category' | 'programName'>> | null
-): RKAEntryType => {
+): RKASubEntryType => {
   if (sub?.entryType === 'PENDAPATAN' || sub?.entryType === 'BELANJA') {
     return sub.entryType;
   }
-  return resolveRkaEntryType(parent);
+  const parentType = resolveRkaEntryType(parent);
+  return parentType === 'PENDAPATAN' ? 'PENDAPATAN' : 'BELANJA';
 };
 
 export const inferDefaultNonPlGroups = (
@@ -115,16 +133,16 @@ export const resolveRkaAccountingClassification = (
     entryType
   );
 
-  if (item?.accountingScope === 'NERACA_ARUS_KAS') {
+  if (entryType === 'NON_PENDAPATAN_BELANJA' || item?.accountingScope === 'NERACA_ARUS_KAS') {
     return {
       accountingScope: 'NERACA_ARUS_KAS',
       balanceSheetGroup:
-        item.balanceSheetGroup ||
+        item?.balanceSheetGroup ||
         matchedGroup?.defaultBalanceSheetGroup ||
         matchedCat?.defaultBalanceSheetGroup ||
         inferred.balanceSheetGroup,
       cashFlowGroup:
-        item.cashFlowGroup ||
+        item?.cashFlowGroup ||
         matchedGroup?.defaultCashFlowGroup ||
         matchedCat?.defaultCashFlowGroup ||
         inferred.cashFlowGroup,
@@ -373,6 +391,19 @@ export interface RKASeparatedTotals {
     overbudgetCount: number;
     perubahanCount: number;
   };
+  nonPendapatanBelanja: {
+    programCount: number;
+    subCount: number;
+    murniTotal: number;
+    effectiveTotal: number;
+    changeDelta: number;
+    realization: number;
+    subPendapatanPlan: number;
+    subPendapatanRealized: number;
+    subPengeluaranPlan: number;
+    subPengeluaranRealized: number;
+    perubahanCount: number;
+  };
   netSurplusDeficit: {
     murniPlan: number;
     effectivePlan: number;
@@ -478,6 +509,19 @@ export const computeRkaCrossModuleSummary = (params: {
   let expOverbudgetCount = 0;
   let expPerubahanCount = 0;
 
+  // Non-Belanja & Non-Pendapatan (excluded from both Total Pendapatan & Total Belanja, routed to Neraca & Arus Kas)
+  let nonPbProgramCount = 0;
+  let nonPbSubCount = 0;
+  let nonPbMurniTotal = 0;
+  let nonPbEffectiveTotal = 0;
+  let nonPbChangeDelta = 0;
+  let nonPbRealization = 0;
+  let nonPbSubPendapatanPlan = 0;
+  let nonPbSubPendapatanRealized = 0;
+  let nonPbSubPengeluaranPlan = 0;
+  let nonPbSubPengeluaranRealized = 0;
+  let nonPbPerubahanCount = 0;
+
   // Strictly Laba Rugi (Operasional)
   let lrProgramCount = 0;
   let lrSubCount = 0;
@@ -546,7 +590,7 @@ export const computeRkaCrossModuleSummary = (params: {
       revChangeDelta += bd.changeAmount;
       revRealization += real;
       if (bd.stage === 'PERUBAHAN') revPerubahanCount += 1;
-    } else {
+    } else if (entryType === 'BELANJA') {
       expProgramCount += 1;
       expSubCount += subs.length;
       expMurniBudget += bd.murniBudget;
@@ -555,10 +599,31 @@ export const computeRkaCrossModuleSummary = (params: {
       expRealization += real;
       if (bd.effectiveBudget > 0 && real > bd.effectiveBudget) expOverbudgetCount += 1;
       if (bd.stage === 'PERUBAHAN') expPerubahanCount += 1;
+    } else {
+      // NON_PENDAPATAN_BELANJA: strictly excluded from Total Pendapatan & Total Belanja
+      nonPbProgramCount += 1;
+      nonPbSubCount += subs.length;
+      nonPbMurniTotal += bd.murniBudget;
+      nonPbEffectiveTotal += bd.effectiveBudget;
+      nonPbChangeDelta += bd.changeAmount;
+      nonPbRealization += real;
+      if (bd.stage === 'PERUBAHAN') nonPbPerubahanCount += 1;
+      subs.forEach((s) => {
+        const subType = resolveSubEntryType(s, p);
+        const subAlloc = Number(s.allocatedBudget) || 0;
+        const subReal = Number(s.realizationAmount) || 0;
+        if (subType === 'PENDAPATAN') {
+          nonPbSubPendapatanPlan += subAlloc;
+          nonPbSubPendapatanRealized += subReal;
+        } else {
+          nonPbSubPengeluaranPlan += subAlloc;
+          nonPbSubPengeluaranRealized += subReal;
+        }
+      });
     }
 
     const cls = resolveRkaAccountingClassification(p, rkaCategories, rkaGroupCategories);
-    if (cls.accountingScope === 'NERACA_ARUS_KAS') {
+    if (cls.accountingScope === 'NERACA_ARUS_KAS' || entryType === 'NON_PENDAPATAN_BELANJA') {
       nrProgramCount += 1;
       nrSubCount += subs.length;
       const bsKey: RKABalanceSheetGroup = cls.balanceSheetGroup || 'ASET_TETAP';
@@ -566,32 +631,57 @@ export const computeRkaCrossModuleSummary = (params: {
       byBalanceSheetGroup[bsKey].targetOrBudget += bd.effectiveBudget;
       byBalanceSheetGroup[bsKey].realized += real;
 
-      if (entryType === 'PENDAPATAN') {
-        nrPenerimaanMurni += bd.murniBudget;
-        nrPenerimaanEfektif += bd.effectiveBudget;
-        nrPenerimaanRealized += real;
-        if (cls.cashFlowGroup === 'Investasi') {
-          investasiInflowTarget += bd.effectiveBudget;
-          investasiInflowRealized += real;
-        } else if (cls.cashFlowGroup === 'Pendanaan') {
-          pendanaanInflowTarget += bd.effectiveBudget;
-          pendanaanInflowRealized += real;
+      const addNrFlow = (
+        isInflow: boolean,
+        murniVal: number,
+        effVal: number,
+        realVal: number
+      ) => {
+        if (isInflow) {
+          nrPenerimaanMurni += murniVal;
+          nrPenerimaanEfektif += effVal;
+          nrPenerimaanRealized += realVal;
+          if (cls.cashFlowGroup === 'Investasi') {
+            investasiInflowTarget += effVal;
+            investasiInflowRealized += realVal;
+          } else if (cls.cashFlowGroup === 'Pendanaan') {
+            pendanaanInflowTarget += effVal;
+            pendanaanInflowRealized += realVal;
+          } else {
+            operasionalNonLrInflowRealized += realVal;
+          }
         } else {
-          operasionalNonLrInflowRealized += real;
+          nrPengeluaranMurni += murniVal;
+          nrPengeluaranEfektif += effVal;
+          nrPengeluaranRealized += realVal;
+          if (cls.cashFlowGroup === 'Investasi') {
+            investasiOutflowPagu += effVal;
+            investasiOutflowRealized += realVal;
+          } else if (cls.cashFlowGroup === 'Pendanaan') {
+            pendanaanOutflowPagu += effVal;
+            pendanaanOutflowRealized += realVal;
+          } else {
+            operasionalNonLrOutflowRealized += realVal;
+          }
         }
+      };
+
+      if (entryType === 'NON_PENDAPATAN_BELANJA' && subs.length > 0) {
+        subs.forEach((s) => {
+          const sBd = getSubBudgetBreakdown(s);
+          const sType = resolveSubEntryType(s, p);
+          addNrFlow(
+            sType === 'PENDAPATAN',
+            sBd.murniBudget,
+            sBd.effectiveBudget,
+            Number(s.realizationAmount) || 0
+          );
+        });
       } else {
-        nrPengeluaranMurni += bd.murniBudget;
-        nrPengeluaranEfektif += bd.effectiveBudget;
-        nrPengeluaranRealized += real;
-        if (cls.cashFlowGroup === 'Investasi') {
-          investasiOutflowPagu += bd.effectiveBudget;
-          investasiOutflowRealized += real;
-        } else if (cls.cashFlowGroup === 'Pendanaan') {
-          pendanaanOutflowPagu += bd.effectiveBudget;
-          pendanaanOutflowRealized += real;
-        } else {
-          operasionalNonLrOutflowRealized += real;
-        }
+        const isInflow =
+          entryType === 'PENDAPATAN' ||
+          (entryType === 'NON_PENDAPATAN_BELANJA' && bsKey === 'EKUITAS');
+        addNrFlow(isInflow, bd.murniBudget, bd.effectiveBudget, real);
       }
     } else {
       lrProgramCount += 1;
@@ -642,6 +732,19 @@ export const computeRkaCrossModuleSummary = (params: {
           : 0,
       overbudgetCount: expOverbudgetCount,
       perubahanCount: expPerubahanCount,
+    },
+    nonPendapatanBelanja: {
+      programCount: nonPbProgramCount,
+      subCount: nonPbSubCount,
+      murniTotal: nonPbMurniTotal,
+      effectiveTotal: nonPbEffectiveTotal,
+      changeDelta: nonPbChangeDelta,
+      realization: nonPbRealization,
+      subPendapatanPlan: nonPbSubPendapatanPlan,
+      subPendapatanRealized: nonPbSubPendapatanRealized,
+      subPengeluaranPlan: nonPbSubPengeluaranPlan,
+      subPengeluaranRealized: nonPbSubPengeluaranRealized,
+      perubahanCount: nonPbPerubahanCount,
     },
     netSurplusDeficit: {
       murniPlan: revMurniTarget - expMurniBudget,

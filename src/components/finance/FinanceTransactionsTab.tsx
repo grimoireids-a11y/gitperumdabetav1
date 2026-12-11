@@ -55,8 +55,10 @@ import {
 import {
   RKA_BALANCE_SHEET_SHORT_LABELS,
   RKA_CASH_FLOW_LABELS,
+  RKA_ENTRY_TYPE_SHORT_LABELS,
   resolveRkaAccountingClassification,
   resolveRkaEntryType,
+  resolveSubEntryType,
 } from '../../lib/rkaAnalytics';
 import {
   FinanceActor,
@@ -155,23 +157,36 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
 
   const availableRkaParents = useMemo(() => {
     return rkaItems
-      .filter(
-        (r) =>
-          r.year === txYear &&
-          r.status !== 'Ditolak' &&
-          (isReceipt
-            ? resolveRkaEntryType(r) === 'PENDAPATAN'
-            : resolveRkaEntryType(r) !== 'PENDAPATAN')
-      )
+      .filter((r) => {
+        if (r.year !== txYear || r.status === 'Ditolak') return false;
+        const pType = resolveRkaEntryType(r);
+        if (pType === 'NON_PENDAPATAN_BELANJA') return true;
+        if (isReceipt ? pType === 'PENDAPATAN' : pType === 'BELANJA') return true;
+        // Also allow parent if it explicitly contains a sub-program of the matching flow type
+        return rkaSubItems.some(
+          (s) =>
+            s.parentRkaId === r.id &&
+            (isReceipt
+              ? resolveSubEntryType(s, r) === 'PENDAPATAN'
+              : resolveSubEntryType(s, r) === 'BELANJA')
+        );
+      })
       .sort((a, b) => a.code.localeCompare(b.code));
-  }, [rkaItems, txYear, isReceipt]);
+  }, [rkaItems, rkaSubItems, txYear, isReceipt]);
 
   const availableRkaSubs = useMemo(() => {
     if (!rkaId) return [];
-    return rkaSubItems
+    const parentObj = rkaItems.find((r) => r.id === rkaId) || null;
+    const allSubs = rkaSubItems
       .filter((s) => s.parentRkaId === rkaId)
       .sort((a, b) => a.subCode.localeCompare(b.subCode));
-  }, [rkaSubItems, rkaId]);
+    const matchingSubs = allSubs.filter((s) =>
+      isReceipt
+        ? resolveSubEntryType(s, parentObj) === 'PENDAPATAN'
+        : resolveSubEntryType(s, parentObj) === 'BELANJA'
+    );
+    return matchingSubs.length > 0 ? matchingSubs : allSubs;
+  }, [rkaSubItems, rkaItems, rkaId, isReceipt]);
 
   const selectedParentRka = useMemo(
     () => rkaItems.find((r) => r.id === rkaId) || null,
@@ -470,15 +485,16 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
       if (!parentRka) return;
       const subsForParent = rkaSubItems.filter((s) => s.parentRkaId === parentRka.id);
       const parentBaseline = getRkaBaselineRealization(parentRka, subsForParent);
-      const expectedTxType =
-        resolveRkaEntryType(parentRka) === 'PENDAPATAN' ? 'PENERIMAAN' : 'PENGELUARAN';
+      const parentType = resolveRkaEntryType(parentRka);
       const postedParentTotal = updatedAllTxs
-        .filter(
-          (t) =>
-            t.type === expectedTxType &&
-            t.status === 'Disetujui / Diposting' &&
-            t.rkaId === parentRka.id
-        )
+        .filter((t) => {
+          if (t.status !== 'Disetujui / Diposting' || t.rkaId !== parentRka.id) return false;
+          if (parentType === 'NON_PENDAPATAN_BELANJA') {
+            return t.type === 'PENERIMAAN' || t.type === 'PENGELUARAN';
+          }
+          const expectedTxType = parentType === 'PENDAPATAN' ? 'PENERIMAAN' : 'PENGELUARAN';
+          return t.type === expectedTxType;
+        })
         .reduce((s, t) => s + (Number(t.amount) || 0), 0);
 
       batch.update(doc(db, 'rka_items', parentRka.id), {
@@ -498,7 +514,7 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
       const subsForParent = rkaSubItems.filter((s) => s.parentRkaId === parentRka.id);
       const subBaseline = getRkaBaselineRealization(parentRka, subsForParent, subItem);
       const expectedTxType =
-        resolveRkaEntryType(parentRka) === 'PENDAPATAN' ? 'PENERIMAAN' : 'PENGELUARAN';
+        resolveSubEntryType(subItem, parentRka) === 'PENDAPATAN' ? 'PENERIMAAN' : 'PENGELUARAN';
       const postedSubTotal = updatedAllTxs
         .filter(
           (t) =>
@@ -1469,6 +1485,11 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
                           rkaCategories,
                           rkaGroupCategories
                         );
+                        const pType = resolveRkaEntryType(r);
+                        const typeTag =
+                          pType === 'NON_PENDAPATAN_BELANJA'
+                            ? ` [${RKA_ENTRY_TYPE_SHORT_LABELS[pType]}]`
+                            : '';
                         const scopeTag =
                           cls.accountingScope === 'NERACA_ARUS_KAS'
                             ? ` [Non-LR · ${
@@ -1479,7 +1500,7 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
                             : '';
                         return (
                           <option key={r.id} value={r.id}>
-                            {r.code} - {r.programName} ({formatRp(r.budgetAmount)}){scopeTag}
+                            {r.code} - {r.programName} ({formatRp(r.budgetAmount)}){typeTag}{scopeTag}
                           </option>
                         );
                       })}
@@ -1488,7 +1509,7 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
 
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">
-                      {isReceipt ? 'Sub-Program Pendapatan RKA (Opsional)' : 'Sub-Program Kerja RKA (Opsional)'}
+                      {isReceipt ? 'Sub-Program Pendapatan RKA (Opsional)' : 'Sub-Program Pengeluaran RKA (Opsional)'}
                     </label>
                     <select
                       value={rkaSubId}
@@ -1497,11 +1518,15 @@ export const FinanceTransactionsTab: React.FC<FinanceTransactionsTabProps> = ({
                       className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg disabled:bg-slate-100"
                     >
                       <option value="">-- Pos Induk Langsung --</option>
-                      {availableRkaSubs.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.subCode} - {s.programName} ({formatRp(s.allocatedBudget)})
-                        </option>
-                      ))}
+                      {availableRkaSubs.map((s) => {
+                        const sType = resolveSubEntryType(s, selectedParentRka);
+                        return (
+                          <option key={s.id} value={s.id}>
+                            [{sType === 'PENDAPATAN' ? 'Pendapatan' : 'Pengeluaran'}] {s.subCode} -{' '}
+                            {s.programName} ({formatRp(s.allocatedBudget)})
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
                 </div>

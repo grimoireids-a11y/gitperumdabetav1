@@ -468,10 +468,14 @@ export function runBpkpCrossModuleAutomation(input: BPKPAutomationInput): BPKPAu
       allSubItemsForParent: subs,
       allTransactions: txYtd,
     });
-    if (p.entryType === 'PENDAPATAN') {
+    const entryType =
+      p.entryType === 'PENDAPATAN' || p.entryType === 'NON_PENDAPATAN_BELANJA'
+        ? p.entryType
+        : 'BELANJA';
+    if (entryType === 'PENDAPATAN') {
       rkaRevenueTarget += abs.budgetAmount;
       rkaRevenueRealization += abs.totalRealization;
-    } else {
+    } else if (entryType === 'BELANJA') {
       rkaTotalBudget += abs.budgetAmount;
       rkaTotalRealization += abs.totalRealization;
     }

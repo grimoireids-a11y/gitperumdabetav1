@@ -11,6 +11,7 @@ import {
   Unit,
 } from '../types/audit';
 import { BPKP_RISK_CATEGORIES } from '../data/bpkpStandards';
+import { resolveRkaEntryType } from './rkaAnalytics';
 
 export interface RCSAAnalyticsItem {
   id: string;
@@ -592,8 +593,8 @@ export function buildCorporateRiskAnalytics(params: {
 
   // RKA & PKPT Summary (Belanja vs Pendapatan dipisahkan agar tidak bercampur, exclude Ditolak)
   const activeFilteredRka = filteredRka.filter((item) => item.status !== 'Ditolak');
-  const belanjaRka = activeFilteredRka.filter((item) => item.entryType !== 'PENDAPATAN');
-  const pendapatanRka = activeFilteredRka.filter((item) => item.entryType === 'PENDAPATAN');
+  const belanjaRka = activeFilteredRka.filter((item) => resolveRkaEntryType(item) === 'BELANJA');
+  const pendapatanRka = activeFilteredRka.filter((item) => resolveRkaEntryType(item) === 'PENDAPATAN');
   const totalBudget = belanjaRka.reduce((s, item) => s + (item.budgetAmount || 0), 0);
   const totalRealization = belanjaRka.reduce((s, item) => s + (item.realizationAmount || 0), 0);
   const revenueTarget = pendapatanRka.reduce((s, item) => s + (item.budgetAmount || 0), 0);

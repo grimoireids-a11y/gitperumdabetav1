@@ -50,6 +50,7 @@ import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import { INITIAL_UNITS } from '../../data/initialData';
 import {
   RKAItem,
+  RKASubEntryType,
   RKASubItem,
   RKARevisionRecord,
   RKAEntryType,
@@ -76,11 +77,14 @@ import {
 } from '../../lib/featureCatalog';
 import {
   resolveRkaEntryType,
+  resolveSubEntryType,
   resolveRkaAccountingClassification,
   inferDefaultNonPlGroups,
   RKA_BALANCE_SHEET_GROUP_LABELS,
   RKA_BALANCE_SHEET_SHORT_LABELS,
   RKA_CASH_FLOW_LABELS,
+  RKA_ENTRY_TYPE_LABELS,
+  RKA_ENTRY_TYPE_SHORT_LABELS,
   getRkaBudgetBreakdown,
   getSubBudgetBreakdown,
   sanitizeFirestoreObj,
@@ -216,6 +220,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
   const [subParentItem, setSubParentItem] = useState<RKAItem | null>(null);
   const [editingSubItem, setEditingSubItem] = useState<RKASubItem | null>(null);
   const [subFormCode, setSubFormCode] = useState('');
+  const [subFormEntryType, setSubFormEntryType] = useState<RKASubEntryType>('BELANJA');
   const [subFormProgramName, setSubFormProgramName] = useState('');
   const [subFormExecutionMonth, setSubFormExecutionMonth] = useState<string>('Januari');
   const [subFormLocationUnitId, setSubFormLocationUnitId] = useState<string>('');
@@ -546,12 +551,16 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
             categoryOptions[0] ||
             'Keuangan & Penagihan'
         : categoryOptions[0] || '';
+    const codePrefix =
+      initialEntryType === 'PENDAPATAN'
+        ? 'RKA-PDPT'
+        : initialEntryType === 'NON_PENDAPATAN_BELANJA'
+        ? 'RKA-NON'
+        : 'RKA';
     setEditingItem(null);
     setFormYear(targetYr);
     setFormEntryType(initialEntryType);
-    setFormCode(
-      `${initialEntryType === 'PENDAPATAN' ? 'RKA-PDPT' : 'RKA'}-${targetYr}-${String(seq).padStart(3, '0')}`
-    );
+    setFormCode(`${codePrefix}-${targetYr}-${String(seq).padStart(3, '0')}`);
     setFormParentCategory(initialParentCat);
     setIsManualGroupCategoryMode(false);
     setFormManualGroupCategory('');
@@ -569,7 +578,13 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
     setFormUnitMeasure(initialEntryType === 'PENDAPATAN' ? 'SR / m3' : 'Paket');
     setFormUnitPrice(0);
     setFormTargetOutput('');
-    setFormFundingSource(initialEntryType === 'PENDAPATAN' ? 'Pendapatan Usaha Air' : 'Kas Operasional PDAM');
+    setFormFundingSource(
+      initialEntryType === 'PENDAPATAN'
+        ? 'Pendapatan Usaha Air'
+        : initialEntryType === 'NON_PENDAPATAN_BELANJA'
+        ? 'Pembiayaan / Kas Neraca'
+        : 'Kas Operasional PDAM'
+    );
     setFormStrategicPriority('Tinggi');
     setFormPic(myUnit?.headName || myUnit?.name || userProfile?.displayName || 'Kepala Unit Kerja');
     setFormStatus(canManage ? 'Disetujui RKAP' : 'Usulan');
@@ -1091,16 +1106,19 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
         ? 'MENUNGGU'
         : 'DISETUJUI';
 
+    const effectiveAccountingScope: RKAAccountingScope =
+      formEntryType === 'NON_PENDAPATAN_BELANJA' ? 'NERACA_ARUS_KAS' : formAccountingScope;
+
     const payload = sanitizeFirestoreObj<Record<string, unknown>>({
       year: validYear,
       code: formCode.trim().toUpperCase(),
       entryType: formEntryType,
       parentCategory: chosenGroupCategory,
-      accountingScope: formAccountingScope,
+      accountingScope: effectiveAccountingScope,
       balanceSheetGroup:
-        formAccountingScope === 'NERACA_ARUS_KAS' ? formBalanceSheetGroup : undefined,
+        effectiveAccountingScope === 'NERACA_ARUS_KAS' ? formBalanceSheetGroup : undefined,
       cashFlowGroup:
-        formAccountingScope === 'NERACA_ARUS_KAS' ? formCashFlowGroup : 'Operasional',
+        effectiveAccountingScope === 'NERACA_ARUS_KAS' ? formCashFlowGroup : 'Operasional',
       unitId: formUnitId,
       unitName,
       programName: formProgramName.trim(),
@@ -1215,21 +1233,29 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
         const updatePayload: Record<string, unknown> = {
           ...payload,
           balanceSheetGroup:
-            formAccountingScope === 'NERACA_ARUS_KAS' ? formBalanceSheetGroup : deleteField(),
+            effectiveAccountingScope === 'NERACA_ARUS_KAS' ? formBalanceSheetGroup : deleteField(),
         };
         batch.update(doc(db, 'rka_items', editingItem.id), updatePayload);
         if (existingChildren.length > 0) {
           existingChildren.forEach((child) => {
+            const preservedChildEntryType: RKASubEntryType = resolveSubEntryType(
+              child,
+              editingItem
+            );
             batch.update(
               doc(db, 'rka_sub_items', child.id),
               sanitizeFirestoreObj({
                 parentRkaCode: formCode.trim().toUpperCase(),
-                entryType: formEntryType,
-                accountingScope: formAccountingScope,
+                entryType: preservedChildEntryType,
+                accountingScope: effectiveAccountingScope,
                 balanceSheetGroup:
-                  formAccountingScope === 'NERACA_ARUS_KAS' ? formBalanceSheetGroup : deleteField(),
+                  effectiveAccountingScope === 'NERACA_ARUS_KAS'
+                    ? formBalanceSheetGroup
+                    : deleteField(),
                 cashFlowGroup:
-                  formAccountingScope === 'NERACA_ARUS_KAS' ? formCashFlowGroup : 'Operasional',
+                  effectiveAccountingScope === 'NERACA_ARUS_KAS'
+                    ? formCashFlowGroup
+                    : 'Operasional',
                 year: validYear,
                 updatedAt: new Date().toISOString(),
               })
@@ -1248,7 +1274,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
           ? `Pos induk ${formCode.toUpperCase()} berhasil diperbarui.`
           : resolvedStatus === 'Usulan'
           ? `Usulan program unit ${formCode.toUpperCase()} berhasil diajukan untuk persetujuan RKAP.`
-          : `Pos induk ${formCode.toUpperCase()} (${formEntryType === 'PENDAPATAN' ? 'Program Penghasil Uang' : 'Belanja Program Kerja'}) berhasil disimpan.`,
+          : `Pos induk ${formCode.toUpperCase()} (${RKA_ENTRY_TYPE_LABELS[formEntryType]}) berhasil disimpan.`,
       });
     } catch (err) {
       console.error('Error saving RKA item:', err);
@@ -1421,7 +1447,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
         const nextRevNum = subBd.revisionNumber + 1;
         const deltaFromCurrent = newVal - subBd.effectiveBudget;
         const cumulativeChange = newVal - subBd.murniBudget;
-        const entryType = resolveRkaEntryType(parent);
+        const entryType = resolveSubEntryType(sub, parent);
 
         batch.update(
           doc(db, 'rka_sub_items', sub.id),
@@ -1539,6 +1565,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
     setSubParentItem(parent);
     setEditingSubItem(null);
     setSubFormCode(`${parent.code}.${String(nextIdx).padStart(2, '0')}`);
+    setSubFormEntryType(resolveRkaEntryType(parent) === 'PENDAPATAN' ? 'PENDAPATAN' : 'BELANJA');
     setSubFormProgramName('');
     setSubFormExecutionMonth(resolveExecutionMonth(parent));
     setSubFormLocationUnitId(parentIsServiceUnit ? parent.unitId : '');
@@ -1559,6 +1586,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
     setSubParentItem(parent);
     setEditingSubItem(sub);
     setSubFormCode(sub.subCode);
+    setSubFormEntryType(resolveSubEntryType(sub, parent));
     setSubFormProgramName(sub.programName);
     setSubFormExecutionMonth(
       sub.executionMonth && FISCAL_MONTHS.includes(sub.executionMonth as any)
@@ -1633,7 +1661,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
       parentRkaCode: subParentItem.code,
       year: subParentItem.year,
       subCode: subFormCode.trim().toUpperCase(),
-      entryType: resolveRkaEntryType(subParentItem),
+      entryType: subFormEntryType,
       accountingScope: parentCls.accountingScope,
       balanceSheetGroup: parentCls.balanceSheetGroup,
       cashFlowGroup: parentCls.cashFlowGroup,
@@ -2110,12 +2138,15 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
           entry.count += 1;
           const alloc = sub.allocatedBudget || 0;
           const real = sub.realizationAmount || 0;
-          if (entryType === 'PENDAPATAN') {
-            entry.revBudget += alloc;
-            entry.revRealization += real;
-          } else {
-            entry.expBudget += alloc;
-            entry.expRealization += real;
+          if (entryType !== 'NON_PENDAPATAN_BELANJA') {
+            const subType = resolveSubEntryType(sub, item);
+            if (subType === 'PENDAPATAN') {
+              entry.revBudget += alloc;
+              entry.revRealization += real;
+            } else {
+              entry.expBudget += alloc;
+              entry.expRealization += real;
+            }
           }
           entry.budget += alloc;
           entry.realization += real;
@@ -2317,10 +2348,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
           ? RKA_BALANCE_SHEET_SHORT_LABELS[cls.balanceSheetGroup]
           : 'Laba Rugi';
       const cfLabel = cls.cashFlowGroup;
-      const entryLabel =
-        resolveRkaEntryType(r) === 'PENDAPATAN'
-          ? 'Pendapatan (Penghasil Uang)'
-          : 'Belanja (Program Kerja)';
+      const entryLabel = RKA_ENTRY_TYPE_LABELS[resolveRkaEntryType(r)];
       rows.push({
         No: rowIdx,
         Jenis: entryLabel,
@@ -2360,10 +2388,12 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
       summary.children.forEach((sub) => {
         rowIdx += 1;
         const subBd = getSubBudgetBreakdown(sub);
+        const subEntryLabel =
+          resolveSubEntryType(sub, r) === 'PENDAPATAN' ? 'Sub: Pendapatan' : 'Sub: Pengeluaran';
         const linkedSubPkpt = linkedPkptSubMap.get(sub.id);
         rows.push({
           No: rowIdx,
-          Jenis: entryLabel,
+          Jenis: subEntryLabel,
           'Perlakuan Laporan': scopeLabel,
           'Pos Neraca': bsLabel,
           'Kelompok Arus Kas': cfLabel,
@@ -2456,11 +2486,22 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
         'Realisasi (Rp)': rkaSummary.neracaArusKas.penerimaanRealized,
         'Capaian / Serapan (%)': '-',
       },
+      {
+        Indikator: 'Pos Tidak Masuk Belanja & Pendapatan (Non-Belanja / Non-Pendapatan)',
+        'RKA Murni (Rp)': rkaSummary.nonPendapatanBelanja.murniTotal,
+        'Perubahan (+/- Rp)': rkaSummary.nonPendapatanBelanja.changeDelta,
+        'Setelah Perubahan (Rp)': rkaSummary.nonPendapatanBelanja.effectiveTotal,
+        'Realisasi (Rp)': rkaSummary.nonPendapatanBelanja.realization,
+        'Capaian / Serapan (%)': `${rkaSummary.nonPendapatanBelanja.programCount} Pos · ${rkaSummary.nonPendapatanBelanja.subCount} Sub`,
+      },
     ];
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), 'Ringkasan_RKA');
 
     const revItems = filteredRka.filter((r) => resolveRkaEntryType(r) === 'PENDAPATAN');
     const expItems = filteredRka.filter((r) => resolveRkaEntryType(r) === 'BELANJA');
+    const nonPbItems = filteredRka.filter(
+      (r) => resolveRkaEntryType(r) === 'NON_PENDAPATAN_BELANJA'
+    );
     XLSX.utils.book_append_sheet(
       wb,
       XLSX.utils.json_to_sheet(buildSheetRowsByType(revItems)),
@@ -2471,13 +2512,25 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
       XLSX.utils.json_to_sheet(buildSheetRowsByType(expItems)),
       'Belanja_Program_Kerja'
     );
+    if (nonPbItems.length > 0) {
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(buildSheetRowsByType(nonPbItems)),
+        'Non_Belanja_Pendapatan'
+      );
+    }
 
     const revLogRows = yearRevisions.map((rev, idx) => ({
       No: idx + 1,
       Tanggal: formatDateId(rev.revisionDate),
       Kode: rev.subCode || rev.rkaCode,
       Tingkat: rev.level,
-      Jenis: rev.entryType === 'PENDAPATAN' ? 'Pendapatan' : 'Belanja',
+      Jenis:
+        rev.level === 'SUB'
+          ? rev.entryType === 'PENDAPATAN'
+            ? 'Sub: Pendapatan'
+            : 'Sub: Pengeluaran'
+          : RKA_ENTRY_TYPE_SHORT_LABELS[rev.entryType] || rev.entryType,
       Program: rev.programName,
       'Revisi Ke': rev.revisionNumber,
       'Nilai Semula (Rp)': rev.oldBudget,
@@ -2767,6 +2820,47 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
           )}
         </div>
       </div>
+
+      {/* Ringkasan Pos Tidak Masuk Belanja & Pendapatan (jika ada) */}
+      {rkaSummary.nonPendapatanBelanja.programCount > 0 && (
+        <div className="px-4 py-3 bg-indigo-50/70 border border-indigo-200 rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-2 text-xs">
+          <div className="space-y-0.5">
+            <p className="font-bold text-indigo-950">
+              Pos Tidak Masuk Belanja &amp; Pendapatan ({rkaSummary.nonPendapatanBelanja.programCount} Pos Induk ·{' '}
+              {rkaSummary.nonPendapatanBelanja.subCount} Sub-Program)
+            </p>
+            <p className="text-[11px] text-indigo-900">
+              Dikecualikan dari Total Target Pendapatan, Total Pagu Belanja, maupun Laba Rugi Perusahaan — dicatat langsung ke Neraca &amp; Arus Kas.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-4 font-mono tabular-nums text-[11px] shrink-0">
+            <div>
+              <span className="text-indigo-700 block text-[10px] font-sans">Total Nilai Pos</span>
+              <strong className="text-indigo-950">
+                Rp {rkaSummary.nonPendapatanBelanja.effectiveTotal.toLocaleString('id-ID')}
+              </strong>
+            </div>
+            <div>
+              <span className="text-teal-700 block text-[10px] font-sans">Sub Pendapatan</span>
+              <strong className="text-teal-800">
+                Rp {rkaSummary.nonPendapatanBelanja.subPendapatanPlan.toLocaleString('id-ID')}
+              </strong>
+            </div>
+            <div>
+              <span className="text-emerald-700 block text-[10px] font-sans">Sub Pengeluaran</span>
+              <strong className="text-emerald-900">
+                Rp {rkaSummary.nonPendapatanBelanja.subPengeluaranPlan.toLocaleString('id-ID')}
+              </strong>
+            </div>
+            <div>
+              <span className="text-slate-600 block text-[10px] font-sans">Realisasi</span>
+              <strong className="text-slate-900">
+                Rp {rkaSummary.nonPendapatanBelanja.realization.toLocaleString('id-ID')}
+              </strong>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Collapsible Panel Riwayat RKA Perubahan (Adendum) */}
       {showRevisionsPanel && (
@@ -3110,9 +3204,10 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
             onChange={(e) => setSelectedEntryType(e.target.value as 'ALL' | RKAEntryType)}
             className="px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-lg text-slate-800"
           >
-            <option value="ALL">Semua Jenis (Pendapatan &amp; Belanja)</option>
+            <option value="ALL">Semua Jenis Pos RKA</option>
             <option value="PENDAPATAN">Pendapatan (Program Penghasil Uang)</option>
             <option value="BELANJA">Belanja (Program Kerja &amp; Biaya)</option>
+            <option value="NON_PENDAPATAN_BELANJA">Tidak Masuk Belanja &amp; Pendapatan</option>
           </select>
 
           <select
@@ -3335,10 +3430,16 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                     .filter((it) => resolveRkaEntryType(it) === 'PENDAPATAN')
                     .reduce((sum, it) => sum + getParentSummary(it).effectiveRealization, 0);
                   const groupExpBudget = activeGroupItems
-                    .filter((it) => resolveRkaEntryType(it) !== 'PENDAPATAN')
+                    .filter((it) => resolveRkaEntryType(it) === 'BELANJA')
                     .reduce((sum, it) => sum + (it.budgetAmount || 0), 0);
                   const groupExpRealization = activeGroupItems
-                    .filter((it) => resolveRkaEntryType(it) !== 'PENDAPATAN')
+                    .filter((it) => resolveRkaEntryType(it) === 'BELANJA')
+                    .reduce((sum, it) => sum + getParentSummary(it).effectiveRealization, 0);
+                  const groupNonPbBudget = activeGroupItems
+                    .filter((it) => resolveRkaEntryType(it) === 'NON_PENDAPATAN_BELANJA')
+                    .reduce((sum, it) => sum + (it.budgetAmount || 0), 0);
+                  const groupNonPbRealization = activeGroupItems
+                    .filter((it) => resolveRkaEntryType(it) === 'NON_PENDAPATAN_BELANJA')
                     .reduce((sum, it) => sum + getParentSummary(it).effectiveRealization, 0);
                   const groupTotalSub = group.items.reduce(
                     (sum, it) => sum + getParentSummary(it).children.length,
@@ -3351,6 +3452,10 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                   const groupRevAchPct =
                     groupRevBudget > 0
                       ? Math.round((groupRevRealization / groupRevBudget) * 100)
+                      : 0;
+                  const groupNonPbPct =
+                    groupNonPbBudget > 0
+                      ? Math.round((groupNonPbRealization / groupNonPbBudget) * 100)
                       : 0;
 
                   return (
@@ -3432,7 +3537,12 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                               P: Rp {groupRevBudget.toLocaleString('id-ID')}
                             </span>
                           )}
-                          {groupExpBudget === 0 && groupRevBudget === 0 && (
+                          {groupNonPbBudget > 0 && (
+                            <span className="block font-bold text-indigo-800">
+                              Non-BP: Rp {groupNonPbBudget.toLocaleString('id-ID')}
+                            </span>
+                          )}
+                          {groupExpBudget === 0 && groupRevBudget === 0 && groupNonPbBudget === 0 && (
                             <span className="text-slate-400">Rp 0</span>
                           )}
                         </td>
@@ -3446,6 +3556,11 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                           {groupRevBudget > 0 && (
                             <span className="block text-[11px] font-bold text-teal-700">
                               P: Rp {groupRevRealization.toLocaleString('id-ID')} ({groupRevAchPct}%)
+                            </span>
+                          )}
+                          {groupNonPbBudget > 0 && (
+                            <span className="block text-[11px] font-bold text-indigo-700">
+                              Non-BP: Rp {groupNonPbRealization.toLocaleString('id-ID')} ({groupNonPbPct}%)
                             </span>
                           )}
                         </td>
@@ -3480,6 +3595,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                         group.items.map((item) => {
                           const entryType = resolveRkaEntryType(item);
                           const isRevenue = entryType === 'PENDAPATAN';
+                          const isNonPb = entryType === 'NON_PENDAPATAN_BELANJA';
                           const accCls = resolveRkaAccountingClassification(
                             item,
                             masterCategories,
@@ -3516,32 +3632,32 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                                   <span className="inline-block text-[11px] font-semibold text-slate-700">
                                     {(item.parentCategory || '').trim() || 'Tanpa Kategori'}
                                   </span>
-                                  <div className="mt-1 flex flex-wrap gap-1">
+                                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
                                     <span
-                                      className={`inline-block px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide rounded-sm border ${
+                                      className={
                                         isRevenue
-                                          ? 'bg-teal-50 text-teal-800 border-teal-200'
-                                          : 'bg-slate-100 text-slate-700 border-slate-200'
-                                      }`}
+                                          ? 'text-teal-800'
+                                          : isNonPb
+                                          ? 'text-indigo-800'
+                                          : 'text-slate-700'
+                                      }
                                     >
-                                      {isRevenue ? 'Pendapatan' : 'Belanja'}
+                                      {RKA_ENTRY_TYPE_SHORT_LABELS[entryType]}
                                     </span>
-                                    {isNonLabaRugi && (
-                                      <span
-                                        className="inline-block px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide rounded-sm bg-indigo-50 text-indigo-800 border border-indigo-200"
-                                        title={`Dikecualikan dari Laba Rugi · Pos ${accCls.balanceSheetGroup ? RKA_BALANCE_SHEET_SHORT_LABELS[accCls.balanceSheetGroup] : 'Neraca'} · Arus Kas ${accCls.cashFlowGroup}`}
-                                      >
-                                        Neraca &amp; Arus Kas
-                                      </span>
-                                    )}
                                     {bd.stage === 'PERUBAHAN' && (
-                                      <span className="inline-block px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide rounded-sm bg-amber-50 text-amber-800 border border-amber-200">
-                                        Perubahan #{bd.revisionNumber || 1}
-                                      </span>
+                                      <>
+                                        <span className="text-slate-300">·</span>
+                                        <span className="text-amber-800">
+                                          Perubahan #{bd.revisionNumber || 1}
+                                        </span>
+                                      </>
                                     )}
                                   </div>
                                   {isNonLabaRugi && (
-                                    <p className="mt-1 text-[10px] text-indigo-700 font-medium">
+                                    <p
+                                      className="mt-0.5 text-[10px] text-indigo-700 font-medium"
+                                      title={`Dikecualikan dari Laba Rugi · Pos ${accCls.balanceSheetGroup ? RKA_BALANCE_SHEET_SHORT_LABELS[accCls.balanceSheetGroup] : 'Neraca'} · Arus Kas ${accCls.cashFlowGroup}`}
+                                    >
                                       Non-LR · {accCls.balanceSheetGroup ? RKA_BALANCE_SHEET_SHORT_LABELS[accCls.balanceSheetGroup] : 'Neraca'} · Kas {accCls.cashFlowGroup}
                                     </p>
                                   )}
@@ -3874,6 +3990,8 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                               {isExpanded &&
                                 summary.children.map((sub) => {
                                   const subBd = getSubBudgetBreakdown(sub);
+                                  const subType = resolveSubEntryType(sub, item);
+                                  const isSubRevenue = subType === 'PENDAPATAN';
                                   const linkedSubPkpt = linkedPkptSubMap.get(sub.id);
                                   const subAbsPct =
                                     subBd.effectiveBudget > 0
@@ -3907,8 +4025,15 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                                         <span className="text-[10px] font-medium text-slate-400 block">
                                           └ {group.categoryName}
                                         </span>
+                                        <span
+                                          className={`text-[10px] font-semibold block mt-0.5 ${
+                                            isSubRevenue ? 'text-teal-800' : 'text-emerald-800'
+                                          }`}
+                                        >
+                                          {isSubRevenue ? 'Pendapatan' : 'Pengeluaran'}
+                                        </span>
                                         {subBd.stage === 'PERUBAHAN' && (
-                                          <span className="inline-block mt-1 px-1.5 py-0.5 text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200 rounded-sm">
+                                          <span className="text-[10px] font-semibold text-amber-800 block mt-0.5">
                                             Perubahan #{subBd.revisionNumber || 1}
                                           </span>
                                         )}
@@ -3932,8 +4057,8 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
 
                                       <td className="py-2.5 px-4 align-top">
                                         <div className="flex items-center gap-1.5 text-[10px] font-semibold">
-                                          <span className={isRevenue ? 'text-teal-800' : 'text-emerald-800'}>
-                                            Sub-Program dari {item.code}
+                                          <span className={isSubRevenue ? 'text-teal-800' : 'text-emerald-800'}>
+                                            {isSubRevenue ? 'Pendapatan' : 'Pengeluaran'} · Sub {item.code}
                                           </span>
                                           <span className="text-slate-300">·</span>
                                           <span className="text-slate-500">{sub.status}</span>
@@ -4002,7 +4127,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                                           Rp {(sub.realizationAmount || 0).toLocaleString('id-ID')}
                                         </p>
                                         <p className="text-[10px] text-slate-500">
-                                          {isRevenue ? 'Capaian' : 'Serapan'} {subAbsPct}%
+                                          {isSubRevenue ? 'Capaian' : 'Serapan'} {subAbsPct}%
                                         </p>
                                         <p className="text-[10px] text-slate-600 mt-0.5 whitespace-nowrap">
                                           Tgl: {formatDateId(sub.realizationDate)}
@@ -4164,12 +4289,12 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
             </div>
 
             <form onSubmit={handleSave} className="p-6 space-y-4 text-xs overflow-y-auto flex-1">
-              {/* Jenis Program: Belanja vs Pendapatan Penghasil Uang */}
+              {/* Jenis Program: Belanja vs Pendapatan vs Tidak Masuk Belanja & Pendapatan */}
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
                   Jenis Pos RKA
                 </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -4218,6 +4343,32 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                       Rekening air, pasang baru (SR), jasa non-air, denda, atau pendapatan lain-lain
                     </p>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFormEntryType('NON_PENDAPATAN_BELANJA');
+                      setFormAccountingScope('NERACA_ARUS_KAS');
+                      const hint =
+                        (isManualGroupCategoryMode
+                          ? formManualGroupCategory
+                          : formParentCategory) ||
+                        (isSuperUser && isManualCategoryMode ? formManualCategory : formCategory) ||
+                        formProgramName;
+                      const inferred = inferDefaultNonPlGroups(hint, 'NON_PENDAPATAN_BELANJA');
+                      setFormBalanceSheetGroup(inferred.balanceSheetGroup);
+                      setFormCashFlowGroup(inferred.cashFlowGroup);
+                    }}
+                    className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                      formEntryType === 'NON_PENDAPATAN_BELANJA'
+                        ? 'bg-indigo-50 border-indigo-600 text-indigo-950 ring-1 ring-indigo-600'
+                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <p className="font-bold">Tidak Masuk Belanja &amp; Pendapatan</p>
+                    <p className="text-[10px] text-slate-500 mt-0.5">
+                      Pos pembiayaan, neraca, atau kegiatan khusus di luar total Belanja, Pendapatan &amp; Laba Rugi
+                    </p>
+                  </button>
                 </div>
               </div>
 
@@ -4243,7 +4394,13 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                     required
                     value={formCode}
                     onChange={(e) => setFormCode(e.target.value)}
-                    placeholder={formEntryType === 'PENDAPATAN' ? 'RKA-PDPT-2027-001' : 'RKA-2027-001'}
+                    placeholder={
+                      formEntryType === 'PENDAPATAN'
+                        ? 'RKA-PDPT-2027-001'
+                        : formEntryType === 'NON_PENDAPATAN_BELANJA'
+                        ? 'RKA-NON-2027-001'
+                        : 'RKA-2027-001'
+                    }
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono font-bold uppercase"
                   />
                 </div>
@@ -4342,6 +4499,8 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                 <label className="block font-semibold text-slate-700 mb-1">
                   {formEntryType === 'PENDAPATAN'
                     ? 'Nama Program Penghasil Uang / Pos Pendapatan'
+                    : formEntryType === 'NON_PENDAPATAN_BELANJA'
+                    ? 'Nama Pos / Kegiatan (Tidak Masuk Belanja & Pendapatan)'
                     : 'Nama Program Kerja / Kegiatan RKA'}
                 </label>
                 <input
@@ -4352,6 +4511,8 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                   placeholder={
                     formEntryType === 'PENDAPATAN'
                       ? 'Contoh: Target Penjualan Air Minum Pelanggan Rumah Tangga & Niaga'
+                      : formEntryType === 'NON_PENDAPATAN_BELANJA'
+                      ? 'Contoh: Penyertaan Modal Daerah / Angsuran Pokok Pinjaman / Dana Cadangan'
                       : 'Contoh: Rehabilitasi Jaringan Pipa Distribusi & Penggantian Water Meter Pelanggan'
                   }
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-semibold"
@@ -4491,7 +4652,11 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
 
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    {formEntryType === 'PENDAPATAN' ? 'Sumber Penerimaan' : 'Sumber Dana'}
+                    {formEntryType === 'PENDAPATAN'
+                      ? 'Sumber Penerimaan'
+                      : formEntryType === 'NON_PENDAPATAN_BELANJA'
+                      ? 'Sumber Pembiayaan / Keterangan Pos Neraca'
+                      : 'Sumber Dana'}
                   </label>
                   <input
                     type="text"
@@ -4500,6 +4665,8 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                     placeholder={
                       formEntryType === 'PENDAPATAN'
                         ? 'Contoh: Rekening Air / Sambungan Baru / Non-Air'
+                        : formEntryType === 'NON_PENDAPATAN_BELANJA'
+                        ? 'Contoh: Penyertaan Modal Pemda / Fasilitas Pinjaman / Kas Cadangan'
                         : 'Contoh: Kas Operasional PDAM / Penyertaan Modal / APBD'
                     }
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
@@ -4543,19 +4710,24 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <button
                     type="button"
+                    disabled={formEntryType === 'NON_PENDAPATAN_BELANJA'}
                     onClick={() => {
                       setFormAccountingScope('LABA_RUGI');
                       setFormCashFlowGroup('Operasional');
                     }}
-                    className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
-                      formAccountingScope === 'LABA_RUGI'
-                        ? 'bg-white border-emerald-600 text-emerald-950 ring-1 ring-emerald-600'
-                        : 'bg-white/70 border-slate-200 text-slate-700 hover:bg-white'
+                    className={`p-2.5 rounded-lg border text-left transition-colors ${
+                      formEntryType === 'NON_PENDAPATAN_BELANJA'
+                        ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+                        : formAccountingScope === 'LABA_RUGI'
+                        ? 'bg-white border-emerald-600 text-emerald-950 ring-1 ring-emerald-600 cursor-pointer'
+                        : 'bg-white/70 border-slate-200 text-slate-700 hover:bg-white cursor-pointer'
                     }`}
                   >
                     <p className="font-bold text-[11px]">Masuk Laba Rugi (Operasional)</p>
                     <p className="text-[10px] text-slate-500 mt-0.5">
-                      Dihitung dalam Proyeksi Laba/(Rugi) RKA &amp; Laporan Laba Rugi Perusahaan.
+                      {formEntryType === 'NON_PENDAPATAN_BELANJA'
+                        ? 'Non-aktif untuk Pos Tidak Masuk Belanja & Pendapatan (otomatis ke Neraca & Arus Kas).'
+                        : 'Dihitung dalam Proyeksi Laba/(Rugi) RKA & Laporan Laba Rugi Perusahaan.'}
                     </p>
                   </button>
                   <button
@@ -4719,6 +4891,8 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                   <label className="block font-semibold text-slate-700 mb-1">
                     {formEntryType === 'PENDAPATAN'
                       ? 'Target Pendapatan Induk (Rp)'
+                      : formEntryType === 'NON_PENDAPATAN_BELANJA'
+                      ? 'Nilai Pagu / Alokasi Pos Induk (Rp)'
                       : 'Pagu Anggaran Induk (Rp)'}
                   </label>
                   <input
@@ -4836,7 +5010,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                 </h3>
                 <p className="text-[11px] text-emerald-200 mt-0.5">
                   Pos Induk: <span className="font-mono font-bold text-white">{subParentItem.code}</span> (
-                  {resolveRkaEntryType(subParentItem) === 'PENDAPATAN' ? 'Pendapatan' : 'Belanja'}) ·{' '}
+                  {RKA_ENTRY_TYPE_SHORT_LABELS[resolveRkaEntryType(subParentItem)]}) ·{' '}
                   {subParentItem.programName}
                 </p>
               </div>
@@ -4867,7 +5041,11 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                   >
                     <div>
                       <span className="text-slate-500 block">
-                        {resolveRkaEntryType(subParentItem) === 'PENDAPATAN' ? 'Target Induk' : 'Pagu Induk'}
+                        {resolveRkaEntryType(subParentItem) === 'PENDAPATAN'
+                          ? 'Target Induk'
+                          : resolveRkaEntryType(subParentItem) === 'NON_PENDAPATAN_BELANJA'
+                          ? 'Alokasi Induk'
+                          : 'Pagu Induk'}
                       </span>
                       <strong className="font-mono text-slate-900">
                         Rp {(subParentItem.budgetAmount || 0).toLocaleString('id-ID')}
@@ -4892,6 +5070,43 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                   </div>
                 );
               })()}
+
+              {/* Pilihan Jenis Sub-Program: Pendapatan vs Pengeluaran */}
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Jenis Sub-Program (Pendapatan / Pengeluaran)
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSubFormEntryType('BELANJA')}
+                    className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                      subFormEntryType === 'BELANJA'
+                        ? 'bg-emerald-50 border-emerald-600 text-emerald-950 ring-1 ring-emerald-600'
+                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <p className="font-bold">Pengeluaran</p>
+                    <p className="text-[10px] text-slate-500 mt-0.5">
+                      Alokasi belanja, biaya operasional, investasi aset, atau pengeluaran kas sub-program
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSubFormEntryType('PENDAPATAN')}
+                    className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                      subFormEntryType === 'PENDAPATAN'
+                        ? 'bg-teal-50 border-teal-600 text-teal-950 ring-1 ring-teal-600'
+                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <p className="font-bold">Pendapatan</p>
+                    <p className="text-[10px] text-slate-500 mt-0.5">
+                      Target pendapatan, penerimaan usaha, atau arus kas masuk sub-program
+                    </p>
+                  </button>
+                </div>
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -5043,9 +5258,9 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    {resolveRkaEntryType(subParentItem) === 'PENDAPATAN'
-                      ? 'Target Sub-Program (Rp)'
-                      : 'Anggaran Sub-Program (Rp)'}
+                    {subFormEntryType === 'PENDAPATAN'
+                      ? 'Target Pendapatan Sub-Program (Rp)'
+                      : 'Pagu Pengeluaran Sub-Program (Rp)'}
                   </label>
                   <input
                     type="number"
@@ -5057,7 +5272,9 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Realisasi (Rp)</label>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    {subFormEntryType === 'PENDAPATAN' ? 'Realisasi Penerimaan (Rp)' : 'Realisasi Pengeluaran (Rp)'}
+                  </label>
                   <input
                     type="number"
                     min={0}
@@ -5595,8 +5812,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                   {filteredRka.map((r, i) => {
                     const summary = getParentSummary(r);
                     const bd = getRkaBudgetBreakdown(r);
-                    const entryLabel =
-                      resolveRkaEntryType(r) === 'PENDAPATAN' ? 'Pendapatan' : 'Belanja';
+                    const entryLabel = RKA_ENTRY_TYPE_SHORT_LABELS[resolveRkaEntryType(r)];
                     const cls = resolveRkaAccountingClassification(
                       r,
                       masterCategories,
@@ -5663,6 +5879,10 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
 
                         {summary.children.map((sub, subIdx) => {
                           const subBd = getSubBudgetBreakdown(sub);
+                          const subTypeLabel =
+                            resolveSubEntryType(sub, r) === 'PENDAPATAN'
+                              ? 'Pendapatan'
+                              : 'Pengeluaran';
                           const subPkpt = linkedPkptSubMap.get(sub.id);
                           return (
                             <tr key={sub.id} className="bg-white">
@@ -5670,7 +5890,7 @@ export const RKAModule: React.FC<RKAModuleProps> = ({ onNavigateToPkptWithRkaSub
                                 {i + 1}.{subIdx + 1}
                               </td>
                               <td className="p-1.5 border border-slate-300 align-top text-slate-500">
-                                └ {subBd.stage}
+                                └ {subTypeLabel} · {subBd.stage}
                               </td>
                               <td className="p-1.5 pl-5 border border-slate-300 align-top">
                                 <p className="font-semibold text-slate-800">└ {sub.programName}</p>

@@ -34,7 +34,12 @@ import { useFiscalYear } from '../../context/FiscalYearContext';
 import { AUDIT_TYPES } from '../../data/initialData';
 import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
 import { calculateRkaWeightScore } from './RKAModule';
-import { resolveRkaEntryType, sanitizeFirestoreObj } from '../../lib/rkaAnalytics';
+import {
+  RKA_ENTRY_TYPE_SHORT_LABELS,
+  resolveRkaEntryType,
+  resolveSubEntryType,
+  sanitizeFirestoreObj,
+} from '../../lib/rkaAnalytics';
 import {
   FISCAL_MONTHS,
   formatPkptExecutionSchedule,
@@ -170,8 +175,8 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
       const targetUnitName = subItem.locationUnitName || parentItem.unitName || 'Unit Kerja';
       const maxRisk = getUnitMaxRiskScore(targetUnitId, subItem.year || parentItem.year);
       const compositeScore = computeCompositePriorityScore(maxRisk, rkaWeight);
-      const entryType = resolveRkaEntryType(parentItem);
-      const budgetNoun = entryType === 'PENDAPATAN' ? 'Target Pendapatan' : 'Anggaran Belanja';
+      const subFlowType = resolveSubEntryType(subItem, parentItem);
+      const budgetNoun = subFlowType === 'PENDAPATAN' ? 'Target Pendapatan' : 'Anggaran Pengeluaran';
 
       setEditingPkpt(null);
       setSelectedYear(subItem.year || parentItem.year || activeYear);
@@ -183,7 +188,7 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
       setFormUnitId(targetUnitId);
       setFormBusinessProcess(parentItem.category || 'Operasional & Anggaran RKA');
       setFormAuditType(
-        entryType === 'PENDAPATAN'
+        subFlowType === 'PENDAPATAN'
           ? 'Audit Keuangan'
           : parentItem.category === 'Investasi & Infrastruktur'
           ? 'Audit Kepatuhan'
@@ -320,7 +325,7 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
   const totalRkaBelanjaYear = useMemo(
     () =>
       rkaForActiveYear
-        .filter((r) => resolveRkaEntryType(r) !== 'PENDAPATAN')
+        .filter((r) => resolveRkaEntryType(r) === 'BELANJA')
         .reduce((s, r) => s + (r.budgetAmount || 0), 0),
     [rkaForActiveYear]
   );
@@ -451,8 +456,8 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
     setFormPriorityScore(computeCompositePriorityScore(unitRisk, rkaWeight));
 
     if (!editingPkpt) {
-      const entryType = resolveRkaEntryType(parent);
-      const budgetNoun = entryType === 'PENDAPATAN' ? 'Target Pendapatan' : 'Anggaran Belanja';
+      const subFlowType = resolveSubEntryType(sub, parent);
+      const budgetNoun = subFlowType === 'PENDAPATAN' ? 'Target Pendapatan' : 'Anggaran Pengeluaran';
       const targetUnitName = sub.locationUnitName || parent?.unitName || 'Unit Kerja';
       setFormUnitId(targetUnitId);
       const subMonth =
@@ -464,7 +469,7 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
       setFormExecutionMonth(subMonth);
       setFormQuarter(getQuarterFromMonth(subMonth, parent?.targetQuarter || formQuarter));
       setFormBusinessProcess(parent?.category || formBusinessProcess);
-      setFormAuditType(entryType === 'PENDAPATAN' ? 'Audit Keuangan' : formAuditType);
+      setFormAuditType(subFlowType === 'PENDAPATAN' ? 'Audit Keuangan' : formAuditType);
       setFormTitle(`Audit Sub-Program RKA: ${sub.programName}`);
       setFormObjective(
         `Memastikan ketepatan realisasi ${budgetNoun} Rp ${budgetVal.toLocaleString('id-ID')} dan efektivitas sub-program ${sub.programName} (${sub.subCode}${parent ? ` · Induk ${parent.code}` : ''})`
@@ -499,8 +504,8 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
         const targetUnitName = sub.locationUnitName || parent?.unitName || 'Unit Kerja';
         const unitRisk = getUnitMaxRiskScore(targetUnitId, sub.year);
         const priorityScore = computeCompositePriorityScore(unitRisk, rkaWeight);
-        const entryType = resolveRkaEntryType(parent);
-        const budgetNoun = entryType === 'PENDAPATAN' ? 'target pendapatan' : 'anggaran';
+        const subFlowType = resolveSubEntryType(sub, parent);
+        const budgetNoun = subFlowType === 'PENDAPATAN' ? 'target pendapatan' : 'anggaran pengeluaran';
         const id = `pkpt-rka-sub-${Date.now()}-${idx}`;
         const subMonth =
           sub.executionMonth && FISCAL_MONTHS.includes(sub.executionMonth as any)
@@ -524,7 +529,7 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
               ? 'Prioritas 2'
               : 'Prioritas 3',
           auditType:
-            entryType === 'PENDAPATAN'
+            subFlowType === 'PENDAPATAN'
               ? 'Audit Keuangan'
               : parent?.category === 'Investasi & Infrastruktur'
               ? 'Audit Kepatuhan'
@@ -1057,18 +1062,20 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
                   <option value="">-- Tidak Terkait Sub-Program RKA Spesifik (Hanya Basis Risiko) --</option>
                   {modalRkaSubGrouped.map((group) => {
                     const p = group.parent;
-                    const entryLabel =
-                      resolveRkaEntryType(p) === 'PENDAPATAN' ? 'PENDAPATAN' : 'BELANJA';
+                    const entryLabel = RKA_ENTRY_TYPE_SHORT_LABELS[resolveRkaEntryType(p)].toUpperCase();
                     const groupLabel = p
                       ? `[${entryLabel}] ${p.code} — ${p.programName}`
                       : `Pos Induk ${group.subs[0]?.parentRkaCode || ''}`;
                     return (
                       <optgroup key={groupLabel} label={groupLabel}>
-                        {group.subs.map((sub) => (
-                          <option key={sub.id} value={sub.id}>
-                            [{sub.subCode}] {sub.programName} — Rp {(sub.allocatedBudget || 0).toLocaleString('id-ID')} ({sub.executionMonth})
-                          </option>
-                        ))}
+                        {group.subs.map((sub) => {
+                          const subFlow = resolveSubEntryType(sub, p) === 'PENDAPATAN' ? 'Pendapatan' : 'Pengeluaran';
+                          return (
+                            <option key={sub.id} value={sub.id}>
+                              [{sub.subCode}] [{subFlow}] {sub.programName} — Rp {(sub.allocatedBudget || 0).toLocaleString('id-ID')} ({sub.executionMonth})
+                            </option>
+                          );
+                        })}
                       </optgroup>
                     );
                   })}
@@ -1081,7 +1088,11 @@ export const PKPTModule: React.FC<PKPTModuleProps> = ({
                 {selectedRkaSubObj && selectedRkaObj && (
                   <div className="flex flex-wrap items-center gap-3 text-[11px] text-emerald-900 pt-1">
                     <span>
-                      Pos Induk: <strong>{selectedRkaObj.code} ({resolveRkaEntryType(selectedRkaObj)})</strong>
+                      Pos Induk: <strong>{selectedRkaObj.code} ({RKA_ENTRY_TYPE_SHORT_LABELS[resolveRkaEntryType(selectedRkaObj)]})</strong>
+                    </span>
+                    <span>·</span>
+                    <span>
+                      Sub: <strong>{resolveSubEntryType(selectedRkaSubObj, selectedRkaObj) === 'PENDAPATAN' ? 'Pendapatan' : 'Pengeluaran'}</strong>
                     </span>
                     <span>·</span>
                     <span>

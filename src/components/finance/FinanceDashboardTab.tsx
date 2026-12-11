@@ -41,6 +41,7 @@ import {
 } from '../../lib/financeEngine';
 import {
   RKA_BALANCE_SHEET_SHORT_LABELS,
+  RKA_ENTRY_TYPE_SHORT_LABELS,
   getRkaBudgetBreakdown,
   resolveRkaAccountingClassification,
   resolveRkaEntryType,
@@ -239,14 +240,16 @@ export const FinanceDashboardTab: React.FC<FinanceDashboardTabProps> = ({
       nonPlRealized: 0,
     };
     rkaRows.forEach((row) => {
-      const isNonPl = row.classification.accountingScope === 'NERACA_ARUS_KAS';
+      const isNonPl =
+        row.classification.accountingScope === 'NERACA_ARUS_KAS' ||
+        row.entryType === 'NON_PENDAPATAN_BELANJA';
       if (row.entryType === 'PENDAPATAN') {
         base.pendapatan.target += row.abs.budgetAmount;
         base.pendapatan.realized += row.abs.totalRealization;
         base.pendapatan.remaining += row.abs.remainingBudget;
         base.pendapatan.count += 1;
         if (!isNonPl) base.labaRugiPendapatan += row.abs.budgetAmount;
-      } else {
+      } else if (row.entryType === 'BELANJA') {
         base.belanja.pagu += row.abs.budgetAmount;
         base.belanja.realized += row.abs.totalRealization;
         base.belanja.remaining += row.abs.remainingBudget;
@@ -905,12 +908,20 @@ export const FinanceDashboardTab: React.FC<FinanceDashboardTabProps> = ({
                   <tr key={rka.id} className="hover:bg-slate-50/80">
                     <td className="py-2.5 px-3">
                       <div className="font-mono text-[11px] font-bold text-slate-800 flex flex-wrap items-center gap-1">
-                        <span className={entryType === 'PENDAPATAN' ? 'text-teal-700' : 'text-emerald-800'}>
+                        <span
+                          className={
+                            entryType === 'PENDAPATAN'
+                              ? 'text-teal-700'
+                              : entryType === 'NON_PENDAPATAN_BELANJA'
+                              ? 'text-indigo-700'
+                              : 'text-emerald-800'
+                          }
+                        >
                           {rka.code}
                         </span>
                         <span className="text-slate-400 font-sans font-normal"> · </span>
                         <span className="font-sans font-semibold text-slate-600">
-                          {entryType === 'PENDAPATAN' ? 'Pendapatan' : 'Belanja'}
+                          {RKA_ENTRY_TYPE_SHORT_LABELS[entryType]}
                         </span>
                         {breakdown.stage === 'PERUBAHAN' && (
                           <>

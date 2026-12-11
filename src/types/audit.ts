@@ -132,7 +132,9 @@ export interface RKAGroupCategoryItem {
 
 export type RKAStatus = 'Usulan' | 'Disetujui RKAP' | 'Berjalan' | 'Selesai' | 'Ditolak';
 
-export type RKAEntryType = 'BELANJA' | 'PENDAPATAN';
+export type RKAEntryType = 'BELANJA' | 'PENDAPATAN' | 'NON_PENDAPATAN_BELANJA';
+
+export type RKASubEntryType = 'BELANJA' | 'PENDAPATAN';
 
 export type RKABudgetStage = 'MURNI' | 'PERUBAHAN';
 
@@ -147,7 +149,7 @@ export interface RKAItem {
   id: string;
   year: number;
   code: string;
-  entryType?: RKAEntryType; // 'BELANJA' (default legacy) vs 'PENDAPATAN' (Program Penghasil Uang)
+  entryType?: RKAEntryType; // 'BELANJA' vs 'PENDAPATAN' vs 'NON_PENDAPATAN_BELANJA' (tidak masuk belanja & pendapatan)
   parentCategory?: string;
   accountingScope?: RKAAccountingScope; // 'LABA_RUGI' (default) vs 'NERACA_ARUS_KAS' (dikecualikan dari Laba Rugi)
   balanceSheetGroup?: RKABalanceSheetGroup; // Pos Neraca target jika NERACA_ARUS_KAS
@@ -202,7 +204,7 @@ export interface RKASubItem {
   parentRkaCode: string;
   year: number;
   subCode: string;
-  entryType?: RKAEntryType; // Inherits from parent RKA
+  entryType?: RKASubEntryType; // Pilihan eksplisit Sub-Program: 'PENDAPATAN' (Pendapatan) atau 'BELANJA' (Pengeluaran)
   accountingScope?: RKAAccountingScope; // Inherits from parent RKA / category
   balanceSheetGroup?: RKABalanceSheetGroup;
   cashFlowGroup?: RKACashFlowCategory;

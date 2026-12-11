@@ -2800,7 +2800,13 @@ export const KPIModule: React.FC = () => {
                       .filter((r) => r.year === selectedYear && r.status !== 'Ditolak')
                       .map((r) => (
                         <option key={r.id} value={r.code}>
-                          [{r.entryType === 'PENDAPATAN' ? 'PENDAPATAN' : 'BELANJA'}] {r.programName}
+                          [
+                          {r.entryType === 'PENDAPATAN'
+                            ? 'PENDAPATAN'
+                            : r.entryType === 'NON_PENDAPATAN_BELANJA'
+                            ? 'NON-BP'
+                            : 'BELANJA'}
+                          ] {r.programName}
                         </option>
                       ))}
                   </datalist>
