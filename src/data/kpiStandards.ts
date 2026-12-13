@@ -280,6 +280,14 @@ export function createDefaultKPISettings(year: number, updatedBy = 'Kepala SPI')
     yellowThresholdPct: 80,
     enforceGatingCap: true,
     gatingMaxTotalScore: 84.99,
+    minimizeFormulaMode: 'LINEAR_2_MINUS_RATIO',
+    useProRataCumulativeTarget: true,
+    employeeScoringMode: 'COMPOSITE_STANDARD',
+    employeeCompositeWeights: {
+      individualKpiPct: 70,
+      corporateUnitAlignmentPct: 15,
+      behaviorDisciplinePct: 15,
+    },
     perspectiveWeights: {
       keuangan: 25,
       pelanggan: 25,
@@ -288,7 +296,7 @@ export function createDefaultKPISettings(year: number, updatedBy = 'Kepala SPI')
       pembelajaran: 10,
     },
     governanceNote:
-      'Pedoman KPI Versi 2026 Disempurnakan: Menerapkan 5 Perspektif seimbang, batas capaian 0%–120%, pengaman target nol, aturan gating baku mutu air, akumulasi YTD baku, dan verifikasi kualitas data oleh SPI.',
+      'Pedoman KPI Versi 2026 Disempurnakan: Menerapkan 5 Perspektif BSC, formula Minimize linear standar BUMN/BUMD (2 - R/T), pro-rata target YTD & jadwal target bulanan, batas capaian 0%–120%, aturan gating baku mutu air, komposit KPI Individu Karyawan (70% IKU + 15% Alignment Unit/Korporat + 15% Perilaku BerAKHLAK & Disiplin), serta verifikasi kualitas data oleh SPI.',
     updatedBy,
     updatedAt: new Date().toISOString(),
   };

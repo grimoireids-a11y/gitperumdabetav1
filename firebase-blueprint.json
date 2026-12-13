@@ -513,7 +513,7 @@
     },
     "KPIItem": {
       "title": "KPIItem",
-      "description": "Master KPI definition, dictionary metadata, and 5-level cascading hierarchy item",
+      "description": "Master KPI definition, dictionary metadata, individual employee KPI ownership, and 5-level cascading hierarchy item",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 64 },
@@ -530,6 +530,11 @@
         "unitName": { "type": "string", "maxLength": 128 },
         "ownerRole": { "type": "string", "maxLength": 128 },
         "picName": { "type": "string", "maxLength": 128 },
+        "employeeId": { "type": "string", "maxLength": 64 },
+        "employeeName": { "type": "string", "maxLength": 128 },
+        "employeeNip": { "type": "string", "maxLength": 64 },
+        "employeePosition": { "type": "string", "maxLength": 128 },
+        "employeeKpiCategory": { "type": "string", "enum": ["UTAMA", "PENUNJANG", "KHUSUS"] },
         "polarity": { "type": "string", "enum": ["MAXIMIZE", "MINIMIZE", "STABILIZE", "ZERO_TARGET", "MILESTONE"] },
         "accumulationType": { "type": "string", "enum": ["CUMULATIVE", "AVERAGE", "LAST_VALUE"] },
         "baselineValue": { "type": "number" },
@@ -543,15 +548,17 @@
     },
     "KPIMeasurement": {
       "title": "KPIMeasurement",
-      "description": "Periodic KPI realization, capped weighted score, SPI data verification, and corrective action plan",
+      "description": "Periodic KPI realization, pro-rata period target, capped weighted score, SPI data verification, and corrective action plan",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 64 },
         "kpiId": { "type": "string", "maxLength": 64 },
         "kpiCode": { "type": "string", "maxLength": 32 },
+        "employeeId": { "type": "string", "maxLength": 64 },
         "year": { "type": "number" },
         "periodType": { "type": "string", "enum": ["Bulanan", "Triwulanan", "Tahunan"] },
         "periodIndex": { "type": "number" },
+        "periodTargetValue": { "type": "number" },
         "realizationValue": { "type": "number" },
         "cappedAchievementPct": { "type": "number" },
         "weightedScore": { "type": "number" },
@@ -575,16 +582,48 @@
     },
     "KPISettings": {
       "title": "KPISettings",
-      "description": "Annual KPI scoring rules, ceiling caps, gating policies, and perspective weights",
+      "description": "Annual KPI scoring rules, minimize formula mode, pro-rata YTD, employee composite weights, ceiling caps, gating policies, and perspective weights",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 64 },
         "year": { "type": "number" },
         "defaultCapMaxPct": { "type": "number" },
         "defaultFloorMinPct": { "type": "number" },
-        "enforceGatingCap": { "type": "boolean" }
+        "enforceGatingCap": { "type": "boolean" },
+        "minimizeFormulaMode": { "type": "string", "enum": ["LINEAR_2_MINUS_RATIO", "INVERSE_RATIO"] },
+        "useProRataCumulativeTarget": { "type": "boolean" },
+        "employeeScoringMode": { "type": "string", "enum": ["COMPOSITE_STANDARD", "PURE_INDIVIDUAL_KPI"] }
       },
       "required": ["id", "year", "defaultCapMaxPct", "defaultFloorMinPct"]
+    },
+    "KPIEmployeeReview": {
+      "title": "KPIEmployeeReview",
+      "description": "Individual employee periodic BerAKHLAK behavioral evaluation, GPS attendance discipline score, and supervisor coaching / IDP notes",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "employeeId": { "type": "string", "maxLength": 64 },
+        "employeeName": { "type": "string", "maxLength": 128 },
+        "employeeNip": { "type": "string", "maxLength": 64 },
+        "unitName": { "type": "string", "maxLength": 128 },
+        "position": { "type": "string", "maxLength": 128 },
+        "year": { "type": "number" },
+        "periodType": { "type": "string", "enum": ["Bulanan", "Triwulanan", "Tahunan"] },
+        "periodIndex": { "type": "number" },
+        "behaviorAvgScore": { "type": "number" },
+        "attendanceDisciplinePct": { "type": "number" },
+        "attendanceAutoSynced": { "type": "boolean" },
+        "behaviorDisciplineScore": { "type": "number" },
+        "strengths": { "type": "string", "maxLength": 2000 },
+        "improvementAreas": { "type": "string", "maxLength": 2000 },
+        "developmentPlan": { "type": "string", "maxLength": 2000 },
+        "supervisorComment": { "type": "string", "maxLength": 2000 },
+        "evaluatorName": { "type": "string", "maxLength": 128 },
+        "evaluatorRole": { "type": "string", "maxLength": 128 },
+        "approvalStatus": { "type": "string", "enum": ["Draft", "Diajukan", "Disetujui Atasan", "Final"] },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "employeeId", "year", "periodType", "periodIndex", "behaviorDisciplineScore"]
     },
     "RKAItem": {
       "title": "RKAItem",
@@ -1360,7 +1399,11 @@
     },
     "/kpi_settings/{settingId}": {
       "schema": "KPISettings",
-      "description": "Annual KPI scoring, ceiling cap, and gating governance rules"
+      "description": "Annual KPI scoring, ceiling cap, employee composite weights, and gating governance rules"
+    },
+    "/kpi_employee_reviews/{reviewId}": {
+      "schema": "KPIEmployeeReview",
+      "description": "Individual employee periodic BerAKHLAK behavioral evaluation, attendance discipline, and supervisor coaching records"
     },
     "/rka_items/{rkaId}": {
       "schema": "RKAItem",

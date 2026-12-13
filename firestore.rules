@@ -145,6 +145,10 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
+    match /kpi_employee_reviews/{reviewId} {
+      allow read, write: if true;
+    }
+
     match /app_settings/{settingId} {
       allow read, write: if true;
     }

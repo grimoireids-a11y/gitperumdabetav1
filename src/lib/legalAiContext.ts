@@ -405,6 +405,18 @@ export function collectInDocumentSearchMatches(
   if (docItem.structureMode === 'TEKS_ASLI') {
     scanText('Judul Dokumen', `${docItem.numberLineDisplay} ${docItem.titleSubject}`);
     scanText('Isi Naskah', docItem.convertedPlainText || docItem.summaryNote);
+    if (docItem.plainTextTables?.length) {
+      scanText('Isi Naskah (Tabel)', collectTableSearchText(docItem.plainTextTables));
+    }
+    (docItem.attachments || []).forEach((att, idx) => {
+      const label = `Lampiran ${idx + 1}: ${att.headingTitle}`;
+      scanText(label, `${att.headingTitle} ${att.introNote || ''}`);
+      (att.rows || []).forEach((r) => scanText(label, `${r.label}: ${r.value}`));
+      if (att.freeBodyText) scanText(label, att.freeBodyText);
+      if (att.tables?.length) {
+        scanText(`${label} (Tabel)`, collectTableSearchText(att.tables));
+      }
+    });
     return results;
   }
 
@@ -415,11 +427,26 @@ export function collectInDocumentSearchMatches(
   (docItem.menimbang || []).forEach((item, i) =>
     scanText(`Konsiderans Menimbang (${String.fromCharCode(97 + i)})`, item)
   );
+  if (docItem.menimbangTables?.length) {
+    scanText('Konsiderans Menimbang (Tabel)', collectTableSearchText(docItem.menimbangTables));
+  }
   (docItem.mengingat || []).forEach((item, i) => scanText(`Konsiderans Mengingat (${i + 1})`, item));
+  if (docItem.mengingatTables?.length) {
+    scanText('Konsiderans Mengingat (Tabel)', collectTableSearchText(docItem.mengingatTables));
+  }
   (docItem.memperhatikan || []).forEach((item, i) =>
     scanText(`Konsiderans Memperhatikan (${i + 1})`, item)
   );
+  if (docItem.memperhatikanTables?.length) {
+    scanText(
+      'Konsiderans Memperhatikan (Tabel)',
+      collectTableSearchText(docItem.memperhatikanTables)
+    );
+  }
   scanText('Menetapkan', docItem.menetapkanText);
+  if (docItem.menetapkanTables?.length) {
+    scanText('Menetapkan (Tabel)', collectTableSearchText(docItem.menetapkanTables));
+  }
 
   if (docItem.structureMode === 'BAB_PASAL') {
     (docItem.chapters || []).forEach((bab) => {
@@ -449,6 +476,9 @@ export function collectInDocumentSearchMatches(
     scanText(label, `${att.headingTitle} ${att.introNote || ''}`);
     (att.rows || []).forEach((r) => scanText(label, `${r.label}: ${r.value}`));
     if (att.freeBodyText) scanText(label, att.freeBodyText);
+    if (att.tables?.length) {
+      scanText(`${label} (Tabel)`, collectTableSearchText(att.tables));
+    }
   });
 
   return results;

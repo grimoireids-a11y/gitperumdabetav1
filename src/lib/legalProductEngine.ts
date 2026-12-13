@@ -893,10 +893,32 @@ export function formatLegalProductAsPlainText(docData: LegalProductDocument): st
   }
   if (
     docData.structureMode === 'TEKS_ASLI' &&
-    docData.convertedPlainText &&
-    docData.convertedPlainText.trim().length > 0
+    ((docData.convertedPlainText && docData.convertedPlainText.trim().length > 0) ||
+      (docData.plainTextTables?.length || 0) > 0 ||
+      (docData.attachments?.length || 0) > 0)
   ) {
-    return docData.convertedPlainText.replace(/\s+$/, '');
+    const out: string[] = [];
+    if (docData.convertedPlainText?.trim()) {
+      out.push(docData.convertedPlainText.replace(/\s+$/, ''));
+    }
+    if (Array.isArray(docData.plainTextTables) && docData.plainTextTables.length > 0) {
+      out.push('', ...formatLegalTablesAsPlainText(docData.plainTextTables));
+    }
+    (docData.attachments || []).forEach((att, idx) => {
+      out.push('');
+      out.push('----------------------------------------------------------------');
+      out.push(
+        `LAMPIRAN${(docData.attachments || []).length > 1 ? ` ${idx + 1}` : ''} ${docData.documentHeading}`
+      );
+      out.push(att.headingTitle.toUpperCase());
+      if (att.introNote) out.push(unwrapLegalParagraphText(att.introNote));
+      (att.rows || []).forEach((r) => out.push(`  ${r.label} : ${r.value}`));
+      if (att.freeBodyText) out.push(unwrapLegalParagraphText(att.freeBodyText));
+      if (Array.isArray(att.tables) && att.tables.length > 0) {
+        out.push(...formatLegalTablesAsPlainText(att.tables));
+      }
+    });
+    return out.join('\n').trim();
   }
   if (docData.structureMode === 'TEKS_ASLI') {
     return docData.summaryNote || '';
@@ -925,32 +947,44 @@ export function formatLegalProductAsPlainText(docData: LegalProductDocument): st
   lines.push(docData.enactingOfficerHeading.toUpperCase());
   lines.push('');
 
-  if (docData.menimbang?.length) {
+  if (docData.menimbang?.length || docData.menimbangTables?.length) {
     lines.push('Menimbang :');
-    docData.menimbang.forEach((m, idx) => {
+    (docData.menimbang || []).forEach((m, idx) => {
       lines.push(`  ${String.fromCharCode(97 + idx)}. ${unwrapLegalParagraphText(m)}`);
     });
+    if (Array.isArray(docData.menimbangTables) && docData.menimbangTables.length > 0) {
+      lines.push(...formatLegalTablesAsPlainText(docData.menimbangTables));
+    }
     lines.push('');
   }
 
-  if (docData.mengingat?.length) {
+  if (docData.mengingat?.length || docData.mengingatTables?.length) {
     lines.push('Mengingat :');
-    docData.mengingat.forEach((m, idx) => {
+    (docData.mengingat || []).forEach((m, idx) => {
       lines.push(`  ${idx + 1}. ${unwrapLegalParagraphText(m)}`);
     });
+    if (Array.isArray(docData.mengingatTables) && docData.mengingatTables.length > 0) {
+      lines.push(...formatLegalTablesAsPlainText(docData.mengingatTables));
+    }
     lines.push('');
   }
 
-  if (docData.memperhatikan?.length) {
+  if (docData.memperhatikan?.length || docData.memperhatikanTables?.length) {
     lines.push('Memperhatikan :');
-    docData.memperhatikan.forEach((m, idx) => {
+    (docData.memperhatikan || []).forEach((m, idx) => {
       lines.push(`  ${idx + 1}. ${unwrapLegalParagraphText(m)}`);
     });
+    if (Array.isArray(docData.memperhatikanTables) && docData.memperhatikanTables.length > 0) {
+      lines.push(...formatLegalTablesAsPlainText(docData.memperhatikanTables));
+    }
     lines.push('');
   }
 
   lines.push('MEMUTUSKAN:');
   lines.push(`Menetapkan : ${docData.menetapkanText.toUpperCase()}`);
+  if (Array.isArray(docData.menetapkanTables) && docData.menetapkanTables.length > 0) {
+    lines.push(...formatLegalTablesAsPlainText(docData.menetapkanTables));
+  }
   lines.push('');
 
   if (docData.structureMode === 'BAB_PASAL') {
@@ -998,6 +1032,9 @@ export function formatLegalProductAsPlainText(docData: LegalProductDocument): st
       lines.push(`  ${r.label} : ${r.value}`);
     });
     if (att.freeBodyText) lines.push(unwrapLegalParagraphText(att.freeBodyText));
+    if (Array.isArray(att.tables) && att.tables.length > 0) {
+      lines.push(...formatLegalTablesAsPlainText(att.tables));
+    }
   });
 
   return lines.join('\n').trim();

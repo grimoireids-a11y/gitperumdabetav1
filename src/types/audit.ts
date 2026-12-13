@@ -1163,6 +1163,16 @@ export type KPISPIVerificationStatus = 'Belum Diverifikasi' | 'Terverifikasi SPI
 
 export type KPIActionStatus = 'Belum Dimulai' | 'Dalam Proses' | 'Selesai';
 
+export type KPIMinimizeFormulaMode =
+  | 'LINEAR_2_MINUS_RATIO' // Standar BUMN/BUMD/SKP: (2 - Realisasi/Target) × 100%
+  | 'INVERSE_RATIO';       // Rasio Terbalik: (Target/Realisasi) × 100%
+
+export type EmployeeKPICategory =
+  | 'Cascading Korporat'
+  | 'Cascading Unit / Bidang'
+  | 'Tugas Pokok Jabatan'
+  | 'Inisiatif & Pengembangan';
+
 export interface KPIItem {
   id: string;
   code: string;
@@ -1179,6 +1189,15 @@ export interface KPIItem {
   unitName: string;
   ownerRole: string; // Contoh: Direktur Utama, Direktur Teknik, Kabag Distribusi, Kasubag Pemeliharaan, Teknisi
   picName: string;
+  // Kepemilikan KPI Individu Karyawan (Tingkat 5)
+  employeeId?: string;
+  employeeNip?: string;
+  employeeName?: string;
+  employeePosition?: string;
+  employeeCategory?: EmployeeKPICategory;
+  evaluatorName?: string;
+  // Rincian Target Bulanan (Jan=1 .. Des=12) untuk pelacakan periodik & YTD akurat
+  monthlyTargets?: Record<number, number>;
   // Kamus KPI (KPI Dictionary)
   operationalDefinition: string;
   formula: string;
@@ -1215,11 +1234,13 @@ export interface KPIMeasurement {
   id: string;
   kpiId: string;
   kpiCode: string;
+  employeeId?: string;
   year: number;
   periodType: 'Bulanan' | 'Triwulanan' | 'Tahunan';
   periodIndex: number; // 1..12 untuk Bulanan, 1..4 untuk Triwulanan, 1 untuk Tahunan
   periodLabel: string; // e.g., "Jan 2026", "Q1 2026", "Tahunan 2026"
   realizationValue: number;
+  periodTargetValue?: number;
   rawAchievementPct: number;
   cappedAchievementPct: number;
   weightedScore: number;
@@ -1241,6 +1262,41 @@ export interface KPIMeasurement {
   actionBudget?: number;
   actionExpectedOutcome?: string;
   actionStatus?: KPIActionStatus;
+  updatedAt: string;
+}
+
+export interface KPIEmployeeBehavioralScores {
+  integritas: number;        // 0 - 100 (Integritas & Kepatuhan SOP/Etika)
+  pelayanan: number;         // 0 - 100 (Orientasi Pelayanan Pelanggan & Internal)
+  akuntabilitas: number;     // 0 - 100 (Tanggung Jawab & Ketepatan Waktu)
+  kolaborasi: number;        // 0 - 100 (Kerja Sama Tim & Koordinasi Lintas Unit)
+  inovasi: number;           // 0 - 100 (Inisiatif, Adaptif & Perbaikan Berkelanjutan)
+  disiplinKehadiran: number; // 0 - 100 (Disiplin Kerja & Sinkronisasi Absensi)
+}
+
+export interface KPIEmployeeReview {
+  id: string; // emp-rev-{employeeId}-{year}-{periodType}-{periodIndex}
+  employeeId: string;
+  employeeNip: string;
+  employeeName: string;
+  employeePosition: string;
+  unitId: string;
+  unitName: string;
+  year: number;
+  periodType: 'Bulanan' | 'Triwulanan' | 'Tahunan';
+  periodIndex: number;
+  periodLabel: string;
+  behavioralScores: KPIEmployeeBehavioralScores;
+  behavioralAvgScore: number;
+  attendanceSyncedPct?: number;
+  evaluatorName: string;
+  evaluatorRole: string;
+  supervisorCoachingNote: string;
+  employeeDevelopmentPlan: string;
+  employeeReflection?: string;
+  reviewStatus: 'Draft' | 'Dinilai Atasan' | 'Disetujui Pegawai & Final';
+  approvedAt?: string;
+  updatedBy: string;
   updatedAt: string;
 }
 
@@ -1268,6 +1324,14 @@ export interface KPISettings {
   yellowThresholdPct: number; // >= 80
   enforceGatingCap: boolean; // Jika KPI Gating gagal, predikat maksimal tertahan
   gatingMaxTotalScore: number; // e.g., 84.99
+  minimizeFormulaMode?: KPIMinimizeFormulaMode; // Standar linear (2 - R/T) vs rasio terbalik (T/R)
+  useProRataCumulativeTarget?: boolean; // Pro-rata target YTD untuk KPI kumulatif
+  employeeScoringMode?: 'COMPOSITE_STANDARD' | 'PURE_INDIVIDUAL_KPI';
+  employeeCompositeWeights?: {
+    individualKpiPct: number; // default 70
+    corporateUnitAlignmentPct: number; // default 15
+    behaviorDisciplinePct: number; // default 15
+  };
   perspectiveWeights: {
     keuangan: number;
     pelanggan: number;

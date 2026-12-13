@@ -74,6 +74,7 @@ export interface LegalAttachment {
   introNote?: string;
   rows: LegalAttachmentRow[];
   freeBodyText?: string;
+  tables?: LegalContentTable[];
 }
 
 export interface LegalProductDocument {
@@ -102,9 +103,13 @@ export interface LegalProductDocument {
 
   // Konsiderans
   menimbang: string[]; // a., b., c. ...
+  menimbangTables?: LegalContentTable[];
   mengingat: string[]; // 1., 2., 3. ...
+  mengingatTables?: LegalContentTable[];
   memperhatikan?: string[];
+  memperhatikanTables?: LegalContentTable[];
   menetapkanText: string; // e.g., "PERATURAN DIREKTUR ... TENTANG KEPEGAWAIAN."
+  menetapkanTables?: LegalContentTable[];
 
   // Batang Tubuh
   chapters: LegalChapterBlock[];
@@ -122,6 +127,7 @@ export interface LegalProductDocument {
 
   // Metadata & Sumber Konversi Dokumen
   convertedPlainText?: string;
+  plainTextTables?: LegalContentTable[];
   pageMargins?: LegalPageMargins;
   sourceFileName?: string;
   sourceMimeType?: string;

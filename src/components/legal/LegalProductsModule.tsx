@@ -195,7 +195,12 @@ export const LegalProductsModule: React.FC = () => {
         d.summaryNote,
         d.menetapkanText,
         ...(d.menimbang || []),
+        collectTableSearchText(d.menimbangTables),
         ...(d.mengingat || []),
+        collectTableSearchText(d.mengingatTables),
+        ...(d.memperhatikan || []),
+        collectTableSearchText(d.memperhatikanTables),
+        collectTableSearchText(d.menetapkanTables),
         ...(d.chapters || []).flatMap((c) => [
           c.babTitle,
           ...c.pasals.flatMap((p) => [p.bodyText, collectTableSearchText(p.tables)]),
@@ -203,7 +208,15 @@ export const LegalProductsModule: React.FC = () => {
         ...(d.dictums || []).map(
           (k) => `${k.label} ${k.bodyText} ${collectTableSearchText(k.tables)}`
         ),
+        ...(d.attachments || []).flatMap((a) => [
+          a.headingTitle,
+          a.introNote || '',
+          a.freeBodyText || '',
+          ...(a.rows || []).map((r) => `${r.label} ${r.value}`),
+          collectTableSearchText(a.tables),
+        ]),
         d.convertedPlainText || '',
+        collectTableSearchText(d.plainTextTables),
         d.sourceFileName || '',
         d.linkedSop?.group || '',
         d.linkedSop?.ownerUnit || '',

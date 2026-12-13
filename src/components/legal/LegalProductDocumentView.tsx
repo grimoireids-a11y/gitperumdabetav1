@@ -261,6 +261,158 @@ function renderFormattedLegalLines(
   );
 }
 
+function collectReferencedTableIndices(texts: string[], tableCount: number): Set<number> {
+  const used = new Set<number>();
+  if (tableCount <= 0) return used;
+  for (const txt of texts) {
+    const lines = String(txt || '').split('\n');
+    for (const line of lines) {
+      const m = line.trim().match(/^\[\[TABEL_(\d+)\]\]$/i);
+      if (m) {
+        const idx = Number(m[1]) - 1;
+        if (idx >= 0 && idx < tableCount) used.add(idx);
+      }
+    }
+  }
+  return used;
+}
+
+function renderInlineBodyWithSpecificTables(
+  rawText: string,
+  allTables: LegalContentTable[],
+  hl?: HighlightCtx,
+  extraTextClass = '',
+  useFormattedLines = false
+): React.ReactNode {
+  const safeTables = allTables.filter((t) => t.headers?.length > 0);
+  const lines = String(rawText || '').split('\n');
+  const chunks: Array<
+    | { kind: 'text'; text: string }
+    | { kind: 'table'; tbl: LegalContentTable }
+  > = [];
+  let buf: string[] = [];
+
+  const flush = () => {
+    const joined = buf.join('\n');
+    if (joined.trim().length > 0) chunks.push({ kind: 'text', text: joined });
+    buf = [];
+  };
+
+  for (const line of lines) {
+    const m = line.trim().match(/^\[\[TABEL_(\d+)\]\]$/i);
+    if (m) {
+      const idx = Number(m[1]) - 1;
+      if (idx >= 0 && idx < safeTables.length) {
+        flush();
+        chunks.push({ kind: 'table', tbl: safeTables[idx] });
+        continue;
+      }
+    }
+    buf.push(line);
+  }
+  flush();
+
+  if (chunks.length === 0) return null;
+
+  return (
+    <div className="space-y-2">
+      {chunks.map((chunk, cIdx) => {
+        if (chunk.kind === 'table') {
+          return (
+            <LegalContentTableBlock
+              key={`inline-tbl-${cIdx}`}
+              caption={chunk.tbl.caption}
+              headers={chunk.tbl.headers}
+              rows={chunk.tbl.rows || []}
+              hl={hl}
+            />
+          );
+        }
+        // Check for inline Markdown pipe tables via buildLegalBodySegments with no extra tables
+        const segs = buildLegalBodySegments(chunk.text, []);
+        return (
+          <React.Fragment key={`inline-txt-${cIdx}`}>
+            {segs.map((seg, sIdx) =>
+              seg.type === 'table' ? (
+                <LegalContentTableBlock
+                  key={`pipe-tbl-${sIdx}`}
+                  caption={seg.caption}
+                  headers={seg.headers}
+                  rows={seg.rows}
+                  hl={hl}
+                />
+              ) : useFormattedLines ? (
+                <React.Fragment key={`txt-seg-${sIdx}`}>
+                  {renderFormattedTextLines(seg.text, hl)}
+                </React.Fragment>
+              ) : (
+                <div key={`txt-seg-${sIdx}`} className={`text-justify ${extraTextClass}`}>
+                  {renderInlineItalics(unwrapLegalParagraphText(seg.text), hl)}
+                </div>
+              )
+            )}
+          </React.Fragment>
+        );
+      })}
+    </div>
+  );
+}
+
+function renderKonsideransSection(
+  items: string[],
+  tables: LegalContentTable[] | undefined,
+  markerFn: (idx: number) => string,
+  hl?: HighlightCtx
+) {
+  const safeTables = Array.isArray(tables)
+    ? tables.filter((t) => t.headers?.length > 0)
+    : [];
+  const usedIndices = collectReferencedTableIndices(items, safeTables.length);
+  const beforeTables = safeTables.filter(
+    (t, idx) => !usedIndices.has(idx) && t.placement === 'before_text'
+  );
+  const afterTables = safeTables.filter(
+    (t, idx) => !usedIndices.has(idx) && t.placement !== 'before_text'
+  );
+
+  return (
+    <div className="flex-1 space-y-2">
+      {beforeTables.map((tbl, idx) => (
+        <LegalContentTableBlock
+          key={`k-before-${tbl.id || idx}`}
+          caption={tbl.caption}
+          headers={tbl.headers}
+          rows={tbl.rows || []}
+          hl={hl}
+        />
+      ))}
+
+      {items.length > 0 && (
+        <div className="space-y-1.5">
+          {items.map((item, idx) => (
+            <div key={idx} className="flex items-start gap-2">
+              <span className="w-5 shrink-0 tabular-nums">{markerFn(idx)}</span>
+              <div className="flex-1 min-w-0">
+                {renderInlineBodyWithSpecificTables(item, safeTables, hl)}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {afterTables.map((tbl, idx) => (
+        <LegalContentTableBlock
+          key={`k-after-${tbl.id || idx}`}
+          caption={tbl.caption}
+          headers={tbl.headers}
+          rows={tbl.rows || []}
+          hl={hl}
+        />
+      ))}
+    </div>
+  );
+}
+
 const PasamanFallbackCrest: React.FC = () => (
   <svg viewBox="0 0 64 64" className="w-16 h-16 mx-auto" aria-label="Lambang Daerah">
     <path
@@ -307,6 +459,123 @@ export const LegalProductDocumentView: React.FC<LegalProductDocumentViewProps> =
       ? highlightQueryInText(val || '', hlCtx.query, hlCtx.counter, hlCtx.activeMatchIndex)
       : val || '';
 
+  const renderAttachmentBlock = (
+    att: LegalProductDocument['attachments'][number],
+    aIdx: number
+  ) => {
+    const attTables = Array.isArray(att.tables)
+      ? att.tables.filter((t) => t.headers?.length > 0)
+      : [];
+    const freeText = att.freeBodyText || '';
+    const usedInFreeText = collectReferencedTableIndices([freeText], attTables.length);
+    const beforeAttTables = attTables.filter(
+      (t, idx) => !usedInFreeText.has(idx) && t.placement === 'before_text'
+    );
+    const afterAttTables = attTables.filter(
+      (t, idx) => !usedInFreeText.has(idx) && t.placement !== 'before_text'
+    );
+
+    return (
+      <div
+        key={att.id}
+        className="px-8 sm:px-14 py-10 border-t-2 border-dashed border-slate-300 print:border-t-0 break-before-page space-y-6 text-[12.5px] leading-[1.6]"
+        style={{
+          pageBreakBefore: 'always',
+          fontFamily: '"Bookman Old Style", "Georgia", "Times New Roman", serif',
+        }}
+      >
+        {/* Header Lampiran */}
+        <div className="flex justify-end">
+          <div className="w-full max-w-[540px] space-y-0.5 text-[12px] leading-snug">
+            <div className="uppercase">
+              LAMPIRAN{(docItem.attachments || []).length > 1 ? ` ${aIdx + 1}` : ''}{' '}
+              {docItem.documentHeading} {docItem.institutionTitleLine}
+            </div>
+            <div className="flex gap-2">
+              <span className="w-24 shrink-0 uppercase">NOMOR</span>
+              <span>:</span>
+              <span>
+                {docItem.docNumber
+                  ? `${docItem.docNumber} TAHUN ${docItem.year}`
+                  : `TAHUN ${docItem.year}`}
+              </span>
+            </div>
+            <div className="flex gap-2">
+              <span className="w-24 shrink-0 uppercase">TANGGAL</span>
+              <span>:</span>
+              <span className="uppercase">{docItem.closingDateText}</span>
+            </div>
+            <div className="flex gap-2">
+              <span className="w-24 shrink-0 uppercase">TENTANG</span>
+              <span>:</span>
+              <span className="uppercase">{docItem.titleSubject}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Judul Lampiran */}
+        <div className="text-center uppercase font-medium pt-2">
+          {hl(att.headingTitle)}
+        </div>
+
+        {att.introNote && (
+          <p className="text-justify">{renderInlineItalics(att.introNote, hlCtx)}</p>
+        )}
+
+        {/* Tabel posisi di atas daftar/teks */}
+        {beforeAttTables.map((tbl, idx) => (
+          <LegalContentTableBlock
+            key={`att-before-${tbl.id || idx}`}
+            caption={tbl.caption}
+            headers={tbl.headers}
+            rows={tbl.rows || []}
+            hl={hlCtx}
+          />
+        ))}
+
+        {/* Baris Lampiran sejajar ":" */}
+        {att.rows && att.rows.length > 0 && (
+          <div className="space-y-1 max-w-[560px] mx-auto">
+            {att.rows.map((row, rIdx) => (
+              <div key={rIdx} className="flex items-start gap-2">
+                <div className="w-64 shrink-0">{renderInlineItalics(row.label, hlCtx)}</div>
+                <div className="w-4 shrink-0 text-center">:</div>
+                <div className="flex-1">{renderInlineItalics(row.value, hlCtx)}</div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Teks bebas lampiran (termasuk [[TABEL_n]] & pipe table) */}
+        {freeText.trim().length > 0 &&
+          renderInlineBodyWithSpecificTables(freeText, attTables, hlCtx, '', true)}
+
+        {/* Tabel posisi di bawah daftar/teks */}
+        {afterAttTables.map((tbl, idx) => (
+          <LegalContentTableBlock
+            key={`att-after-${tbl.id || idx}`}
+            caption={tbl.caption}
+            headers={tbl.headers}
+            rows={tbl.rows || []}
+            hl={hlCtx}
+          />
+        ))}
+
+        {/* Tanda Tangan Lampiran */}
+        <div className="pt-8 flex justify-end leading-snug">
+          <div className="w-72 text-left">
+            <div className="uppercase">{docItem.signerPositionLabel}</div>
+            <div className="h-20" />
+            <div className="uppercase font-medium">{docItem.signerName}</div>
+            {docItem.signerNip && (
+              <div className="text-[11.5px]">NIP. {docItem.signerNip}</div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   if (docItem.structureMode === 'TEKS_ASLI') {
     const margins = docItem.pageMargins || {};
     const topMm = margins.topMm || 20;
@@ -314,24 +583,56 @@ export const LegalProductDocumentView: React.FC<LegalProductDocumentViewProps> =
     const bottomMm = margins.bottomMm || 20;
     const leftMm = margins.leftMm || 22;
     const textContent = (docItem.convertedPlainText || docItem.summaryNote || '').replace(/\s+$/, '');
+    const plainTables = Array.isArray(docItem.plainTextTables)
+      ? docItem.plainTextTables.filter((t) => t.headers?.length > 0)
+      : [];
+    const plainSegments =
+      plainTables.length > 0
+        ? buildLegalBodySegments(textContent, plainTables)
+        : [{ type: 'text' as const, text: textContent }];
 
     return (
-      <div
-        className="bg-white text-black mx-auto max-w-[820px] shadow-xs border border-slate-200 print:border-none print:shadow-none overflow-x-auto"
-        style={{
-          fontFamily: '"Courier New", "Liberation Mono", ui-monospace, SFMono-Regular, monospace',
-          paddingTop: `${topMm}mm`,
-          paddingRight: `${rightMm}mm`,
-          paddingBottom: `${bottomMm}mm`,
-          paddingLeft: `${leftMm}mm`,
-        }}
-      >
+      <div className="bg-white text-black mx-auto max-w-[820px] shadow-xs border border-slate-200 print:border-none print:shadow-none overflow-x-auto">
         <div
-          className="text-[12.5px] leading-[1.6] whitespace-pre-wrap break-words"
-          style={{ tabSize: 4 }}
+          style={{
+            fontFamily: '"Courier New", "Liberation Mono", ui-monospace, SFMono-Regular, monospace',
+            paddingTop: `${topMm}mm`,
+            paddingRight: `${rightMm}mm`,
+            paddingBottom: `${bottomMm}mm`,
+            paddingLeft: `${leftMm}mm`,
+          }}
+          className="space-y-3"
         >
-          {hl(textContent)}
+          {plainSegments.map((seg, idx) =>
+            seg.type === 'table' ? (
+              <div
+                key={`pt-tbl-${idx}`}
+                style={{
+                  fontFamily: '"Bookman Old Style", "Georgia", "Times New Roman", serif',
+                }}
+              >
+                <LegalContentTableBlock
+                  caption={seg.caption}
+                  headers={seg.headers}
+                  rows={seg.rows}
+                  hl={hlCtx}
+                />
+              </div>
+            ) : (
+              <div
+                key={`pt-txt-${idx}`}
+                className="text-[12.5px] leading-[1.6] whitespace-pre-wrap break-words"
+                style={{ tabSize: 4 }}
+              >
+                {hl(seg.text)}
+              </div>
+            )
+          )}
         </div>
+
+        {(docItem.attachments || []).map((att, aIdx) =>
+          renderAttachmentBlock(att, aIdx)
+        )}
       </div>
     );
   }
@@ -418,43 +719,38 @@ export const LegalProductDocumentView: React.FC<LegalProductDocumentViewProps> =
           <div className="flex items-start gap-2">
             <div className="w-28 shrink-0">Menimbang</div>
             <div className="w-3 shrink-0">:</div>
-            <div className="flex-1 space-y-1.5">
-              {(docItem.menimbang || []).map((item, idx) => (
-                <div key={idx} className="flex items-start gap-2">
-                  <span className="w-5 shrink-0">{letters[idx] || `${idx + 1}`}.</span>
-                  <span className="flex-1 text-justify">{hl(unwrapLegalParagraphText(item))}</span>
-                </div>
-              ))}
-            </div>
+            {renderKonsideransSection(
+              docItem.menimbang || [],
+              docItem.menimbangTables,
+              (idx) => `${letters[idx] || `${idx + 1}`}.`,
+              hlCtx
+            )}
           </div>
 
           {/* Mengingat */}
           <div className="flex items-start gap-2">
             <div className="w-28 shrink-0">Mengingat</div>
             <div className="w-3 shrink-0">:</div>
-            <div className="flex-1 space-y-1.5">
-              {(docItem.mengingat || []).map((item, idx) => (
-                <div key={idx} className="flex items-start gap-2">
-                  <span className="w-5 shrink-0 tabular-nums">{idx + 1}.</span>
-                  <span className="flex-1 text-justify">{hl(unwrapLegalParagraphText(item))}</span>
-                </div>
-              ))}
-            </div>
+            {renderKonsideransSection(
+              docItem.mengingat || [],
+              docItem.mengingatTables,
+              (idx) => `${idx + 1}.`,
+              hlCtx
+            )}
           </div>
 
           {/* Memperhatikan (Opsional) */}
-          {docItem.memperhatikan && docItem.memperhatikan.length > 0 && (
+          {((docItem.memperhatikan && docItem.memperhatikan.length > 0) ||
+            (docItem.memperhatikanTables && docItem.memperhatikanTables.length > 0)) && (
             <div className="flex items-start gap-2">
               <div className="w-28 shrink-0">Memperhatikan</div>
               <div className="w-3 shrink-0">:</div>
-              <div className="flex-1 space-y-1.5">
-                {docItem.memperhatikan.map((item, idx) => (
-                  <div key={idx} className="flex items-start gap-2">
-                    <span className="w-5 shrink-0 tabular-nums">{idx + 1}.</span>
-                    <span className="flex-1 text-justify">{hl(unwrapLegalParagraphText(item))}</span>
-                  </div>
-                ))}
-              </div>
+              {renderKonsideransSection(
+                docItem.memperhatikan || [],
+                docItem.memperhatikanTables,
+                (idx) => `${idx + 1}.`,
+                hlCtx
+              )}
             </div>
           )}
         </div>
@@ -465,7 +761,51 @@ export const LegalProductDocumentView: React.FC<LegalProductDocumentViewProps> =
           <div className="flex items-start gap-2">
             <div className="w-28 shrink-0">Menetapkan</div>
             <div className="w-3 shrink-0">:</div>
-            <div className="flex-1 text-justify uppercase">{hl(docItem.menetapkanText)}</div>
+            <div className="flex-1 min-w-0 space-y-2">
+              {(() => {
+                const menTables = Array.isArray(docItem.menetapkanTables)
+                  ? docItem.menetapkanTables.filter((t) => t.headers?.length > 0)
+                  : [];
+                const usedMen = collectReferencedTableIndices(
+                  [docItem.menetapkanText || ''],
+                  menTables.length
+                );
+                const beforeMen = menTables.filter(
+                  (t, i) => !usedMen.has(i) && t.placement === 'before_text'
+                );
+                const afterMen = menTables.filter(
+                  (t, i) => !usedMen.has(i) && t.placement !== 'before_text'
+                );
+                return (
+                  <>
+                    {beforeMen.map((tbl, idx) => (
+                      <LegalContentTableBlock
+                        key={`men-before-${tbl.id || idx}`}
+                        caption={tbl.caption}
+                        headers={tbl.headers}
+                        rows={tbl.rows || []}
+                        hl={hlCtx}
+                      />
+                    ))}
+                    {renderInlineBodyWithSpecificTables(
+                      docItem.menetapkanText || '',
+                      menTables,
+                      hlCtx,
+                      'uppercase'
+                    )}
+                    {afterMen.map((tbl, idx) => (
+                      <LegalContentTableBlock
+                        key={`men-after-${tbl.id || idx}`}
+                        caption={tbl.caption}
+                        headers={tbl.headers}
+                        rows={tbl.rows || []}
+                        hl={hlCtx}
+                      />
+                    ))}
+                  </>
+                );
+              })()}
+            </div>
           </div>
         </div>
 
@@ -528,73 +868,10 @@ export const LegalProductDocumentView: React.FC<LegalProductDocumentViewProps> =
         </div>
       </div>
 
-      {/* HALAMAN LAMPIRAN (PERSIS HALAMAN 30 PDF UPLOAD) */}
-      {(docItem.attachments || []).map((att, aIdx) => (
-        <div
-          key={att.id}
-          className="px-8 sm:px-14 py-10 border-t-2 border-dashed border-slate-300 print:border-t-0 break-before-page space-y-6 text-[12.5px] leading-[1.6]"
-          style={{ pageBreakBefore: 'always' }}
-        >
-          {/* Header Lampiran */}
-          <div className="flex justify-end">
-            <div className="w-full max-w-[540px] space-y-0.5 text-[12px] leading-snug">
-              <div className="uppercase">
-                LAMPIRAN{(docItem.attachments || []).length > 1 ? ` ${aIdx + 1}` : ''}{' '}
-                {docItem.documentHeading} {docItem.institutionTitleLine}
-              </div>
-              <div className="flex gap-2">
-                <span className="w-24 shrink-0 uppercase">NOMOR</span>
-                <span>:</span>
-                <span>{docItem.docNumber ? `${docItem.docNumber} TAHUN ${docItem.year}` : `TAHUN ${docItem.year}`}</span>
-              </div>
-              <div className="flex gap-2">
-                <span className="w-24 shrink-0 uppercase">TANGGAL</span>
-                <span>:</span>
-                <span className="uppercase">{docItem.closingDateText}</span>
-              </div>
-              <div className="flex gap-2">
-                <span className="w-24 shrink-0 uppercase">TENTANG</span>
-                <span>:</span>
-                <span className="uppercase">{docItem.titleSubject}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Judul Lampiran */}
-          <div className="text-center uppercase font-medium pt-2">
-            {hl(att.headingTitle)}
-          </div>
-
-          {att.introNote && <p className="text-justify">{hl(att.introNote)}</p>}
-
-          {/* Baris Lampiran sejajar ":" persis halaman 30 */}
-          {att.rows && att.rows.length > 0 && (
-            <div className="space-y-1 max-w-[560px] mx-auto">
-              {att.rows.map((row, rIdx) => (
-                <div key={rIdx} className="flex items-start gap-2">
-                  <div className="w-64 shrink-0">{hl(row.label)}</div>
-                  <div className="w-4 shrink-0 text-center">:</div>
-                  <div className="flex-1">{hl(row.value)}</div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {att.freeBodyText && renderFormattedLegalLines(att.freeBodyText, undefined, hlCtx)}
-
-          {/* Tanda Tangan Lampiran */}
-          <div className="pt-8 flex justify-end leading-snug">
-            <div className="w-72 text-left">
-              <div className="uppercase">{docItem.signerPositionLabel}</div>
-              <div className="h-20" />
-              <div className="uppercase font-medium">{docItem.signerName}</div>
-              {docItem.signerNip && (
-                <div className="text-[11.5px]">NIP. {docItem.signerNip}</div>
-              )}
-            </div>
-          </div>
-        </div>
-      ))}
+      {/* HALAMAN LAMPIRAN */}
+      {(docItem.attachments || []).map((att, aIdx) =>
+        renderAttachmentBlock(att, aIdx)
+      )}
     </div>
   );
 };

@@ -15,6 +15,7 @@ import {
 import {
   LegalAttachment,
   LegalChapterBlock,
+  LegalContentTable,
   LegalDictumItem,
   LegalPasalItem,
   LegalProductCategory,
@@ -74,47 +75,107 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
   onClose,
   onSave,
 }) => {
+  const cloneTables = (tables?: LegalContentTable[]): LegalContentTable[] | undefined =>
+    Array.isArray(tables)
+      ? tables.map((t) => ({
+          ...t,
+          headers: [...(t.headers || [])],
+          rows: (t.rows || []).map((r) => ({ cells: [...(r.cells || [])] })),
+        }))
+      : undefined;
+
   const [draft, setDraft] = useState<LegalProductDocument>(() => ({
     ...initialDoc,
     menimbang: [...(initialDoc.menimbang || [])],
+    ...(Array.isArray(initialDoc.menimbangTables)
+      ? { menimbangTables: cloneTables(initialDoc.menimbangTables) }
+      : {}),
     mengingat: [...(initialDoc.mengingat || [])],
+    ...(Array.isArray(initialDoc.mengingatTables)
+      ? { mengingatTables: cloneTables(initialDoc.mengingatTables) }
+      : {}),
     memperhatikan: [...(initialDoc.memperhatikan || [])],
+    ...(Array.isArray(initialDoc.memperhatikanTables)
+      ? { memperhatikanTables: cloneTables(initialDoc.memperhatikanTables) }
+      : {}),
+    ...(Array.isArray(initialDoc.menetapkanTables)
+      ? { menetapkanTables: cloneTables(initialDoc.menetapkanTables) }
+      : {}),
+    ...(Array.isArray(initialDoc.plainTextTables)
+      ? { plainTextTables: cloneTables(initialDoc.plainTextTables) }
+      : {}),
     chapters: (initialDoc.chapters || []).map((c) => ({
       ...c,
       pasals: (c.pasals || []).map((p) => ({
         ...p,
-        ...(Array.isArray(p.tables)
-          ? {
-              tables: p.tables.map((t) => ({
-                ...t,
-                headers: [...(t.headers || [])],
-                rows: (t.rows || []).map((r) => ({ cells: [...(r.cells || [])] })),
-              })),
-            }
-          : {}),
+        ...(Array.isArray(p.tables) ? { tables: cloneTables(p.tables) } : {}),
       })),
     })),
     dictums: (initialDoc.dictums || []).map((d) => ({
       ...d,
-      ...(Array.isArray(d.tables)
-        ? {
-            tables: d.tables.map((t) => ({
-              ...t,
-              headers: [...(t.headers || [])],
-              rows: (t.rows || []).map((r) => ({ cells: [...(r.cells || [])] })),
-            })),
-          }
-        : {}),
+      ...(Array.isArray(d.tables) ? { tables: cloneTables(d.tables) } : {}),
     })),
     attachments: (initialDoc.attachments || []).map((a) => ({
       ...a,
-      rows: [...(a.rows || [])],
+      rows: (a.rows || []).map((r) => ({ ...r })),
+      ...(Array.isArray(a.tables) ? { tables: cloneTables(a.tables) } : {}),
     })),
   }));
 
   const [activeTab, setActiveTab] = useState<BuilderTab>('kop');
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const tryPasteClipboardTable = (
+    e: React.ClipboardEvent<HTMLTextAreaElement>,
+    currentText: string,
+    currentTables: LegalContentTable[],
+    onApply: (nextText: string, nextTables: LegalContentTable[]) => void
+  ) => {
+    const html = e.clipboardData?.getData('text/html') || '';
+    const plain = e.clipboardData?.getData('text/plain') || '';
+    if (html.includes('<table') || (plain.includes('\n') && plain.includes('\t'))) {
+      const parsedTbl = parseClipboardTableData(html, plain);
+      if (parsedTbl) {
+        e.preventDefault();
+        const token = `[[TABEL_${currentTables.length + 1}]]`;
+        const el = e.currentTarget;
+        const start = el.selectionStart ?? currentText.length;
+        const end = el.selectionEnd ?? currentText.length;
+        const prefix = currentText.slice(0, start).trimEnd();
+        const suffix = currentText.slice(end).trimStart();
+        const nextText = [prefix, token, suffix].filter(Boolean).join('\n');
+        const nextTables: LegalContentTable[] = [
+          ...currentTables,
+          {
+            id: `tbl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            caption: '',
+            placement: 'after_text',
+            headers: parsedTbl.headers,
+            rows: parsedTbl.rows,
+          },
+        ];
+        onApply(nextText, nextTables);
+      }
+    }
+  };
+
+  const insertTokenIntoArrayField = (
+    field: 'menimbang' | 'mengingat' | 'memperhatikan',
+    token: string
+  ) => {
+    setDraft((prev) => {
+      const list = [...(prev[field] || [])];
+      if (list.some((item) => item.includes(token))) return prev;
+      if (list.length === 0) {
+        return { ...prev, [field]: [token] };
+      }
+      const lastIdx = list.length - 1;
+      const trimmed = (list[lastIdx] || '').trimEnd();
+      list[lastIdx] = trimmed ? `${trimmed}\n${token}` : token;
+      return { ...prev, [field]: list };
+    });
+  };
 
   const handleCategoryChange = (cat: LegalProductCategory) => {
     const meta = getLegalCategoryMeta(cat);
@@ -810,6 +871,20 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
                         rows={2}
                         value={item}
                         onChange={(e) => updateArrayField('menimbang', idx, e.target.value)}
+                        onPaste={(e) =>
+                          tryPasteClipboardTable(
+                            e,
+                            item,
+                            draft.menimbangTables || [],
+                            (nextText, nextTables) => {
+                              setDraft((prev) => {
+                                const list = [...prev.menimbang];
+                                list[idx] = nextText;
+                                return { ...prev, menimbang: list, menimbangTables: nextTables };
+                              });
+                            }
+                          )
+                        }
                         className="flex-1 px-3 py-1.5 border border-slate-300 rounded-lg bg-white text-xs"
                       />
                       <button
@@ -821,6 +896,16 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
                       </button>
                     </div>
                   ))}
+                  <LegalPasalTablesEditor
+                    tables={draft.menimbangTables || []}
+                    contextLabel="Menimbang"
+                    onChange={(nextTables) =>
+                      setDraft((prev) => ({ ...prev, menimbangTables: nextTables }))
+                    }
+                    onInsertTokenInText={(token) =>
+                      insertTokenIntoArrayField('menimbang', token)
+                    }
+                  />
                 </div>
 
                 {/* Mengingat */}
@@ -849,6 +934,20 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
                         rows={2}
                         value={item}
                         onChange={(e) => updateArrayField('mengingat', idx, e.target.value)}
+                        onPaste={(e) =>
+                          tryPasteClipboardTable(
+                            e,
+                            item,
+                            draft.mengingatTables || [],
+                            (nextText, nextTables) => {
+                              setDraft((prev) => {
+                                const list = [...prev.mengingat];
+                                list[idx] = nextText;
+                                return { ...prev, mengingat: list, mengingatTables: nextTables };
+                              });
+                            }
+                          )
+                        }
                         className="flex-1 px-3 py-1.5 border border-slate-300 rounded-lg bg-white text-xs"
                       />
                       <button
@@ -860,6 +959,16 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
                       </button>
                     </div>
                   ))}
+                  <LegalPasalTablesEditor
+                    tables={draft.mengingatTables || []}
+                    contextLabel="Mengingat"
+                    onChange={(nextTables) =>
+                      setDraft((prev) => ({ ...prev, mengingatTables: nextTables }))
+                    }
+                    onInsertTokenInText={(token) =>
+                      insertTokenIntoArrayField('mengingat', token)
+                    }
+                  />
                 </div>
 
                 {/* Memperhatikan */}
@@ -883,11 +992,29 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
                       <span className="pt-2 font-mono font-bold text-slate-500 w-5">
                         {idx + 1}.
                       </span>
-                      <input
-                        type="text"
+                      <textarea
+                        rows={2}
                         value={item}
                         onChange={(e) =>
                           updateArrayField('memperhatikan', idx, e.target.value)
+                        }
+                        onPaste={(e) =>
+                          tryPasteClipboardTable(
+                            e,
+                            item,
+                            draft.memperhatikanTables || [],
+                            (nextText, nextTables) => {
+                              setDraft((prev) => {
+                                const list = [...(prev.memperhatikan || [])];
+                                list[idx] = nextText;
+                                return {
+                                  ...prev,
+                                  memperhatikan: list,
+                                  memperhatikanTables: nextTables,
+                                };
+                              });
+                            }
+                          )
                         }
                         className="flex-1 px-3 py-1.5 border border-slate-300 rounded-lg bg-white text-xs"
                       />
@@ -900,20 +1027,58 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
                       </button>
                     </div>
                   ))}
+                  <LegalPasalTablesEditor
+                    tables={draft.memperhatikanTables || []}
+                    contextLabel="Memperhatikan"
+                    onChange={(nextTables) =>
+                      setDraft((prev) => ({ ...prev, memperhatikanTables: nextTables }))
+                    }
+                    onInsertTokenInText={(token) =>
+                      insertTokenIntoArrayField('memperhatikan', token)
+                    }
+                  />
                 </div>
 
                 {/* Diktum Menetapkan */}
-                <div>
-                  <label className="block font-bold text-slate-800 mb-1">
-                    Rumusan Kalimat "Menetapkan :"
+                <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/40 space-y-2.5">
+                  <label className="block font-bold text-slate-800">
+                    Rumusan Kalimat &quot;Menetapkan :&quot;
                   </label>
-                  <input
-                    type="text"
+                  <textarea
+                    rows={2}
                     value={draft.menetapkanText}
                     onChange={(e) =>
                       setDraft({ ...draft, menetapkanText: e.target.value })
                     }
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg uppercase font-semibold"
+                    onPaste={(e) =>
+                      tryPasteClipboardTable(
+                        e,
+                        draft.menetapkanText || '',
+                        draft.menetapkanTables || [],
+                        (nextText, nextTables) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            menetapkanText: nextText,
+                            menetapkanTables: nextTables,
+                          }))
+                      )
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white uppercase font-semibold text-xs"
+                  />
+                  <LegalPasalTablesEditor
+                    tables={draft.menetapkanTables || []}
+                    contextLabel="Menetapkan"
+                    onChange={(nextTables) =>
+                      setDraft((prev) => ({ ...prev, menetapkanTables: nextTables }))
+                    }
+                    onInsertTokenInText={(token) => {
+                      if ((draft.menetapkanText || '').includes(token)) return;
+                      const trimmed = (draft.menetapkanText || '').trimEnd();
+                      setDraft((prev) => ({
+                        ...prev,
+                        menetapkanText: trimmed ? `${trimmed}\n${token}` : token,
+                      }));
+                    }}
                   />
                 </div>
               </div>
@@ -1191,6 +1356,15 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
                       onChange={(e) =>
                         updateDictum(dik.id, { bodyText: e.target.value })
                       }
+                      onPaste={(e) =>
+                        tryPasteClipboardTable(
+                          e,
+                          dik.bodyText,
+                          dik.tables || [],
+                          (nextText, nextTables) =>
+                            updateDictum(dik.id, { bodyText: nextText, tables: nextTables })
+                        )
+                      }
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
                     />
                     <LegalPasalTablesEditor
@@ -1219,7 +1393,7 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
                     Naskah Teks Asli Sesuai Margin (Tanpa Penambahan Pasal)
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    Spasi indentasi, margin baris, dan susunan paragraf dipertahankan persis seperti dokumen sumber.
+                    Spasi indentasi, margin baris, dan susunan paragraf dipertahankan persis seperti dokumen sumber. Anda juga dapat menambahkan atau menempel (Ctrl+V) tabel Word/Excel.
                   </div>
                 </div>
                 <textarea
@@ -1228,7 +1402,36 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
                   onChange={(e) =>
                     setDraft({ ...draft, convertedPlainText: e.target.value })
                   }
+                  onPaste={(e) =>
+                    tryPasteClipboardTable(
+                      e,
+                      draft.convertedPlainText || '',
+                      draft.plainTextTables || [],
+                      (nextText, nextTables) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          convertedPlainText: nextText,
+                          plainTextTables: nextTables,
+                        }))
+                    )
+                  }
                   className="w-full px-3.5 py-3 border border-slate-300 rounded-xl bg-slate-50/40 font-mono text-xs leading-relaxed text-slate-900"
+                />
+                <LegalPasalTablesEditor
+                  tables={draft.plainTextTables || []}
+                  contextLabel="Naskah Teks Asli"
+                  onChange={(nextTables) =>
+                    setDraft((prev) => ({ ...prev, plainTextTables: nextTables }))
+                  }
+                  onInsertTokenInText={(token) => {
+                    const current = draft.convertedPlainText || '';
+                    if (current.includes(token)) return;
+                    const trimmed = current.trimEnd();
+                    setDraft((prev) => ({
+                      ...prev,
+                      convertedPlainText: trimmed ? `${trimmed}\n${token}` : token,
+                    }));
+                  }}
                 />
               </div>
             )}
@@ -1309,7 +1512,7 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
                   {draft.attachments.map((att, aIdx) => (
                     <div
                       key={att.id}
-                      className="border border-slate-200 rounded-lg p-3 bg-slate-50/50 space-y-2.5"
+                      className="border border-slate-200 rounded-lg p-3.5 bg-slate-50/50 space-y-3"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <input
@@ -1325,9 +1528,25 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
                           type="button"
                           onClick={() => removeAttachment(att.id)}
                           className="p-1.5 text-slate-400 hover:text-rose-600"
+                          title="Hapus Lampiran"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                          Catatan Pengantar Lampiran (Opsional)
+                        </label>
+                        <input
+                          type="text"
+                          value={att.introNote || ''}
+                          onChange={(e) =>
+                            updateAttachment(att.id, { introNote: e.target.value })
+                          }
+                          placeholder="Pengantar singkat sebelum daftar / tabel lampiran..."
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white text-xs"
+                        />
                       </div>
 
                       <div className="space-y-1.5">
@@ -1356,6 +1575,7 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
                               type="button"
                               onClick={() => removeAttachmentRow(att.id, rIdx)}
                               className="p-1 text-slate-400 hover:text-rose-600"
+                              title="Hapus Baris"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -1369,6 +1589,49 @@ export const LegalProductBuilderModal: React.FC<LegalProductBuilderModalProps> =
                           + Tambah Baris Lampiran
                         </button>
                       </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                          Uraian / Teks Bebas Lampiran (Opsional — mendukung Ctrl+V tabel Word/Excel &amp; penanda [[TABEL_1]])
+                        </label>
+                        <textarea
+                          rows={3}
+                          value={att.freeBodyText || ''}
+                          onChange={(e) =>
+                            updateAttachment(att.id, { freeBodyText: e.target.value })
+                          }
+                          onPaste={(e) =>
+                            tryPasteClipboardTable(
+                              e,
+                              att.freeBodyText || '',
+                              att.tables || [],
+                              (nextText, nextTables) =>
+                                updateAttachment(att.id, {
+                                  freeBodyText: nextText,
+                                  tables: nextTables,
+                                })
+                            )
+                          }
+                          placeholder="Tambahkan penjelasan, ketentuan teknis, atau tempel tabel Word/Excel langsung di sini..."
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs leading-relaxed"
+                        />
+                      </div>
+
+                      <LegalPasalTablesEditor
+                        tables={att.tables || []}
+                        contextLabel={`Lampiran ${aIdx + 1}`}
+                        onChange={(nextTables) =>
+                          updateAttachment(att.id, { tables: nextTables })
+                        }
+                        onInsertTokenInText={(token) => {
+                          const current = att.freeBodyText || '';
+                          if (current.includes(token)) return;
+                          const trimmed = current.trimEnd();
+                          updateAttachment(att.id, {
+                            freeBodyText: trimmed ? `${trimmed}\n${token}` : token,
+                          });
+                        }}
+                      />
                     </div>
                   ))}
                 </div>

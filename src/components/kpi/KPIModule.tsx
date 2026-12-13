@@ -31,6 +31,7 @@ import {
   Download,
   Award,
   Layers,
+  Users,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { db } from '../../lib/firebase';
@@ -49,10 +50,13 @@ import {
   KPIApprovalStatus,
   KPISPIVerificationStatus,
   KPIActionStatus,
+  KPIEmployeeReview,
+  KPIMinimizeFormulaMode,
   Unit,
   RKAItem,
   RiskRegister,
 } from '../../types/audit';
+import { AttendanceRecord, Employee } from '../../types/hr';
 import { INITIAL_UNITS } from '../../data/initialData';
 import {
   KPI_PERSPECTIVE_META,
@@ -62,6 +66,7 @@ import {
   buildStandardKPIPack,
 } from '../../data/kpiStandards';
 import {
+  calculateEmployeeScorecard,
   calculateKPIAchievement,
   evaluateOverallPredicate,
   getFrequencyLabel,
@@ -69,15 +74,24 @@ import {
   getPeriodLabel,
   getPolarityLabel,
   KPICalculationResult,
+  ResolvedKPIPeriodResult,
   resolveKpiPeriodMeasurement,
+  resolveKpiPeriodTargets,
   roundNumber,
 } from '../../lib/kpiAnalytics';
 import { useAuth } from '../../context/AuthContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
 import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
+import { EmployeeKPIWorkspace } from './EmployeeKPIWorkspace';
+import {
+  CorporateKPIReportDocument,
+  EmployeeKPIContractDocument,
+  EmployeeKPIReportDocument,
+} from './KPIReportTemplates';
 
 type KPISubTab =
   | 'dashboard'
+  | 'employees'
   | 'dictionary'
   | 'cascading'
   | 'measurement'
@@ -88,7 +102,9 @@ export const KPIModule: React.FC = () => {
   const { userProfile } = useAuth();
   const { activeYear, availableYears, addCustomYear } = useFiscalYear();
 
-  const [activeSubTab, setActiveSubTab] = useState<KPISubTab>('dashboard');
+  const [activeSubTab, setActiveSubTab] = useState<KPISubTab>(() =>
+    userProfile?.role === 'KARYAWAN' ? 'employees' : 'dashboard'
+  );
   const [selectedYear, setSelectedYear] = useState<number>(activeYear);
 
   useEffect(() => {
@@ -103,6 +119,9 @@ export const KPIModule: React.FC = () => {
   const [units, setUnits] = useState<Unit[]>([]);
   const [rkaItems, setRkaItems] = useState<RKAItem[]>([]);
   const [risks, setRisks] = useState<RiskRegister[]>([]);
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [employeeReviews, setEmployeeReviews] = useState<KPIEmployeeReview[]>([]);
+  const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
 
   // Filters
   const [searchTerm, setSearchTerm] = useState('');
@@ -134,7 +153,10 @@ export const KPIModule: React.FC = () => {
   } | null>(null);
 
   // Print modals
-  const [printMode, setPrintMode] = useState<'REPORT' | 'CONTRACT' | 'PEDOMAN' | null>(null);
+  const [printMode, setPrintMode] = useState<
+    'REPORT' | 'CONTRACT' | 'PEDOMAN' | 'EMPLOYEE_REPORT' | 'EMPLOYEE_CONTRACT' | null
+  >(null);
+  const [printEmployeeId, setPrintEmployeeId] = useState<string | null>(null);
 
   // Busy flags
   const [isSeeding, setIsSeeding] = useState(false);
@@ -152,6 +174,7 @@ export const KPIModule: React.FC = () => {
   const [fUnitName, setFUnitName] = useState('');
   const [fOwnerRole, setFOwnerRole] = useState('');
   const [fPicName, setFPicName] = useState('');
+  const [fEmployeeId, setFEmployeeId] = useState('');
   const [fDefinition, setFDefinition] = useState('');
   const [fFormula, setFFormula] = useState('');
   const [fUnitMeasure, setFUnitMeasure] = useState('%');
@@ -203,14 +226,15 @@ export const KPIModule: React.FC = () => {
   const { canEditFeature } = useRolePermissions();
   const canEditKpi = canEditFeature('kpi_management');
   const role = userProfile?.role;
-  const isFullAccess = role === 'KEPALA_SPI' || role === 'ADMIN_SISTEM';
+  const isFullAccess = role === 'KEPALA_SPI' || role === 'ADMIN_SISTEM' || role === 'DIREKTUR';
   const isSpiAuditor = role === 'AUDITOR';
   const isAuditee = role === 'AUDITEE';
+  const isEmployeeSelfOnly = role === 'KARYAWAN';
   const isViewer = !canEditKpi;
 
   const canManageStructure = isFullAccess;
   const canSubmitMeasurement = canEditKpi;
-  const canVerifySpi = isFullAccess || (isSpiAuditor && canEditKpi);
+  const canVerifySpi = role === 'KEPALA_SPI' || role === 'ADMIN_SISTEM' || (isSpiAuditor && canEditKpi);
 
   useEffect(() => {
     const unsubKpi = onSnapshot(collection(db, 'kpi_items'), (snap) => {
@@ -236,6 +260,20 @@ export const KPIModule: React.FC = () => {
     const unsubRisks = onSnapshot(collection(db, 'risk_registers'), (snap) => {
       setRisks(snap.docs.map((d) => ({ id: d.id, ...d.data() } as RiskRegister)));
     });
+    const unsubEmployees = onSnapshot(collection(db, 'hr_employees'), (snap) => {
+      setEmployees(
+        snap.docs
+          .map((d) => ({ id: d.id, ...d.data() } as Employee))
+          .filter((e) => e.isActive !== false)
+          .sort((a, b) => (a.fullName || '').localeCompare(b.fullName || ''))
+      );
+    });
+    const unsubEmpReviews = onSnapshot(collection(db, 'kpi_employee_reviews'), (snap) => {
+      setEmployeeReviews(snap.docs.map((d) => ({ id: d.id, ...d.data() } as KPIEmployeeReview)));
+    });
+    const unsubAttendance = onSnapshot(collection(db, 'hr_attendance_records'), (snap) => {
+      setAttendanceRecords(snap.docs.map((d) => ({ id: d.id, ...d.data() } as AttendanceRecord)));
+    });
 
     return () => {
       unsubKpi();
@@ -245,6 +283,9 @@ export const KPIModule: React.FC = () => {
       unsubUnits();
       unsubRka();
       unsubRisks();
+      unsubEmployees();
+      unsubEmpReviews();
+      unsubAttendance();
     };
   }, []);
 
@@ -312,36 +353,50 @@ export const KPIModule: React.FC = () => {
   }, [yearKpis]);
 
   // Period measurements map for selected periodType & periodIndex
+  const resolvedFullMap = useMemo(() => {
+    const map = new Map<string, ResolvedKPIPeriodResult>();
+    yearKpis.forEach((kpi) => {
+      map.set(
+        kpi.id,
+        resolveKpiPeriodMeasurement(kpi, measurements, periodType, periodIndex, currentSettings)
+      );
+    });
+    return map;
+  }, [yearKpis, measurements, periodType, periodIndex, currentSettings]);
+
   const resolvedPeriodMap = useMemo(() => {
     const map = new Map<
       string,
       {
         exact?: KPIMeasurement;
         ytdValue?: number;
+        ytdTarget?: number;
+        periodTarget?: number;
         calc?: KPICalculationResult;
         periodsReported: number;
+        targetBasisLabel?: string;
       }
     >();
-    yearKpis.forEach((kpi) => {
-      const res = resolveKpiPeriodMeasurement(
-        kpi,
-        measurements,
-        periodType,
-        periodIndex,
-        currentSettings
-      );
-      map.set(kpi.id, {
+    resolvedFullMap.forEach((res, id) => {
+      map.set(id, {
         exact: res.exactMeasurement,
         ytdValue: res.ytdRealizationValue,
+        ytdTarget: res.ytdTargetValue,
+        periodTarget: res.periodTargetValue,
         calc: res.ytdCalc,
         periodsReported: res.periodsReported,
+        targetBasisLabel: res.targetBasisLabel,
       });
     });
     return map;
-  }, [yearKpis, measurements, periodType, periodIndex, currentSettings]);
+  }, [resolvedFullMap]);
 
   // Corporate Level 1 Analytics
   const level1Kpis = useMemo(() => yearKpis.filter((k) => k.level === 1), [yearKpis]);
+  const unitCascadeKpis = useMemo(
+    () => yearKpis.filter((k) => k.level >= 2 && k.level <= 4),
+    [yearKpis]
+  );
 
   const corporateScoreSummary = useMemo(() => {
     const totalConfiguredWeight = level1Kpis.reduce((s, k) => s + (k.weight || 0), 0);
@@ -425,6 +480,114 @@ export const KPIModule: React.FC = () => {
       perspectiveSummaries,
     };
   }, [level1Kpis, resolvedPeriodMap, currentSettings]);
+
+  // Unit-level KPI score map (for employee alignment component)
+  const unitScoreMap = useMemo(() => {
+    const buckets = new Map<string, { scoreSum: number; weightSum: number; count: number }>();
+    unitCascadeKpis.forEach((k) => {
+      const res = resolvedFullMap.get(k.id);
+      if (!res?.ytdCalc || !k.unitName) return;
+      const key = k.unitName.trim().toLowerCase();
+      const cur = buckets.get(key) || { scoreSum: 0, weightSum: 0, count: 0 };
+      cur.scoreSum += res.ytdCalc.weightedScore;
+      cur.weightSum += k.weight || 0;
+      cur.count += 1;
+      buckets.set(key, cur);
+    });
+    const out = new Map<string, number>();
+    buckets.forEach((val, key) => {
+      if (val.weightSum > 0) {
+        out.set(key, roundNumber((val.scoreSum / val.weightSum) * 100, 2));
+      }
+    });
+    return out;
+  }, [unitCascadeKpis, resolvedFullMap]);
+
+  // Scoped employees based on role
+  const scopedEmployees = useMemo(() => {
+    if (isEmployeeSelfOnly && userProfile) {
+      return employees.filter(
+        (e) =>
+          (userProfile.employeeId && e.id === userProfile.employeeId) ||
+          (userProfile.nip && e.nip === userProfile.nip) ||
+          (e.linkedUserUid && e.linkedUserUid === userProfile.uid) ||
+          (e.email && userProfile.email && e.email.toLowerCase() === userProfile.email.toLowerCase())
+      );
+    }
+    if (isAuditee && userProfile?.unitName) {
+      const uLower = userProfile.unitName.toLowerCase();
+      return employees.filter((e) => (e.unitName || '').toLowerCase().includes(uLower));
+    }
+    return employees;
+  }, [employees, isEmployeeSelfOnly, isAuditee, userProfile]);
+
+  // Employee attendance discipline map for selected year & period
+  const employeeAttendanceMap = useMemo(() => {
+    const map = new Map<string, number>();
+    const byEmp = new Map<string, AttendanceRecord[]>();
+    attendanceRecords.forEach((rec) => {
+      if (rec.year !== selectedYear) return;
+      if (periodType === 'Bulanan' && rec.month > periodIndex) return;
+      if (periodType === 'Triwulanan' && rec.month > periodIndex * 3) return;
+      const list = byEmp.get(rec.employeeId) || [];
+      list.push(rec);
+      byEmp.set(rec.employeeId, list);
+    });
+    byEmp.forEach((recs, empId) => {
+      if (recs.length === 0) return;
+      const onTime = recs.filter((r) => r.status === 'HADIR' || r.status === 'DINAS_LUAR').length;
+      const late = recs.filter(
+        (r) =>
+          r.status === 'TERLAMBAT' ||
+          r.status === 'PULANG_CEPAT' ||
+          r.status === 'TERLAMBAT_PULANG_CEPAT'
+      ).length;
+      const alfa = recs.filter((r) => r.status === 'ALFA').length;
+      const otherExcused = Math.max(0, recs.length - onTime - late - alfa);
+      const pts = onTime * 1 + late * 0.8 + otherExcused * 0.9;
+      map.set(empId, roundNumber(Math.max(0, Math.min(100, (pts / recs.length) * 100)), 1));
+    });
+    return map;
+  }, [attendanceRecords, selectedYear, periodType, periodIndex]);
+
+  // Individual Employee Scorecards (detailed calculation per employee)
+  const employeeScorecards = useMemo(() => {
+    const reviewByEmp = new Map<string, KPIEmployeeReview>();
+    employeeReviews
+      .filter(
+        (r) =>
+          r.year === selectedYear && r.periodType === periodType && r.periodIndex === periodIndex
+      )
+      .forEach((r) => reviewByEmp.set(r.employeeId, r));
+
+    return scopedEmployees.map((emp) => {
+      const empKpis = yearKpis.filter((k) => k.employeeId === emp.id);
+      return calculateEmployeeScorecard({
+        employee: emp,
+        employeeKpis: empKpis,
+        measurements,
+        periodType,
+        periodIndex,
+        corporateScore: corporateScoreSummary.effectiveScore,
+        unitScoreMap,
+        review: reviewByEmp.get(emp.id),
+        attendanceDisciplinePct: employeeAttendanceMap.get(emp.id),
+        settings: currentSettings,
+      });
+    });
+  }, [
+    scopedEmployees,
+    yearKpis,
+    measurements,
+    periodType,
+    periodIndex,
+    corporateScoreSummary.effectiveScore,
+    unitScoreMap,
+    employeeReviews,
+    employeeAttendanceMap,
+    selectedYear,
+    currentSettings,
+  ]);
 
   // Checklist for active year
   const yearChecklist = useMemo(() => {
@@ -569,6 +732,7 @@ export const KPIModule: React.FC = () => {
           : 'Staf / Pelaksana Individu'
       );
       setFPicName('');
+      setFEmployeeId('');
       setFDefinition('');
       setFFormula(parentKpi.formula);
       setFUnitMeasure(parentKpi.unitMeasurement);
@@ -604,6 +768,7 @@ export const KPIModule: React.FC = () => {
       setFUnitName('Korporat (Perumda Air Minum)');
       setFOwnerRole('Direktur Utama');
       setFPicName('Direktur Utama');
+      setFEmployeeId('');
       setFDefinition('');
       setFFormula('');
       setFUnitMeasure('%');
@@ -644,6 +809,7 @@ export const KPIModule: React.FC = () => {
     setFUnitName(k.unitName);
     setFOwnerRole(k.ownerRole);
     setFPicName(k.picName);
+    setFEmployeeId(k.employeeId || '');
     setFDefinition(k.operationalDefinition);
     setFFormula(k.formula);
     setFUnitMeasure(k.unitMeasurement);
@@ -675,6 +841,7 @@ export const KPIModule: React.FC = () => {
     if (!canManageStructure) return;
 
     const parentObj = yearKpis.find((x) => x.id === fParentId);
+    const linkedEmp = fLevel === 5 && fEmployeeId ? employees.find((em) => em.id === fEmployeeId) : undefined;
     const now = new Date().toISOString();
     const id = editingKpi?.id || `kpi-${selectedYear}-${Date.now()}`;
 
@@ -689,9 +856,19 @@ export const KPIModule: React.FC = () => {
       level: fLevel,
       ...(fLevel > 1 && parentObj ? { parentKpiId: parentObj.id, parentKpiCode: parentObj.code } : {}),
       cascadeMethod: fCascadeMethod,
-      unitName: fUnitName.trim() || 'Korporat',
-      ownerRole: fOwnerRole.trim(),
-      picName: fPicName.trim() || fOwnerRole.trim(),
+      unitName: linkedEmp?.unitName || fUnitName.trim() || 'Korporat',
+      ownerRole: linkedEmp?.position || fOwnerRole.trim(),
+      picName: linkedEmp?.fullName || fPicName.trim() || fOwnerRole.trim(),
+      ...(linkedEmp
+        ? {
+            unitId: linkedEmp.unitId,
+            employeeId: linkedEmp.id,
+            employeeNip: linkedEmp.nip,
+            employeeName: linkedEmp.fullName,
+            employeePosition: linkedEmp.position,
+            employeeCategory: editingKpi?.employeeCategory || 'Cascading Korporat',
+          }
+        : {}),
       operationalDefinition: fDefinition.trim(),
       formula: fFormula.trim(),
       unitMeasurement: fUnitMeasure.trim() || '%',
@@ -761,7 +938,8 @@ export const KPIModule: React.FC = () => {
     e.preventDefault();
     if (!canSubmitMeasurement || !targetKpiForMeasure) return;
     const kpi = targetKpiForMeasure;
-    const calc = calculateKPIAchievement(kpi, Number(mRealization), currentSettings);
+    const { periodTarget } = resolveKpiPeriodTargets(kpi, periodType, periodIndex, currentSettings);
+    const calc = calculateKPIAchievement(kpi, Number(mRealization), currentSettings, periodTarget);
     const existing = resolvedPeriodMap.get(kpi.id)?.exact;
     const measId = existing?.id || `meas-${kpi.id}-${periodType}-${periodIndex}`;
     const now = new Date().toISOString();
@@ -776,11 +954,13 @@ export const KPIModule: React.FC = () => {
       id: measId,
       kpiId: kpi.id,
       kpiCode: kpi.code,
+      ...(kpi.employeeId ? { employeeId: kpi.employeeId } : {}),
       year: selectedYear,
       periodType,
       periodIndex,
       periodLabel: getPeriodLabel(periodType, periodIndex, selectedYear),
       realizationValue: Number(mRealization),
+      periodTargetValue: periodTarget,
       rawAchievementPct: calc.rawAchievementPct,
       cappedAchievementPct: calc.cappedAchievementPct,
       weightedScore: calc.weightedScore,
@@ -911,7 +1091,21 @@ export const KPIModule: React.FC = () => {
       policyForm.perspectiveWeights.prosesBisnis +
       policyForm.perspectiveWeights.pembelajaran;
     if (totalPW !== 100) {
-      alert(`Total bobot 5 perspektif harus tepat 100% (saat ini: ${totalPW}%).`);
+      showToast(`Total bobot 5 perspektif harus tepat 100% (saat ini: ${totalPW}%).`);
+      return;
+    }
+
+    const empW = policyForm.employeeCompositeWeights || {
+      individualKpiPct: 70,
+      corporateUnitAlignmentPct: 15,
+      behaviorDisciplinePct: 15,
+    };
+    const totalEmpW =
+      (Number(empW.individualKpiPct) || 0) +
+      (Number(empW.corporateUnitAlignmentPct) || 0) +
+      (Number(empW.behaviorDisciplinePct) || 0);
+    if (policyForm.employeeScoringMode !== 'PURE_INDIVIDUAL_KPI' && totalEmpW !== 100) {
+      showToast(`Total komposisi bobot KPI Karyawan harus tepat 100% (saat ini: ${totalEmpW}%).`);
       return;
     }
 
@@ -923,7 +1117,7 @@ export const KPIModule: React.FC = () => {
       updatedAt: new Date().toISOString(),
     };
     await setDoc(doc(db, 'kpi_settings', updated.id), updated);
-    showToast(`Kebijakan skoring KPI tahun ${selectedYear} disimpan.`);
+    showToast(`Kebijakan skoring KPI Korporat & Karyawan tahun ${selectedYear} berhasil disimpan.`);
   };
 
   const handleUpdateChecklistStatus = async (
@@ -949,7 +1143,10 @@ export const KPIModule: React.FC = () => {
 
   const handleExportExcel = () => {
     if (isViewer) return;
-    const rows = filteredKpis.map((k, idx) => {
+    const wb = XLSX.utils.book_new();
+
+    // Sheet 1: KPI Korporat & Unit (L1 - L4)
+    const corpRows = filteredKpis.map((k, idx) => {
       const res = resolvedPeriodMap.get(k.id);
       return {
         No: idx + 1,
@@ -961,21 +1158,78 @@ export const KPIModule: React.FC = () => {
         Polaritas: getPolarityLabel(k.polarity),
         Akumulasi: k.accumulationType,
         'Unit / Jabatan': `${k.unitName} (${k.ownerRole})`,
+        'Nama Karyawan / PIC': k.employeeName || k.picName,
         Baseline: k.baselineValue,
-        Target: k.targetValue,
+        'Target Tahunan': k.targetValue,
+        'Target YTD': res?.ytdTarget ?? k.targetValue,
         Satuan: k.unitMeasurement,
         'Bobot (%)': k.weight,
         'Realisasi YTD': res?.ytdValue ?? '-',
-        'Capaian (%)': res?.calc ? res.calc.cappedAchievementPct : '-',
+        'Capaian Mentah (%)': res?.calc ? res.calc.rawAchievementPct : '-',
+        'Capaian Cap (%)': res?.calc ? res.calc.cappedAchievementPct : '-',
         'Nilai Tertimbang': res?.calc ? res.calc.weightedScore : '-',
         'Traffic Light': res?.calc ? res.calc.trafficLight : '-',
         'Verifikasi SPI': res?.exact?.spiVerificationStatus || 'Belum Diverifikasi',
       };
     });
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, `KPI ${selectedYear}`);
-    XLSX.writeFile(wb, `Matriks_KPI_Cascading_${selectedYear}.xlsx`);
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(corpRows), `KPI Korporat ${selectedYear}`);
+
+    // Sheet 2: Rekap Skor KPI Karyawan
+    if (employeeScorecards.length > 0) {
+      const empSummaryRows = employeeScorecards.map((sc, idx) => ({
+        No: idx + 1,
+        NIP: sc.employee.nip || '-',
+        'Nama Karyawan': sc.employee.fullName,
+        Jabatan: sc.employee.position,
+        'Unit Kerja': sc.employee.unitName,
+        'Jumlah KPI': sc.kpiCount,
+        'Total Bobot (%)': sc.totalConfiguredWeight,
+        'Status Bobot': sc.weightStatus,
+        'KPI Terukur': `${sc.measuredCount}/${sc.kpiCount}`,
+        'Skor IKU Individu': sc.individualEffectiveScore,
+        'Alignment Unit/Korporat': sc.alignmentScore,
+        'Perilaku & Disiplin': sc.behaviorScore,
+        'Skor Akhir': sc.finalScore,
+        Predikat: sc.measuredCount > 0 || sc.review ? `${sc.predicate.code} (${sc.predicate.label})` : 'Belum Dinilai',
+        'Indeks Kinerja (IK)': sc.measuredCount > 0 ? sc.predicate.performanceIndex : '-',
+        'Gating Aktif': sc.predicate.wasCappedByGating ? 'Ya' : 'Tidak',
+        'Rekomendasi SDM': sc.predicate.hrRecommendation,
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(empSummaryRows), 'Rekap Skor Karyawan');
+
+      // Sheet 3: Rincian Indikator per Karyawan
+      const empDetailRows: Array<Record<string, string | number>> = [];
+      employeeScorecards.forEach((sc) => {
+        sc.kpis.forEach(({ kpi, resolved }) => {
+          empDetailRows.push({
+            NIP: sc.employee.nip || '-',
+            'Nama Karyawan': sc.employee.fullName,
+            Jabatan: sc.employee.position,
+            'Unit Kerja': sc.employee.unitName,
+            'Kode KPI': kpi.code,
+            Kategori: kpi.employeeCategory || 'Tugas Pokok Jabatan',
+            Perspektif: kpi.perspective,
+            'Induk Cascade': kpi.parentKpiCode || '-',
+            'Nama Indikator': kpi.name,
+            Polaritas: kpi.polarity,
+            Akumulasi: kpi.accumulationType,
+            'Target Tahunan': kpi.targetValue,
+            'Target YTD': resolved.ytdTargetValue,
+            Satuan: kpi.unitMeasurement,
+            'Realisasi YTD': resolved.ytdRealizationValue ?? '-',
+            'Capaian Cap (%)': resolved.ytdCalc ? resolved.ytdCalc.cappedAchievementPct : '-',
+            'Bobot (%)': kpi.weight,
+            'Skor Tertimbang': resolved.ytdCalc ? resolved.ytdCalc.weightedScore : '-',
+            Status: resolved.ytdCalc ? resolved.ytdCalc.trafficLight : 'Belum Diukur',
+          });
+        });
+      });
+      if (empDetailRows.length > 0) {
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(empDetailRows), 'Rincian KPI Karyawan');
+      }
+    }
+
+    XLSX.writeFile(wb, `Laporan_KPI_Korporat_dan_Karyawan_${selectedYear}.xlsx`);
   };
 
   // Cascading Tree Builder
@@ -1193,11 +1447,12 @@ export const KPIModule: React.FC = () => {
         {(
           [
             { id: 'dashboard', label: 'Dashboard & Peta Strategi', icon: TrendingUp },
+            { id: 'employees', label: 'KPI Individu Karyawan', icon: Users },
             { id: 'dictionary', label: 'Matriks & Kamus KPI', icon: BookOpen },
             { id: 'cascading', label: 'Cascading 5 Tingkat', icon: GitBranch },
             { id: 'measurement', label: 'Realisasi & Verifikasi SPI', icon: ClipboardCheck },
             { id: 'evaluation', label: 'Evaluasi & Rencana Aksi', icon: AlertTriangle },
-            { id: 'pedoman', label: 'Penyempurnaan Pedoman & Checklist', icon: ShieldCheck },
+            { id: 'pedoman', label: 'Pedoman & Pola Hitung', icon: ShieldCheck },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;
@@ -1215,13 +1470,18 @@ export const KPIModule: React.FC = () => {
             >
               <Icon className={`w-3.5 h-3.5 ${active ? 'text-emerald-700' : 'text-slate-500'}`} />
               <span>{tab.label}</span>
+              {tab.id === 'employees' && scopedEmployees.length > 0 && (
+                <span className="ml-0.5 text-[10px] font-mono tabular-nums text-slate-500">
+                  ({scopedEmployees.length})
+                </span>
+              )}
             </button>
           );
         })}
       </div>
 
       {/* Empty State Prompt when no KPIs in selectedYear */}
-      {yearKpis.length === 0 && activeSubTab !== 'pedoman' && (
+      {yearKpis.length === 0 && activeSubTab !== 'pedoman' && activeSubTab !== 'employees' && (
         <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-4 max-w-2xl mx-auto">
           <div className="w-12 h-12 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center mx-auto">
             <Layers className="w-6 h-6" />
@@ -1260,7 +1520,119 @@ export const KPIModule: React.FC = () => {
                 <span>Input Manual KPI Pertama</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('employees')}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer"
+            >
+              <Users className="w-4 h-4" />
+              <span>Buka KPI Individu Karyawan</span>
+            </button>
           </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* TAB 1B: KPI INDIVIDU KARYAWAN (SCORECARD & TARGET PER PEGAWAI)    */}
+      {/* ================================================================= */}
+      {activeSubTab === 'employees' && (
+        <div className="space-y-4">
+          {/* Synced Period Selector Bar */}
+          <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-semibold text-slate-700">Periode Penilaian Karyawan:</span>
+              <select
+                value={periodType}
+                onChange={(e) => {
+                  const nextType = e.target.value as 'Bulanan' | 'Triwulanan' | 'Tahunan';
+                  setPeriodType(nextType);
+                  setPeriodIndex(nextType === 'Bulanan' ? new Date().getMonth() + 1 : 1);
+                }}
+                className="px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-md font-semibold text-slate-800"
+              >
+                <option value="Bulanan">Bulanan (Pro-Rata YTD)</option>
+                <option value="Triwulanan">Triwulanan (TW 1–4)</option>
+                <option value="Tahunan">Tahunan (Penuh)</option>
+              </select>
+
+              {periodType === 'Bulanan' && (
+                <select
+                  value={periodIndex}
+                  onChange={(e) => setPeriodIndex(Number(e.target.value))}
+                  className="px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-md font-semibold text-slate-800"
+                >
+                  {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
+                    <option key={m} value={m}>
+                      {getPeriodLabel('Bulanan', m, selectedYear)}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {periodType === 'Triwulanan' && (
+                <select
+                  value={periodIndex}
+                  onChange={(e) => setPeriodIndex(Number(e.target.value))}
+                  className="px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-md font-semibold text-slate-800"
+                >
+                  {[1, 2, 3, 4].map((q) => (
+                    <option key={q} value={q}>
+                      {getPeriodLabel('Triwulanan', q, selectedYear)}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+              <span>
+                Pola Hitung:{' '}
+                <strong className="text-slate-900">
+                  {currentSettings.employeeScoringMode === 'PURE_INDIVIDUAL_KPI'
+                    ? '100% KPI Individu Murni'
+                    : `Komposit ${currentSettings.employeeCompositeWeights?.individualKpiPct ?? 70}/${currentSettings.employeeCompositeWeights?.corporateUnitAlignmentPct ?? 15}/${currentSettings.employeeCompositeWeights?.behaviorDisciplinePct ?? 15}`}
+                </strong>
+              </span>
+              <span className="text-slate-300">·</span>
+              <span>
+                Skor Korporat Acuan:{' '}
+                <strong className="font-mono tabular-nums text-emerald-800">
+                  {corporateScoreSummary.effectiveScore.toFixed(2)} ({corporateScoreSummary.predicate.code})
+                </strong>
+              </span>
+            </div>
+          </div>
+
+          <EmployeeKPIWorkspace
+            selectedYear={selectedYear}
+            periodType={periodType}
+            periodIndex={periodIndex}
+            employees={scopedEmployees}
+            yearKpis={yearKpis}
+            measurements={measurements}
+            employeeReviews={employeeReviews}
+            attendanceRecords={attendanceRecords}
+            employeeScorecards={employeeScorecards}
+            currentSettings={currentSettings}
+            rkaItems={rkaItems}
+            risks={risks}
+            canManageStructure={canManageStructure}
+            canSubmitMeasurement={canSubmitMeasurement}
+            canVerifySpi={canVerifySpi}
+            isEmployeeSelfOnly={isEmployeeSelfOnly}
+            currentUserName={userProfile?.displayName || 'Administrator'}
+            currentUserRoleLabel={userProfile?.role || 'Pengguna'}
+            onShowToast={showToast}
+            onOpenPrintEmployeeReport={(empId) => {
+              setPrintEmployeeId(empId);
+              setPrintMode('EMPLOYEE_REPORT');
+            }}
+            onOpenPrintEmployeeContract={(empId) => {
+              setPrintEmployeeId(empId);
+              setPrintMode('EMPLOYEE_CONTRACT');
+            }}
+            onOpenVerifyMeasurement={openVerifyModal}
+          />
         </div>
       )}
 
@@ -1316,15 +1688,23 @@ export const KPIModule: React.FC = () => {
               )}
 
               <span className="text-slate-500">
-                Cap Maks: <strong className="font-mono tabular-nums">{currentSettings.defaultCapMaxPct}%</strong> · Floor:{' '}
-                <strong className="font-mono tabular-nums">{currentSettings.defaultFloorMinPct}%</strong>
+                Cap: <strong className="font-mono tabular-nums">{currentSettings.defaultCapMaxPct}%</strong> · Floor:{' '}
+                <strong className="font-mono tabular-nums">{currentSettings.defaultFloorMinPct}%</strong> · Minimize:{' '}
+                <strong className="text-slate-800">
+                  {currentSettings.minimizeFormulaMode === 'INVERSE_RATIO' ? 'T/R' : 'Linear (2−R/T)'}
+                </strong>
+                {currentSettings.useProRataCumulativeTarget !== false && ' · Pro-Rata YTD'}
               </span>
             </div>
 
             <div className="text-xs text-slate-600">
               Total Indikator Aktif:{' '}
-              <strong className="font-mono tabular-nums text-slate-900">{yearKpis.length}</strong> (Tingkat 1 Perusahaan:{' '}
-              <strong className="font-mono tabular-nums text-slate-900">{level1Kpis.length}</strong>)
+              <strong className="font-mono tabular-nums text-slate-900">{yearKpis.length}</strong> (Korporat L1:{' '}
+              <strong className="font-mono tabular-nums text-slate-900">{level1Kpis.length}</strong> · Individu L5:{' '}
+              <strong className="font-mono tabular-nums text-emerald-800">
+                {yearKpis.filter((k) => k.level === 5 && k.employeeId).length}
+              </strong>
+              )
             </div>
           </div>
 
@@ -1343,7 +1723,10 @@ export const KPIModule: React.FC = () => {
                 </span>
               </div>
               <p className="text-[11px] text-slate-500">
-                {corporateScoreSummary.measuredCount} dari {level1Kpis.length} KPI perusahaan telah diukur
+                {corporateScoreSummary.measuredCount} dari {level1Kpis.length} KPI perusahaan telah diukur · IK:{' '}
+                <strong className="font-mono tabular-nums text-slate-700">
+                  {corporateScoreSummary.predicate.performanceIndex.toFixed(2)}
+                </strong>
               </p>
             </div>
 
@@ -1398,6 +1781,44 @@ export const KPIModule: React.FC = () => {
               </p>
             </div>
           </div>
+
+          {/* Individual Employee KPI Alignment Summary Bar */}
+          {(() => {
+            const withKpi = employeeScorecards.filter((e) => e.kpiCount > 0);
+            const balanced = withKpi.filter((e) => Math.abs(e.totalConfiguredWeight - 100) < 0.01);
+            const scored = withKpi.filter((e) => e.measuredCount > 0 || Boolean(e.review));
+            const avgScore =
+              scored.length > 0
+                ? roundNumber(scored.reduce((s, e) => s + e.finalScore, 0) / scored.length, 2)
+                : 0;
+            const highTier = scored.filter((e) => e.predicate.code === 'A+' || e.predicate.code === 'A').length;
+            return (
+              <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <Users className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Cascading KPI Individu Karyawan (Tingkat 5 · Standar SKP & BerAKHLAK)
+                    </h3>
+                  </div>
+                  <p className="text-xs text-slate-600">
+                    <strong className="font-mono tabular-nums text-slate-900">{withKpi.length}</strong> dari{' '}
+                    <strong className="font-mono tabular-nums text-slate-900">{employeeScorecards.length}</strong> pegawai telah memiliki KPI individu ({balanced.length} bobot valid 100%) · Rerata Skor Akhir:{' '}
+                    <strong className="font-mono tabular-nums text-emerald-800">{avgScore.toFixed(2)}</strong> · Predikat A/A+:{' '}
+                    <strong className="font-mono tabular-nums text-slate-900">{highTier}</strong> pegawai.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveSubTab('employees')}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>Kelola KPI Individu Karyawan</span>
+                </button>
+              </div>
+            );
+          })()}
 
           {/* Gating Warning if Water Quality / Mandatory KPI Failed */}
           {corporateScoreSummary.predicate.wasCappedByGating && (
@@ -2340,6 +2761,169 @@ export const KPIModule: React.FC = () => {
                 />
               </div>
             </div>
+
+            {/* Standar Rumus Minimize & Pro-Rata YTD */}
+            <div className="pt-3 border-t border-slate-100 space-y-3 text-xs">
+              <h4 className="font-bold text-slate-800">
+                Standar Rumus Polaritas Negatif (Minimize) & Target Periodik YTD
+              </h4>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Rumus Polaritas Minimize (NRW, Biaya, Komplain)
+                  </label>
+                  <select
+                    disabled={!canManageStructure}
+                    value={policyForm.minimizeFormulaMode || 'LINEAR_2_MINUS_RATIO'}
+                    onChange={(e) =>
+                      setPolicyForm({
+                        ...policyForm,
+                        minimizeFormulaMode: e.target.value as KPIMinimizeFormulaMode,
+                      })
+                    }
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-semibold text-slate-800"
+                  >
+                    <option value="LINEAR_2_MINUS_RATIO">
+                      Standar Linear BUMN/BUMD: (2 − Realisasi/Target) × 100%
+                    </option>
+                    <option value="INVERSE_RATIO">
+                      Rasio Terbalik: (Target / Realisasi) × 100%
+                    </option>
+                  </select>
+                </div>
+                <div className="flex items-end pb-2">
+                  <label className="flex items-start gap-2 font-semibold text-slate-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={!canManageStructure}
+                      checked={policyForm.useProRataCumulativeTarget !== false}
+                      onChange={(e) =>
+                        setPolicyForm({
+                          ...policyForm,
+                          useProRataCumulativeTarget: e.target.checked,
+                        })
+                      }
+                      className="mt-0.5 rounded border-slate-300 text-emerald-700"
+                    />
+                    <span>
+                      Aktifkan Pro-Rata Target YTD untuk Indikator Kumulatif (Membandingkan realisasi bulan berjalan terhadap porsi target bulan/triwulan, bukan target setahun penuh)
+                    </span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            {/* Standar Pola Hitung KPI Individu Karyawan */}
+            <div className="pt-3 border-t border-slate-100 space-y-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="font-bold text-slate-800">
+                  Pola Hitung & Komposisi Skor KPI Individu Karyawan (Standar SKP & BerAKHLAK)
+                </h4>
+                {policyForm.employeeScoringMode !== 'PURE_INDIVIDUAL_KPI' && (() => {
+                  const cw = policyForm.employeeCompositeWeights || {
+                    individualKpiPct: 70,
+                    corporateUnitAlignmentPct: 15,
+                    behaviorDisciplinePct: 15,
+                  };
+                  const sum =
+                    Number(cw.individualKpiPct || 0) +
+                    Number(cw.corporateUnitAlignmentPct || 0) +
+                    Number(cw.behaviorDisciplinePct || 0);
+                  return (
+                    <span
+                      className={`font-mono tabular-nums font-bold ${
+                        sum === 100 ? 'text-emerald-700' : 'text-rose-700'
+                      }`}
+                    >
+                      Total Komposisi: {sum}% {sum === 100 ? '(Valid)' : '(Harus 100%)'}
+                    </span>
+                  );
+                })()}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Model Penilaian Pegawai</label>
+                  <select
+                    disabled={!canManageStructure}
+                    value={policyForm.employeeScoringMode || 'COMPOSITE_STANDARD'}
+                    onChange={(e) =>
+                      setPolicyForm({
+                        ...policyForm,
+                        employeeScoringMode: e.target.value as 'COMPOSITE_STANDARD' | 'PURE_INDIVIDUAL_KPI',
+                      })
+                    }
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-semibold text-slate-800"
+                  >
+                    <option value="COMPOSITE_STANDARD">Komposit Standar (IKU + Alignment + Perilaku)</option>
+                    <option value="PURE_INDIVIDUAL_KPI">100% KPI Individu Murni</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Bobot KPI Individu (%)</label>
+                  <input
+                    type="number"
+                    disabled={!canManageStructure || policyForm.employeeScoringMode === 'PURE_INDIVIDUAL_KPI'}
+                    value={policyForm.employeeCompositeWeights?.individualKpiPct ?? 70}
+                    onChange={(e) =>
+                      setPolicyForm({
+                        ...policyForm,
+                        employeeCompositeWeights: {
+                          individualKpiPct: Number(e.target.value),
+                          corporateUnitAlignmentPct:
+                            policyForm.employeeCompositeWeights?.corporateUnitAlignmentPct ?? 15,
+                          behaviorDisciplinePct:
+                            policyForm.employeeCompositeWeights?.behaviorDisciplinePct ?? 15,
+                        },
+                      })
+                    }
+                    className="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-mono tabular-nums disabled:opacity-50"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Bobot Alignment Korporat/Unit (%)</label>
+                  <input
+                    type="number"
+                    disabled={!canManageStructure || policyForm.employeeScoringMode === 'PURE_INDIVIDUAL_KPI'}
+                    value={policyForm.employeeCompositeWeights?.corporateUnitAlignmentPct ?? 15}
+                    onChange={(e) =>
+                      setPolicyForm({
+                        ...policyForm,
+                        employeeCompositeWeights: {
+                          individualKpiPct:
+                            policyForm.employeeCompositeWeights?.individualKpiPct ?? 70,
+                          corporateUnitAlignmentPct: Number(e.target.value),
+                          behaviorDisciplinePct:
+                            policyForm.employeeCompositeWeights?.behaviorDisciplinePct ?? 15,
+                        },
+                      })
+                    }
+                    className="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-mono tabular-nums disabled:opacity-50"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Bobot Perilaku & Absensi (%)</label>
+                  <input
+                    type="number"
+                    disabled={!canManageStructure || policyForm.employeeScoringMode === 'PURE_INDIVIDUAL_KPI'}
+                    value={policyForm.employeeCompositeWeights?.behaviorDisciplinePct ?? 15}
+                    onChange={(e) =>
+                      setPolicyForm({
+                        ...policyForm,
+                        employeeCompositeWeights: {
+                          individualKpiPct:
+                            policyForm.employeeCompositeWeights?.individualKpiPct ?? 70,
+                          corporateUnitAlignmentPct:
+                            policyForm.employeeCompositeWeights?.corporateUnitAlignmentPct ?? 15,
+                          behaviorDisciplinePct: Number(e.target.value),
+                        },
+                      })
+                    }
+                    className="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-mono tabular-nums disabled:opacity-50"
+                  />
+                </div>
+              </div>
+            </div>
           </form>
 
           {/* C. 17-Item Lampiran Checklist */}
@@ -2519,6 +3103,35 @@ export const KPIModule: React.FC = () => {
                       <option value="Specific (Fungsional Unit)">Specific (Fungsional Unit)</option>
                     </select>
                   </div>
+                </div>
+              )}
+
+              {fLevel === 5 && (
+                <div className="p-3 bg-emerald-50/60 border border-emerald-200 rounded-lg space-y-2">
+                  <label className="block font-semibold text-emerald-900">
+                    Pemilik KPI Individu (Karyawan Tingkat 5)
+                  </label>
+                  <select
+                    value={fEmployeeId}
+                    onChange={(e) => {
+                      const empId = e.target.value;
+                      setFEmployeeId(empId);
+                      const found = scopedEmployees.find((em) => em.id === empId);
+                      if (found) {
+                        setFUnitName(found.unitName || fUnitName);
+                        setFOwnerRole(found.position || fOwnerRole);
+                        setFPicName(found.fullName);
+                      }
+                    }}
+                    className="w-full px-3 py-2 bg-white border border-emerald-300 rounded-lg font-semibold text-slate-800"
+                  >
+                    <option value="">-- Pilih Karyawan (Otomatis Terhubung ke Scorecard Individu) --</option>
+                    {scopedEmployees.map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.fullName} ({emp.nip}) — {emp.position} · {emp.unitName}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               )}
 
@@ -2911,45 +3524,66 @@ export const KPIModule: React.FC = () => {
             </div>
 
             <form onSubmit={handleSaveMeasurement} className="p-6 space-y-4 text-xs">
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-1">
-                <div className="font-mono font-bold text-slate-800">{targetKpiForMeasure.code}</div>
-                <div className="font-bold text-slate-900">{targetKpiForMeasure.name}</div>
-                <div className="text-[11px] text-slate-600">
-                  Target: {targetKpiForMeasure.targetValue} {targetKpiForMeasure.unitMeasurement} · Polaritas:{' '}
-                  {getPolarityLabel(targetKpiForMeasure.polarity)}
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Nilai Realisasi ({targetKpiForMeasure.unitMeasurement})
-                </label>
-                <input
-                  type="number"
-                  step="any"
-                  required
-                  value={mRealization}
-                  onChange={(e) => setMRealization(Number(e.target.value))}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono text-sm font-bold"
-                />
-                {(() => {
-                  const preview = calculateKPIAchievement(
-                    targetKpiForMeasure,
-                    Number(mRealization),
-                    currentSettings
-                  );
-                  return (
-                    <div className="mt-2 p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-[11px] space-y-0.5">
-                      <div>
-                        Pratinjau Capaian:{' '}
-                        <strong className="font-mono tabular-nums">{preview.cappedAchievementPct}%</strong> · Skor Tertimbang:{' '}
-                        <strong className="font-mono tabular-nums">{preview.weightedScore}</strong>
+              {(() => {
+                const resolvedTarget = resolveKpiPeriodTargets(
+                  targetKpiForMeasure,
+                  periodType,
+                  periodIndex,
+                  currentSettings
+                );
+                const preview = calculateKPIAchievement(
+                  targetKpiForMeasure,
+                  Number(mRealization),
+                  currentSettings,
+                  resolvedTarget.periodTarget
+                );
+                return (
+                  <>
+                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-1">
+                      <div className="font-mono font-bold text-slate-800">{targetKpiForMeasure.code}</div>
+                      <div className="font-bold text-slate-900">{targetKpiForMeasure.name}</div>
+                      <div className="text-[11px] text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5">
+                        <span>
+                          Target Tahunan:{' '}
+                          <strong className="font-mono tabular-nums text-slate-800">
+                            {targetKpiForMeasure.targetValue} {targetKpiForMeasure.unitMeasurement}
+                          </strong>
+                        </span>
+                        <span>
+                          Target Periode Ini:{' '}
+                          <strong className="font-mono tabular-nums text-emerald-800">
+                            {resolvedTarget.periodTarget} {targetKpiForMeasure.unitMeasurement}
+                          </strong>{' '}
+                          ({resolvedTarget.basisLabel})
+                        </span>
+                        <span>Polaritas: {getPolarityLabel(targetKpiForMeasure.polarity)}</span>
                       </div>
-                      <div className="text-slate-600">{preview.formulaNote}</div>
                     </div>
-                  );
-                })()}
-              </div>
+
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        Nilai Realisasi ({targetKpiForMeasure.unitMeasurement})
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        required
+                        value={mRealization}
+                        onChange={(e) => setMRealization(Number(e.target.value))}
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono text-sm font-bold"
+                      />
+                      <div className="mt-2 p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-[11px] space-y-0.5">
+                        <div>
+                          Pratinjau Capaian:{' '}
+                          <strong className="font-mono tabular-nums">{preview.cappedAchievementPct}%</strong> · Skor Tertimbang:{' '}
+                          <strong className="font-mono tabular-nums">{preview.weightedScore}</strong>
+                        </div>
+                        <div className="text-slate-600">{preview.formulaNote}</div>
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
@@ -3178,175 +3812,177 @@ export const KPIModule: React.FC = () => {
       )}
 
       {/* ================================================================= */}
-      {/* OFFICIAL PRINT MODALS (REPORT / CONTRACT / PERFECTED PEDOMAN)     */}
+      {/* OFFICIAL PRINT MODALS (CORPORATE / EMPLOYEE / CONTRACT / PEDOMAN) */}
       {/* ================================================================= */}
-      {printMode && (
-        <DocumentPrintPreviewModal
-          isOpen={Boolean(printMode)}
-          onClose={() => setPrintMode(null)}
-          documentTitle={
-            printMode === 'CONTRACT'
-              ? `KONTRAK KINERJA (${getLevelLabel(contractLevelFilter as KPILevel).toUpperCase()})`
-              : printMode === 'PEDOMAN'
-              ? 'PEDOMAN PERUMUSAN & PENERAPAN KPI BUMD AIR MINUM (VERSI 2026 DISEMPURNAKAN)'
-              : 'LAPORAN PENCAPAIAN KEY PERFORMANCE INDICATORS (KPI)'
-          }
-          documentSubtitle={`Periode ${getPeriodLabel(periodType, periodIndex, selectedYear)} · Tahun Anggaran ${selectedYear}`}
-          documentNumber={`KPI/${printMode}/${selectedYear}`}
-          initialSignatory1Role="Direktur Utama"
-          initialSignatory2Role="Kepala Satuan Pengawasan Intern"
-          defaultShowSignatory2={true}
-        >
-          {() => {
-            if (printMode === 'CONTRACT') {
-              const contractRows = yearKpis.filter((k) => k.level === contractLevelFilter);
-              return (
-                <div className="space-y-5 text-xs font-serif leading-relaxed">
-                  <p className="font-sans text-slate-700">
-                    Dokumen kesepakatan indikator kinerja utama (Kontrak Kinerja) untuk{' '}
-                    <strong>{getLevelLabel(contractLevelFilter as KPILevel)}</strong> Tahun Anggaran{' '}
-                    <strong>{selectedYear}</strong>:
-                  </p>
-                  <table className="w-full text-left text-[11px] border-collapse border border-slate-300 font-sans">
-                    <thead>
-                      <tr className="bg-slate-100 font-bold text-slate-800">
-                        <th className="p-2 border border-slate-300 w-8 text-center">No</th>
-                        <th className="p-2 border border-slate-300">Kode & Indikator KPI</th>
-                        <th className="p-2 border border-slate-300">Perspektif & Metode</th>
-                        <th className="p-2 border border-slate-300 text-right">Baseline</th>
-                        <th className="p-2 border border-slate-300 text-right">Target</th>
-                        <th className="p-2 border border-slate-300 text-right">Bobot</th>
-                        <th className="p-2 border border-slate-300">Pemilik / PIC</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {contractRows.map((k, idx) => (
-                        <tr key={k.id}>
-                          <td className="p-2 border border-slate-300 text-center font-bold">{idx + 1}</td>
-                          <td className="p-2 border border-slate-300">
-                            <div className="font-mono font-bold text-[10px]">{k.code}</div>
-                            <div className="font-semibold">{k.name}</div>
-                          </td>
-                          <td className="p-2 border border-slate-300">
-                            <div>{k.perspective}</div>
-                            <div className="text-[10px] text-slate-600">{k.cascadeMethod}</div>
-                          </td>
-                          <td className="p-2 border border-slate-300 text-right font-mono">
-                            {k.baselineValue} {k.unitMeasurement}
-                          </td>
-                          <td className="p-2 border border-slate-300 text-right font-mono font-bold">
-                            {k.targetValue} {k.unitMeasurement}
-                          </td>
-                          <td className="p-2 border border-slate-300 text-right font-mono font-bold">
-                            {k.weight}%
-                          </td>
-                          <td className="p-2 border border-slate-300">{k.ownerRole}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              );
+      {printMode && (() => {
+        const activeEmpCard = printEmployeeId
+          ? employeeScorecards.find((s) => s.employee.id === printEmployeeId)
+          : undefined;
+        const isEmpPrint =
+          printMode === 'EMPLOYEE_REPORT' || printMode === 'EMPLOYEE_CONTRACT';
+
+        const modalTitle =
+          printMode === 'EMPLOYEE_REPORT'
+            ? `RAPOR EVALUASI KINERJA INDIVIDU (KPI PEGAWAI) — ${activeEmpCard?.employee.fullName.toUpperCase() || ''}`
+            : printMode === 'EMPLOYEE_CONTRACT'
+            ? `KONTRAK KINERJA INDIVIDU (SKP & TARGET KPI) — ${activeEmpCard?.employee.fullName.toUpperCase() || ''}`
+            : printMode === 'CONTRACT'
+            ? `KONTRAK KINERJA (${getLevelLabel(contractLevelFilter as KPILevel).toUpperCase()})`
+            : printMode === 'PEDOMAN'
+            ? 'PEDOMAN PERUMUSAN & PENERAPAN KPI BUMD AIR MINUM (VERSI 2026 DISEMPURNAKAN)'
+            : 'LAPORAN PENCAPAIAN KEY PERFORMANCE INDICATORS (KPI) KORPORAT & CASCADING PEGAWAI';
+
+        const modalSubtitle =
+          printMode === 'EMPLOYEE_CONTRACT'
+            ? `Tahun Anggaran ${selectedYear} · ${activeEmpCard?.employee.position || ''} · ${activeEmpCard?.employee.unitName || ''}`
+            : `Periode ${getPeriodLabel(periodType, periodIndex, selectedYear)} · Tahun Anggaran ${selectedYear}`;
+
+        const modalNumber = isEmpPrint
+          ? `KPI/${printMode === 'EMPLOYEE_CONTRACT' ? 'SKP' : 'RAPOR'}/${activeEmpCard?.employee.nip || 'EMP'}/${selectedYear}`
+          : `KPI/${printMode}/${selectedYear}`;
+
+        return (
+          <DocumentPrintPreviewModal
+            isOpen={Boolean(printMode)}
+            onClose={() => {
+              setPrintMode(null);
+              setPrintEmployeeId(null);
+            }}
+            documentTitle={modalTitle}
+            documentSubtitle={modalSubtitle}
+            documentNumber={modalNumber}
+            initialSignatory1Role={isEmpPrint ? 'Pejabat Penilai (Atasan Langsung)' : 'Direktur Utama'}
+            initialSignatory2Role={
+              isEmpPrint ? 'Pegawai Yang Dinilai' : 'Kepala Satuan Pengawasan Intern'
             }
+            defaultShowSignatory2={true}
+          >
+            {() => {
+              if (printMode === 'EMPLOYEE_REPORT' && activeEmpCard) {
+                return (
+                  <EmployeeKPIReportDocument
+                    scorecard={activeEmpCard}
+                    selectedYear={selectedYear}
+                    periodType={periodType}
+                    periodIndex={periodIndex}
+                    measurements={measurements}
+                    currentSettings={currentSettings}
+                  />
+                );
+              }
 
-            if (printMode === 'PEDOMAN') {
+              if (printMode === 'EMPLOYEE_CONTRACT' && activeEmpCard) {
+                return (
+                  <EmployeeKPIContractDocument
+                    scorecard={activeEmpCard}
+                    selectedYear={selectedYear}
+                    currentSettings={currentSettings}
+                  />
+                );
+              }
+
+              if (printMode === 'CONTRACT') {
+                const contractRows = yearKpis.filter((k) => k.level === contractLevelFilter);
+                return (
+                  <div className="space-y-5 text-xs font-serif leading-relaxed">
+                    <p className="font-sans text-slate-700">
+                      Dokumen kesepakatan indikator kinerja utama (Kontrak Kinerja) untuk{' '}
+                      <strong>{getLevelLabel(contractLevelFilter as KPILevel)}</strong> Tahun Anggaran{' '}
+                      <strong>{selectedYear}</strong>:
+                    </p>
+                    <table className="w-full text-left text-[11px] border-collapse border border-slate-300 font-sans">
+                      <thead>
+                        <tr className="bg-slate-100 font-bold text-slate-800">
+                          <th className="p-2 border border-slate-300 w-8 text-center">No</th>
+                          <th className="p-2 border border-slate-300">Kode & Indikator KPI</th>
+                          <th className="p-2 border border-slate-300">Perspektif & Metode</th>
+                          <th className="p-2 border border-slate-300 text-right">Baseline</th>
+                          <th className="p-2 border border-slate-300 text-right">Target</th>
+                          <th className="p-2 border border-slate-300 text-right">Bobot</th>
+                          <th className="p-2 border border-slate-300">Pemilik / PIC</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {contractRows.map((k, idx) => (
+                          <tr key={k.id}>
+                            <td className="p-2 border border-slate-300 text-center font-bold">{idx + 1}</td>
+                            <td className="p-2 border border-slate-300">
+                              <div className="font-mono font-bold text-[10px]">{k.code}</div>
+                              <div className="font-semibold">{k.name}</div>
+                            </td>
+                            <td className="p-2 border border-slate-300">
+                              <div>{k.perspective}</div>
+                              <div className="text-[10px] text-slate-600">{k.cascadeMethod}</div>
+                            </td>
+                            <td className="p-2 border border-slate-300 text-right font-mono">
+                              {k.baselineValue} {k.unitMeasurement}
+                            </td>
+                            <td className="p-2 border border-slate-300 text-right font-mono font-bold">
+                              {k.targetValue} {k.unitMeasurement}
+                            </td>
+                            <td className="p-2 border border-slate-300 text-right font-mono font-bold">
+                              {k.weight}%
+                            </td>
+                            <td className="p-2 border border-slate-300">{k.ownerRole}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              }
+
+              if (printMode === 'PEDOMAN') {
+                return (
+                  <div className="space-y-5 text-xs font-serif leading-relaxed">
+                    <p>
+                      Dokumen ini merupakan penyempurnaan resmi atas rancangan{' '}
+                      <strong>Pedoman Perumusan dan Penerapan KPI BUMD Air Minum Versi 2026</strong>{' '}
+                      yang melengkapi celah rumus matematis (termasuk polaritas Minimize Linear 2−R/T, pro-rata target YTD, dan komposit KPI Individu Karyawan 70/15/15), keseimbangan 5 perspektif, batas capaian, aturan gating baku mutu air, serta asurans kualitas data oleh SPI.
+                    </p>
+                    <h4 className="font-bold font-sans text-slate-900 uppercase border-b border-slate-300 pb-1">
+                      Matriks Penyempurnaan Metodologi KPI:
+                    </h4>
+                    <table className="w-full text-left text-[11px] border-collapse border border-slate-300 font-sans">
+                      <thead>
+                        <tr className="bg-slate-100 font-bold text-slate-800">
+                          <th className="p-2 border border-slate-300">Bagian</th>
+                          <th className="p-2 border border-slate-300">Celah Draf Awal</th>
+                          <th className="p-2 border border-slate-300">Standar Disempurnakan</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {KPI_PEDOMAN_REFINEMENTS.map((r) => (
+                          <tr key={r.id} className="align-top">
+                            <td className="p-2 border border-slate-300 font-semibold">{r.gapTitle}</td>
+                            <td className="p-2 border border-slate-300">{r.draftIssue}</td>
+                            <td className="p-2 border border-slate-300">{r.perfectedStandard}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              }
+
               return (
-                <div className="space-y-5 text-xs font-serif leading-relaxed">
-                  <p>
-                    Dokumen ini merupakan penyempurnaan resmi atas rancangan{' '}
-                    <strong>Pedoman Perumusan dan Penerapan KPI BUMD Air Minum Versi 2026</strong>{' '}
-                    yang melengkapi celah rumus matematis, keseimbangan 5 perspektif, batas capaian, aturan gating baku mutu air, metode akumulasi YTD, serta asurans kualitas data oleh SPI.
-                  </p>
-                  <h4 className="font-bold font-sans text-slate-900 uppercase border-b border-slate-300 pb-1">
-                    Matriks Penyempurnaan Metodologi KPI:
-                  </h4>
-                  <table className="w-full text-left text-[11px] border-collapse border border-slate-300 font-sans">
-                    <thead>
-                      <tr className="bg-slate-100 font-bold text-slate-800">
-                        <th className="p-2 border border-slate-300">Bagian</th>
-                        <th className="p-2 border border-slate-300">Celah Draf Awal</th>
-                        <th className="p-2 border border-slate-300">Standar Disempurnakan</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {KPI_PEDOMAN_REFINEMENTS.map((r) => (
-                        <tr key={r.id} className="align-top">
-                          <td className="p-2 border border-slate-300 font-semibold">{r.gapTitle}</td>
-                          <td className="p-2 border border-slate-300">{r.draftIssue}</td>
-                          <td className="p-2 border border-slate-300">{r.perfectedStandard}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <CorporateKPIReportDocument
+                  selectedYear={selectedYear}
+                  periodType={periodType}
+                  periodIndex={periodIndex}
+                  currentSettings={currentSettings}
+                  corporateScoreSummary={corporateScoreSummary}
+                  level1Kpis={level1Kpis}
+                  unitCascadeKpis={unitCascadeKpis}
+                  resolvedPeriodMap={resolvedFullMap}
+                  employeeScorecards={employeeScorecards}
+                  gapEvaluationRows={gapEvaluationRows}
+                />
               );
-            }
-
-            return (
-              <div className="space-y-5 text-xs font-serif leading-relaxed">
-                <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 grid grid-cols-3 gap-3 font-sans text-xs">
-                  <div>
-                    <p className="text-slate-500">Skor Akhir Tertimbang:</p>
-                    <p className="font-bold text-slate-900 font-mono">
-                      {corporateScoreSummary.effectiveScore.toFixed(2)} ({corporateScoreSummary.predicate.code} · {corporateScoreSummary.predicate.label})
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-slate-500">Total Bobot Tingkat 1:</p>
-                    <p className="font-bold text-emerald-800 font-mono">
-                      {corporateScoreSummary.totalConfiguredWeight}%
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-slate-500">Status Verifikasi SPI:</p>
-                    <p className="font-bold text-slate-900 font-mono">
-                      {corporateScoreSummary.verifiedCount}/{corporateScoreSummary.measuredCount} Terverifikasi
-                    </p>
-                  </div>
-                </div>
-
-                <table className="w-full text-left text-[11px] border-collapse border border-slate-300 font-sans">
-                  <thead>
-                    <tr className="bg-slate-100 font-bold text-slate-800">
-                      <th className="p-2 border border-slate-300">Kode & KPI Perusahaan</th>
-                      <th className="p-2 border border-slate-300 text-right">Target</th>
-                      <th className="p-2 border border-slate-300 text-right">Realisasi</th>
-                      <th className="p-2 border border-slate-300 text-right">Capaian</th>
-                      <th className="p-2 border border-slate-300 text-right">Bobot</th>
-                      <th className="p-2 border border-slate-300 text-right">Skor</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {level1Kpis.map((k) => {
-                      const res = resolvedPeriodMap.get(k.id);
-                      return (
-                        <tr key={k.id}>
-                          <td className="p-2 border border-slate-300">
-                            <span className="font-mono font-bold">{k.code}</span> · {k.name}
-                          </td>
-                          <td className="p-2 border border-slate-300 text-right font-mono">
-                            {k.targetValue} {k.unitMeasurement}
-                          </td>
-                          <td className="p-2 border border-slate-300 text-right font-mono">
-                            {res?.ytdValue ?? '-'} {k.unitMeasurement}
-                          </td>
-                          <td className="p-2 border border-slate-300 text-right font-mono font-bold">
-                            {res?.calc ? `${res.calc.cappedAchievementPct}%` : '-'}
-                          </td>
-                          <td className="p-2 border border-slate-300 text-right font-mono">{k.weight}%</td>
-                          <td className="p-2 border border-slate-300 text-right font-mono font-bold">
-                            {res?.calc ? res.calc.weightedScore.toFixed(2) : '-'}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            );
-          }}
-        </DocumentPrintPreviewModal>
-      )}
+            }}
+          </DocumentPrintPreviewModal>
+        );
+      })()}
     </div>
   );
 };
