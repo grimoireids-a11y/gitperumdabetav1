@@ -76,6 +76,7 @@ import {
 import { INITIAL_UNITS } from '../../data/initialData';
 import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
 import { formatRupiahId } from '../../lib/riskAnalytics';
+import { WBSReportResumePrint } from './WBSReportResumePrint';
 
 interface WBSModuleProps {
   onNavigateToFindings?: () => void;
@@ -249,8 +250,8 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
 
   // Print Preview states
   const [printMode, setPrintMode] = useState<{
-    kind: 'register' | 'assignment' | 'kka' | 'result';
-    item?: WBSAssignment | WBSWorkPaper | WBSResultReport;
+    kind: 'register' | 'report_resume' | 'assignment' | 'kka' | 'result';
+    item?: WBSReport | WBSAssignment | WBSWorkPaper | WBSResultReport;
   } | null>(null);
 
   useEffect(() => {
@@ -1625,10 +1626,20 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
                       <button
                         type="button"
                         onClick={() => openReportDetail(rep)}
-                        className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 rounded-lg cursor-pointer"
+                        className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
                       >
                         <Eye className="w-3.5 h-3.5" />
                         <span>Telaah &amp; Bukti ({rep.attachments?.length || 0})</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setPrintMode({ kind: 'report_resume', item: rep })}
+                        className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                        title="Cetak Resume Laporan WBS sebagai Lampiran Surat Tugas"
+                      >
+                        <Printer className="w-3.5 h-3.5 text-emerald-700" />
+                        <span>Cetak Resume (Lampiran ST)</span>
                       </button>
 
                       {canManage && !rep.linkedAssignmentId && (
@@ -1638,7 +1649,7 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
                             setSubTab('assignment');
                             openAssignmentModal(rep);
                           }}
-                          className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg cursor-pointer"
+                          className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg cursor-pointer whitespace-nowrap shrink-0"
                         >
                           <span>Terbitkan ST WBS</span>
                           <ArrowRight className="w-3.5 h-3.5" />
@@ -1744,11 +1755,27 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
                     <button
                       type="button"
                       onClick={() => setPrintMode({ kind: 'assignment', item: st })}
-                      className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-lg cursor-pointer"
+                      className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <Printer className="w-3.5 h-3.5 text-emerald-700" />
                       <span>Cetak SPT WBS</span>
                     </button>
+
+                    {(() => {
+                      const linkedRep = reports.find((r) => r.id === st.wbsReportId);
+                      if (!linkedRep) return null;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => setPrintMode({ kind: 'report_resume', item: linkedRep })}
+                          className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                          title="Cetak Lampiran Resume Laporan WBS untuk Surat Tugas ini"
+                        >
+                          <FileText className="w-3.5 h-3.5 text-emerald-700" />
+                          <span>Lampiran Resume</span>
+                        </button>
+                      );
+                    })()}
 
                     {canManage && (
                       <>
@@ -2064,13 +2091,25 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
                 </div>
                 <h3 className="text-base font-bold mt-0.5">{activeReportForDetail.title}</h3>
               </div>
-              <button
-                type="button"
-                onClick={() => setActiveReportForDetail(null)}
-                className="p-1.5 text-slate-300 hover:text-white rounded-lg"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPrintMode({ kind: 'report_resume', item: activeReportForDetail })
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Cetak Resume (Lampiran ST)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveReportForDetail(null)}
+                  className="p-1.5 text-slate-300 hover:text-white rounded-lg cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             <div className="flex-1 overflow-y-auto p-6 space-y-6 text-xs">
@@ -3406,7 +3445,7 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
       )}
 
       {/* ===================================================================== */}
-      {/* PRINT PREVIEW MODAL (REGISTER / SPT WBS / KKA WBS / LHWBS) */}
+      {/* PRINT PREVIEW MODAL (REGISTER / RESUME LAMPIRAN ST / SPT / KKA / LHWBS) */}
       {/* ===================================================================== */}
       {printMode && (
         <DocumentPrintPreviewModal
@@ -3415,6 +3454,8 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
           documentTitle={
             printMode.kind === 'register'
               ? `REGISTER PENGADUAN WHISTLEBLOWING SYSTEM (WBS) TAHUN ${selectedYear || 'SEMUA'}`
+              : printMode.kind === 'report_resume'
+              ? `LAMPIRAN SURAT TUGAS — RESUME LAPORAN WBS (${(printMode.item as WBSReport).ticketNumber})`
               : printMode.kind === 'assignment'
               ? `SURAT PERINTAH TUGAS PENANGANAN WBS (RAHASIA)`
               : printMode.kind === 'kka'
@@ -3425,6 +3466,8 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
           documentNumber={
             printMode.kind === 'register'
               ? `REG-WBS/SPI/${selectedYear || new Date().getFullYear()}`
+              : printMode.kind === 'report_resume'
+              ? `LAMP-ST/${(printMode.item as WBSReport).ticketNumber}`
               : printMode.kind === 'assignment'
               ? (printMode.item as WBSAssignment).letterNumber
               : printMode.kind === 'kka'
@@ -3435,6 +3478,14 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
           defaultShowSignatory2={printMode.kind === 'result'}
         >
           {() => {
+            if (printMode.kind === 'report_resume') {
+              const rep = printMode.item as WBSReport;
+              const linkedSt = assignments.find(
+                (a) => a.id === rep.linkedAssignmentId || a.wbsReportId === rep.id
+              );
+              return <WBSReportResumePrint report={rep} linkedAssignment={linkedSt} />;
+            }
+
             if (printMode.kind === 'register') {
               return (
                 <div className="space-y-4 text-xs text-slate-900">
