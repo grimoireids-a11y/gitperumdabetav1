@@ -65,7 +65,8 @@ export type AuditReportAiType =
   | 'SPI_PERIODIC'
   | 'FINANCIAL_PERFORMANCE'
   | 'WBS_RESULT'
-  | 'INVESTIGATION';
+  | 'INVESTIGATION'
+  | 'EVKIN_SPI';
 
 export interface AuditLegalComplianceMapping {
   docId: string;

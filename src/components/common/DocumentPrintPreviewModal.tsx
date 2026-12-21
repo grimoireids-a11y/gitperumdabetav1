@@ -35,6 +35,8 @@ interface DocumentPrintPreviewModalProps {
   defaultShowSignatory2?: boolean;
   defaultShowSignatory3?: boolean;
   maxSheetWidthClass?: string;
+  hideDefaultHeader?: boolean;
+  afterSignatureContent?: React.ReactNode;
   children: (config: DocumentSignatureConfig) => React.ReactNode;
 }
 
@@ -49,6 +51,8 @@ export const DocumentPrintPreviewModal: React.FC<DocumentPrintPreviewModalProps>
   defaultShowSignatory2 = false,
   defaultShowSignatory3 = false,
   maxSheetWidthClass = 'max-w-4xl',
+  hideDefaultHeader = false,
+  afterSignatureContent,
   children,
 }) => {
   const { branding } = useAppBranding();
@@ -358,9 +362,22 @@ export const DocumentPrintPreviewModal: React.FC<DocumentPrintPreviewModalProps>
               text-align: justify !important;
               text-justify: inter-word !important;
             }
+            .text-left {
+              text-align: left !important;
+            }
+            .text-center {
+              text-align: center !important;
+            }
+            .text-right {
+              text-align: right !important;
+            }
             .page-break {
               page-break-after: always !important;
               break-after: page !important;
+            }
+            .page-break-before {
+              page-break-before: always !important;
+              break-before: page !important;
             }
             .avoid-break {
               page-break-inside: avoid !important;
@@ -453,6 +470,13 @@ export const DocumentPrintPreviewModal: React.FC<DocumentPrintPreviewModalProps>
             background-color: #f1f5f9;
             font-weight: bold;
           }
+          .text-justify { text-align: justify !important; text-justify: inter-word !important; }
+          .text-left { text-align: left !important; }
+          .text-center { text-align: center !important; }
+          .text-right { text-align: right !important; }
+          .page-break { page-break-after: always; }
+          .page-break-before { page-break-before: always; }
+          .avoid-break { page-break-inside: avoid; }
           .text-center { text-align: center; }
           .text-right { text-align: right; }
           .text-justify { text-align: justify; text-justify: inter-word; }
@@ -964,17 +988,19 @@ export const DocumentPrintPreviewModal: React.FC<DocumentPrintPreviewModalProps>
             )}
 
             {/* Document Header Title */}
-            <div className="text-center my-4 font-sans">
-              <h2 className="text-sm font-bold uppercase underline tracking-wider text-slate-950">
-                {documentTitle}
-              </h2>
-              {documentSubtitle && (
-                <p className="text-xs font-medium text-slate-600 mt-0.5">{documentSubtitle}</p>
-              )}
-              {documentNumber && (
-                <p className="text-xs font-bold mt-1 font-mono text-slate-800">Nomor: {documentNumber}</p>
-              )}
-            </div>
+            {!hideDefaultHeader && (
+              <div className="text-center my-4 font-sans">
+                <h2 className="text-sm font-bold uppercase underline tracking-wider text-slate-950">
+                  {documentTitle}
+                </h2>
+                {documentSubtitle && (
+                  <p className="text-xs font-medium text-slate-600 mt-0.5">{documentSubtitle}</p>
+                )}
+                {documentNumber && (
+                  <p className="text-xs font-bold mt-1 font-mono text-slate-800">Nomor: {documentNumber}</p>
+                )}
+              </div>
+            )}
 
             {/* Main Document Body (Rendered via Children) */}
             <div className="my-6 space-y-4">
@@ -1102,6 +1128,11 @@ export const DocumentPrintPreviewModal: React.FC<DocumentPrintPreviewModalProps>
                 </div>
               )}
             </div>
+
+            {/* Optional After-Signature Content (e.g., Daftar Lampiran & Tembusan on LHAI WBS) */}
+            {afterSignatureContent && (
+              <div className="mt-8 font-sans">{afterSignatureContent}</div>
+            )}
           </div>
         </div>
       </div>

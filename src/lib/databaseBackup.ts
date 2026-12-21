@@ -46,8 +46,13 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
   },
   {
     key: 'bpkp_assessments',
-    label: 'Self Assessment SPIP Terpadu',
+    label: 'Ringkasan Penilaian EVKIN & SPIP',
     description: 'Indikator kinerja BUMD & maturitas 5 unsur SPIP lintas tahun',
+  },
+  {
+    key: 'evkin_reports',
+    label: 'Evaluasi Kinerja (LHP EVKIN SPI)',
+    description: 'Laporan Hasil Evaluasi Kinerja SPI 2 BAB dan seluruh Lampiran 1 s.d. 19 (PUPR, Kepmendagri 47/1999, FCR, Springate)',
   },
   {
     key: 'rka_items',

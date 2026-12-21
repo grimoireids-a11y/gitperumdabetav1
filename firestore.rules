@@ -93,6 +93,10 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
+    match /evkin_reports/{reportId} {
+      allow read, write: if true;
+    }
+
     match /risk_profiles/{profileId} {
       allow read, write: if true;
     }

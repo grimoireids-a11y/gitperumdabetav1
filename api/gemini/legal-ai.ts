@@ -346,6 +346,7 @@ export async function handleAuditLegalAssistAction(
     FINANCIAL_PERFORMANCE: 'Laporan Audit Kinerja Keuangan Terpadu (3E, BPKP & SPIP)',
     WBS_RESULT: 'Laporan Hasil Pemeriksaan Khusus Whistleblowing System (WBS)',
     INVESTIGATION: 'Laporan Audit Investigatif & Penanganan Indikasi Fraud',
+    EVKIN_SPI: 'Laporan Hasil Evaluasi Kinerja (LHP EVKIN SPI) Penyelenggaraan SPAM Perpipaan Perkotaan BUMD Air Minum',
   };
 
   const systemInstruction = `Anda adalah Asisten Ahli Audit Intern & Kepatuhan Hukum BUMD Air Minum (Standar AAIPI, GIAS 2024, PP 54/2017, PP 60/2008 SPIP, dan PermenPAN-RB 35/2012).

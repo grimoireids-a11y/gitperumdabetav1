@@ -15,7 +15,7 @@ import { RiskRegisterModule } from './components/risk/RiskRegisterModule';
 import { RiskProfileModule } from './components/risk/RiskProfileModule';
 import { RiskAnnualReportModule } from './components/risk/RiskAnnualReportModule';
 import { RCSAModule } from './components/risk/RCSAModule';
-import { SelfAssessmentBPKPModule } from './components/assessment/SelfAssessmentBPKPModule';
+import { EvkinSpiModule } from './components/evkin/EvkinSpiModule';
 import { KPIModule } from './components/kpi/KPIModule';
 import { RKAModule } from './components/pkpt/RKAModule';
 import { FinanceModule } from './components/finance/FinanceModule';
@@ -236,7 +236,7 @@ const AppContent: React.FC = () => {
       case 'rcsa':
         return <RCSAModule />;
       case 'bpkp_assessment':
-        return <SelfAssessmentBPKPModule />;
+        return <EvkinSpiModule />;
       case 'kpi_management':
         return <KPIModule />;
       case 'rka':

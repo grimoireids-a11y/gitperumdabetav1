@@ -77,6 +77,11 @@ import { INITIAL_UNITS } from '../../data/initialData';
 import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
 import { formatRupiahId } from '../../lib/riskAnalytics';
 import { WBSReportResumePrint } from './WBSReportResumePrint';
+import { WBSLhaiEditorModal } from './WBSLhaiEditorModal';
+import {
+  WBSLhaiAfterSignatureFooter,
+  WBSLhaiPrintDocument,
+} from './WBSLhaiPrintDocument';
 
 interface WBSModuleProps {
   onNavigateToFindings?: () => void;
@@ -213,33 +218,10 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
   const [kkaReviewerNotes, setKkaReviewerNotes] = useState('');
   const [kkaStatus, setKkaStatus] = useState<WBSWorkPaper['status']>('Draft');
 
-  // Result Report & 5C Modal (Tab 4)
+  // Result Report (LHAI WBS) & 5C Modal (Tab 4)
   const [isResultModalOpen, setIsResultModalOpen] = useState(false);
   const [editingResult, setEditingResult] = useState<WBSResultReport | null>(null);
-  const [resKkaId, setResKkaId] = useState('');
-  const [resReportId, setResReportId] = useState('');
-  const [resNumber, setResNumber] = useState('');
-  const [resDate, setResDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [resTitle, setResTitle] = useState('');
-  const [resExecSummary, setResExecSummary] = useState('');
-  const [resFacts, setResFacts] = useState('');
-  const [resProofConclusion, setResProofConclusion] =
-    useState<WBSResultReport['proofConclusion']>('Terbukti - Menjadi Temuan 5C');
-  const [resIsFinding, setResIsFinding] = useState(true);
-  const [resRiskLevel, setResRiskLevel] = useState<FindingRiskLevel>('Tinggi');
-  const [resCondition, setResCondition] = useState('');
-  const [resCriteria, setResCriteria] = useState('');
-  const [resCause, setResCause] = useState('');
-  const [resConsequence, setResConsequence] = useState('');
-  const [resPotentialLoss, setResPotentialLoss] = useState<number>(0);
-  const [resAnalysis, setResAnalysis] = useState('');
-  const [resRecText, setResRecText] = useState('');
-  const [resRecPic, setResRecPic] = useState('');
-  const [resRecTarget, setResRecTarget] = useState(() =>
-    new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
-  );
-  const [resRecIndicator, setResRecIndicator] = useState('');
-  const [resStatus, setResStatus] = useState<WBSResultReport['status']>('Final / Disahkan Kepala SPI');
+  const [resultPrefillKka, setResultPrefillKka] = useState<WBSWorkPaper | undefined>(undefined);
 
   // Delete confirmation modal
   const [deleteTarget, setDeleteTarget] = useState<{
@@ -963,80 +945,12 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
   };
 
   // =========================================================================
-  // TAB 4: LAPORAN HASIL WBS (LHWBS) & OTOMATIS KE TEMUAN 5C
+  // TAB 4: LAPORAN HASIL AUDIT INVESTIGATIF (LHAI WBS) & OTOMATIS KE TEMUAN 5C
   // =========================================================================
   const openResultModal = (prefillKka?: WBSWorkPaper, existing?: WBSResultReport) => {
     if (!canManage) return;
-    if (existing) {
-      setEditingResult(existing);
-      setResKkaId(existing.wbsWorkPaperId || '');
-      setResReportId(existing.wbsReportId);
-      setResNumber(existing.reportNumber);
-      setResDate(existing.reportDate);
-      setResTitle(existing.title);
-      setResExecSummary(existing.executiveSummary);
-      setResFacts(existing.examinationFacts);
-      setResProofConclusion(existing.proofConclusion);
-      setResIsFinding(existing.isFinding);
-      setResRiskLevel(existing.riskLevel);
-      setResCondition(existing.condition);
-      setResCriteria(existing.criteria);
-      setResCause(existing.cause);
-      setResConsequence(existing.consequence);
-      setResPotentialLoss(existing.potentialLoss || 0);
-      setResAnalysis(existing.auditorAnalysis);
-      setResRecText(existing.recommendationText);
-      setResRecPic(existing.recommendationPic);
-      setResRecTarget(existing.recommendationTargetDate);
-      setResRecIndicator(existing.recommendationIndicator);
-      setResStatus(existing.status);
-    } else {
-      const kka = prefillKka || workPapers[0];
-      const rep =
-        reports.find((r) => r.id === kka?.wbsReportId) ||
-        reports[0];
-      const yr = kka?.year || rep?.year || (selectedYear > 0 ? selectedYear : new Date().getFullYear());
-      const seq = String(results.length + 1).padStart(3, '0');
-      const isProv = !kka || kka.conclusion !== 'Tidak Terbukti';
-      setEditingResult(null);
-      setResKkaId(kka?.id || '');
-      setResReportId(rep?.id || '');
-      setResNumber(`LHWBS/${seq}/SPI/${yr}`);
-      setResDate(new Date().toISOString().slice(0, 10));
-      setResTitle(rep?.title || kka?.title || 'Laporan Hasil Pemeriksaan Pengaduan WBS');
-      setResExecSummary(
-        rep
-          ? `Pemeriksaan WBS atas pengaduan tiket ${rep.ticketNumber} pada ${rep.reportedUnitName} terkait ${rep.category}.`
-          : ''
-      );
-      setResFacts(kka?.testResult || rep?.chronology || '');
-      setResProofConclusion(
-        isProv ? 'Terbukti - Menjadi Temuan 5C' : 'Tidak Terbukti / Selesai'
-      );
-      setResIsFinding(isProv);
-      setResRiskLevel(rep?.urgencyLevel === 'Kritis' ? 'Kritis' : 'Tinggi');
-      setResCondition(kka?.testResult || rep?.chronology || '');
-      setResCriteria(
-        'Ketentuan SOP Operasional, Peraturan Direksi, dan Pedoman Tata Kelola Perusahaan yang Baik (GCG) Perumda.'
-      );
-      setResCause(
-        'Lemahnya pengendalian berjenjang, ketidakpatuhan pelaksana terhadap SOP, serta belum optimalnya fungsi verifikasi atasan langsung.'
-      );
-      setResConsequence(
-        `Menimbulkan potensi kerugian keuangan / penurunan integritas pelayanan sebesar ${formatRupiahId(kka?.indicatedLoss || rep?.estimatedLoss || 0)}.`
-      );
-      setResPotentialLoss(kka?.indicatedLoss || rep?.estimatedLoss || 0);
-      setResAnalysis(kka?.auditorAnalysis || '');
-      setResRecText(
-        `Memerintahkan ${rep?.reportedUnitName || 'Pimpinan Unit Terkait'} untuk melakukan pemulihan kerugian/koreksi administratif, penjatuhan sanksi disiplin sesuai ketentuan kepegawaian, serta perbaikan pengendalian internal.`
-      );
-      setResRecPic(rep?.reportedUnitName || 'Direksi & Kepala Unit Terkait');
-      setResRecTarget(new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10));
-      setResRecIndicator(
-        'Tindak lanjut perbaikan SOP, pemulihan kerugian (jika ada), dan berita acara penyelesaian diverifikasi SPI 100%.'
-      );
-      setResStatus('Final / Disahkan Kepala SPI');
-    }
+    setEditingResult(existing || null);
+    setResultPrefillKka(prefillKka);
     setIsResultModalOpen(true);
   };
 
@@ -1138,80 +1052,28 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
     return { findingId, findingNumber };
   };
 
-  const handleSaveResult = async (e: React.FormEvent, autoSyncTo5C: boolean) => {
-    e.preventDefault();
+  const handleSaveResult = async (payload: WBSResultReport, autoSyncTo5C: boolean) => {
     if (!canManage) return;
-    const kka = workPapers.find((w) => w.id === resKkaId);
-    const linkedRep =
-      reports.find((r) => r.id === (kka?.wbsReportId || resReportId));
+    const linkedRep = reports.find((r) => r.id === payload.wbsReportId);
     if (!linkedRep) {
       showToast('error', 'Pilih Referensi Tiket / KKA WBS terlebih dahulu.');
       return;
     }
 
     const nowIso = new Date().toISOString();
-    const id = editingResult?.id || `wbs-lhwbs-${Date.now()}`;
-    const willConvert = autoSyncTo5C && resIsFinding;
-
-    const payload: WBSResultReport = {
-      id,
-      wbsReportId: linkedRep.id,
-      ticketNumber: linkedRep.ticketNumber,
-      wbsAssignmentId: kka?.wbsAssignmentId || linkedRep.linkedAssignmentId || '',
-      wbsAssignmentNumber: kka?.wbsAssignmentNumber || linkedRep.linkedAssignmentNumber || '',
-      wbsWorkPaperId: kka?.id || linkedRep.linkedWorkPaperId || '',
-      year: linkedRep.year,
-      reportNumber: resNumber.trim(),
-      reportDate: resDate,
-      title: resTitle.trim(),
-      unitId: linkedRep.reportedUnitId || '',
-      unitName: linkedRep.reportedUnitName,
-      category: linkedRep.category,
-      executiveSummary: resExecSummary.trim(),
-      examinationFacts: resFacts.trim(),
-      proofConclusion: resProofConclusion,
-      isFinding: resIsFinding,
-      riskLevel: resRiskLevel,
-      condition: resCondition.trim(),
-      criteria: resCriteria.trim(),
-      cause: resCause.trim(),
-      consequence: resConsequence.trim(),
-      potentialLoss: Number(resPotentialLoss) || 0,
-      auditorAnalysis: resAnalysis.trim(),
-      recommendationText: resRecText.trim(),
-      recommendationPic: resRecPic.trim(),
-      recommendationTargetDate: resRecTarget,
-      recommendationIndicator: resRecIndicator.trim(),
-      status: willConvert ? 'Final / Disahkan Kepala SPI' : resStatus,
-      ...(editingResult?.syncedToFindingId
-        ? {
-            syncedToFindingId: editingResult.syncedToFindingId,
-            syncedFindingNumber: editingResult.syncedFindingNumber,
-            syncedRecommendationId: editingResult.syncedRecommendationId,
-            syncedAt: editingResult.syncedAt,
-          }
-        : {}),
-      preparedBy: editingResult?.preparedBy || userProfile?.displayName || 'Pemeriksa WBS',
-      approvedBy:
-        willConvert || resStatus === 'Final / Disahkan Kepala SPI'
-          ? userProfile?.displayName || 'Kepala SPI'
-          : editingResult?.approvedBy,
-      createdAt: editingResult?.createdAt || nowIso,
-      updatedAt: nowIso,
-    };
+    const willConvert = autoSyncTo5C && payload.isFinding;
 
     try {
-      await setDoc(doc(db, 'wbs_results', id), payload, { merge: true });
+      await setDoc(doc(db, 'wbs_results', payload.id), payload, { merge: true });
 
       if (willConvert && !payload.syncedToFindingId) {
         const synced = await syncResultToFindings5C(payload, linkedRep);
         setIsResultModalOpen(false);
         showToast(
           'success',
-          `LHWBS ${payload.reportNumber} disimpan & otomatis dikonversi menjadi Temuan 5C (${synced?.findingNumber}).`
+          `LHAI WBS ${payload.reportNumber} disimpan & otomatis dikonversi menjadi Temuan 5C (${synced?.findingNumber}).`
         );
       } else {
-        // Update linked report status if not yet Menjadi Temuan 5C
         let nextStatus = linkedRep.status;
         if (!linkedRep.linkedFindingId && payload.status === 'Final / Disahkan Kepala SPI') {
           nextStatus =
@@ -1224,23 +1086,23 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
           updatedTimeline.push({
             id: `tl-${Date.now()}`,
             timestamp: nowIso,
-            stage: 'Laporan Hasil WBS',
+            stage: 'Laporan Hasil Audit Investigatif (LHAI WBS)',
             status: nextStatus,
-            publicNote: `Laporan Hasil Pemeriksaan WBS (${payload.reportNumber}) telah disusun dengan kesimpulan: ${payload.proofConclusion}.`,
+            publicNote: `Laporan Hasil Audit Investigatif WBS (${payload.reportNumber}) telah disusun dengan kesimpulan: ${payload.proofConclusion}.`,
             actor: userProfile?.displayName || 'Kepala SPI',
           });
         }
         await updateDoc(doc(db, 'wbs_reports', linkedRep.id), {
           status: nextStatus,
-          linkedResultId: id,
+          linkedResultId: payload.id,
           timeline: updatedTimeline,
           updatedAt: nowIso,
         });
         setIsResultModalOpen(false);
-        showToast('success', `Laporan Hasil WBS ${payload.reportNumber} berhasil disimpan.`);
+        showToast('success', `LHAI WBS ${payload.reportNumber} berhasil disimpan.`);
       }
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `wbs_results/${id}`);
+      handleFirestoreError(err, OperationType.WRITE, `wbs_results/${payload.id}`);
     }
   };
 
@@ -2002,10 +1864,10 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
                     <button
                       type="button"
                       onClick={() => setPrintMode({ kind: 'result', item: res })}
-                      className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-lg cursor-pointer"
+                      className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <Printer className="w-3.5 h-3.5 text-emerald-700" />
-                      <span>Cetak LHWBS</span>
+                      <span>Cetak LHAI WBS</span>
                     </button>
 
                     {res.syncedToFindingId && onNavigateToFindings && (
@@ -3042,376 +2904,26 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
       )}
 
       {/* ===================================================================== */}
-      {/* MODAL: LAPORAN HASIL WBS (LHWBS) & KONVERSI OTOMATIS TEMUAN 5C */}
+      {/* MODAL: LAPORAN HASIL AUDIT INVESTIGATIF (LHAI WBS — STANDAR 5 BAB) */}
       {/* ===================================================================== */}
-      {isResultModalOpen && canManage && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <form
-            onSubmit={(e) => handleSaveResult(e, false)}
-            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden"
-          >
-            <div className="px-6 py-4 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-bold">
-                  {editingResult ? 'Edit Laporan Hasil WBS (LHWBS)' : 'Susun Laporan Hasil WBS (LHWBS)'}
-                </h3>
-                <p className="text-[11px] text-emerald-300">
-                  Dapat langsung diterbitkan dan dikonversi otomatis menjadi Temuan Audit 5C &amp; Rekomendasi SPI.
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <AuditLegalAiCrossRefPanel
-                  reportType="WBS_RESULT"
-                  reportTitle={resTitle || 'Laporan Hasil Pemeriksaan WBS (LHWBS)'}
-                  reportNumber={resNumber}
-                  unitName={
-                    reports.find((r) => r.id === resReportId)?.reportedUnitName || ''
-                  }
-                  contextSummary={[
-                    `Kesimpulan Pembuktian: ${resProofConclusion} | Risiko: ${resRiskLevel} | Potensi Kerugian: Rp ${resPotentialLoss.toLocaleString('id-ID')}`,
-                    `Ringkasan Eksekutif: ${resExecSummary}`,
-                    `Fakta Pemeriksaan: ${resFacts}`,
-                    `Kategori Aduan: ${reports.find((r) => r.id === resReportId)?.category || '-'}`,
-                    `Uraian Aduan: ${reports.find((r) => r.id === resReportId)?.chronology || '-'}`,
-                  ]
-                    .filter(Boolean)
-                    .join('\n')}
-                  findingsSummary={[
-                    `Condition: ${resCondition}`,
-                    `Criteria Saat Ini: ${resCriteria}`,
-                    `Cause: ${resCause}`,
-                    `Consequence: ${resConsequence}`,
-                  ]
-                    .filter(Boolean)
-                    .join('\n')}
-                  buttonLabel="AI Produk Hukum & SOP"
-                  buttonVariant="secondary"
-                  legalBasisLabel="2. Criteria (SOP/Aturan)"
-                  analysisLabel="Fakta & Analisis WBS"
-                  executiveSummaryLabel="Ringkasan Eksekutif"
-                  recommendationsLabel="5. Rekomendasi (Corrective Action)"
-                  onApplyLegalBasis={(text) =>
-                    setResCriteria((prev) => (prev.trim() ? `${prev.trim()}\n\n${text}` : text))
-                  }
-                  onApplyAnalysis={(text) =>
-                    setResFacts((prev) => (prev.trim() ? `${prev.trim()}\n\n${text}` : text))
-                  }
-                  onApplyExecutiveSummary={(text) =>
-                    setResExecSummary((prev) =>
-                      prev.trim() ? `${prev.trim()}\n\n${text}` : text
-                    )
-                  }
-                  onApplyRecommendations={(text) =>
-                    setResRecText((prev) => (prev.trim() ? `${prev.trim()}\n\n${text}` : text))
-                  }
-                  onApplyAll={(payload) => {
-                    setResCriteria((prev) =>
-                      prev.trim()
-                        ? `${prev.trim()}\n\n${payload.legalBasisNarrative}`
-                        : payload.legalBasisNarrative
-                    );
-                    const analysisWithMatrix = `${payload.enrichedAnalysis}${
-                      payload.complianceMatrixText ? `\n\n${payload.complianceMatrixText}` : ''
-                    }`;
-                    setResFacts((prev) =>
-                      prev.trim() ? `${prev.trim()}\n\n${analysisWithMatrix}` : analysisWithMatrix
-                    );
-                    setResExecSummary((prev) =>
-                      prev.trim()
-                        ? `${prev.trim()}\n\n${payload.executiveSummaryAddition}`
-                        : payload.executiveSummaryAddition
-                    );
-                    setResRecText((prev) =>
-                      prev.trim()
-                        ? `${prev.trim()}\n\n${payload.strategicRecommendations}`
-                        : payload.strategicRecommendations
-                    );
-                  }}
-                />
-                <button type="button" onClick={() => setIsResultModalOpen(false)}>
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-6 space-y-4 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Referensi Kertas Kerja WBS</label>
-                  <select
-                    value={resKkaId}
-                    onChange={(e) => {
-                      const k = workPapers.find((w) => w.id === e.target.value);
-                      setResKkaId(e.target.value);
-                      if (k) setResReportId(k.wbsReportId);
-                    }}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-                  >
-                    <option value="">-- Pilih KKA WBS (Opsional) --</option>
-                    {workPapers.map((k) => (
-                      <option key={k.id} value={k.id}>
-                        {k.kkaNumber} ({k.ticketNumber})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Tiket Pengaduan WBS *</label>
-                  <select
-                    required
-                    value={resReportId}
-                    onChange={(e) => setResReportId(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-                  >
-                    <option value="">-- Pilih Tiket WBS --</option>
-                    {reports.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.ticketNumber} · {r.reportedUnitName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Nomor LHWBS *</label>
-                  <input
-                    required
-                    type="text"
-                    value={resNumber}
-                    onChange={(e) => setResNumber(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Tanggal LHWBS *</label>
-                  <input
-                    required
-                    type="date"
-                    value={resDate}
-                    onChange={(e) => setResDate(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Status LHWBS</label>
-                  <select
-                    value={resStatus}
-                    onChange={(e) => setResStatus(e.target.value as WBSResultReport['status'])}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  >
-                    <option value="Draft">Draft</option>
-                    <option value="Final / Disahkan Kepala SPI">Final / Disahkan Kepala SPI</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Judul Laporan Hasil / Temuan *</label>
-                <input
-                  required
-                  type="text"
-                  value={resTitle}
-                  onChange={(e) => setResTitle(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Kesimpulan Pembuktian</label>
-                  <select
-                    value={resProofConclusion}
-                    onChange={(e) => {
-                      const val = e.target.value as WBSResultReport['proofConclusion'];
-                      setResProofConclusion(val);
-                      setResIsFinding(val !== 'Tidak Terbukti / Selesai');
-                    }}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                  >
-                    <option value="Terbukti - Menjadi Temuan 5C">Terbukti - Menjadi Temuan 5C</option>
-                    <option value="Terbukti - Pelanggaran Administratif/Disiplin">
-                      Terbukti - Pelanggaran Administratif/Disiplin
-                    </option>
-                    <option value="Tidak Terbukti / Selesai">Tidak Terbukti / Selesai</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Tingkat Risiko Temuan</label>
-                  <select
-                    value={resRiskLevel}
-                    onChange={(e) => setResRiskLevel(e.target.value as FindingRiskLevel)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                  >
-                    <option value="Rendah">Rendah</option>
-                    <option value="Sedang">Sedang</option>
-                    <option value="Tinggi">Tinggi</option>
-                    <option value="Kritis">Kritis</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Potensi Kerugian (Rp)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={resPotentialLoss}
-                    onChange={(e) => setResPotentialLoss(Number(e.target.value))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-mono"
-                  />
-                </div>
-
-                <label className="sm:col-span-3 flex items-center gap-2 font-semibold text-emerald-900 pt-1 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={resIsFinding}
-                    onChange={(e) => setResIsFinding(e.target.checked)}
-                    className="rounded border-slate-300 text-emerald-700"
-                  />
-                  <span>
-                    Tetapkan sebagai Temuan Audit (5C) yang siap disinkronkan ke Matriks Temuan 5C &amp; Tindak Lanjut Rekomendasi
-                  </span>
-                </label>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Ringkasan Eksekutif &amp; Fakta Pemeriksaan</label>
-                <textarea
-                  rows={2}
-                  value={resExecSummary}
-                  onChange={(e) => setResExecSummary(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg mb-2"
-                  placeholder="Ringkasan eksekutif pemeriksaan WBS..."
-                />
-                <textarea
-                  rows={2}
-                  value={resFacts}
-                  onChange={(e) => setResFacts(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  placeholder="Uraian fakta hasil pemeriksaan..."
-                />
-              </div>
-
-              {/* Structured 5C Attributes */}
-              <div className="bg-emerald-50/50 border border-emerald-200 rounded-xl p-4 space-y-3">
-                <p className="font-bold text-emerald-950 uppercase tracking-wider text-[11px]">
-                  Atribut Terstruktur 5C (Condition, Criteria, Cause, Consequence, Corrective Action)
-                </p>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-semibold text-slate-800 mb-1">1. Condition (Kondisi / Fakta) *</label>
-                    <textarea
-                      required={resIsFinding}
-                      rows={3}
-                      value={resCondition}
-                      onChange={(e) => setResCondition(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-800 mb-1">2. Criteria (Kriteria / SOP / Aturan) *</label>
-                    <textarea
-                      required={resIsFinding}
-                      rows={3}
-                      value={resCriteria}
-                      onChange={(e) => setResCriteria(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-800 mb-1">3. Cause (Sebab / Akar Masalah) *</label>
-                    <textarea
-                      required={resIsFinding}
-                      rows={3}
-                      value={resCause}
-                      onChange={(e) => setResCause(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-800 mb-1">4. Consequence (Akibat / Dampak) *</label>
-                    <textarea
-                      required={resIsFinding}
-                      rows={3}
-                      value={resConsequence}
-                      onChange={(e) => setResConsequence(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-2 pt-2 border-t border-emerald-200">
-                  <label className="block font-semibold text-slate-800">
-                    5. Corrective Action (Rekomendasi Perbaikan Otomatis ke TLR) *
-                  </label>
-                  <textarea
-                    required={resIsFinding}
-                    rows={2}
-                    value={resRecText}
-                    onChange={(e) => setResRecText(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                  />
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <input
-                      type="text"
-                      value={resRecPic}
-                      onChange={(e) => setResRecPic(e.target.value)}
-                      placeholder="PIC Tindak Lanjut"
-                      className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white"
-                    />
-                    <input
-                      type="date"
-                      value={resRecTarget}
-                      onChange={(e) => setResRecTarget(e.target.value)}
-                      className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white"
-                    />
-                    <input
-                      type="text"
-                      value={resRecIndicator}
-                      onChange={(e) => setResRecIndicator(e.target.value)}
-                      placeholder="Indikator Keberhasilan"
-                      className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="px-6 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
-              <div className="text-[11px] text-slate-500">
-                {editingResult?.syncedFindingNumber
-                  ? `Sudah tersinkron ke Temuan 5C: ${editingResult.syncedFindingNumber}`
-                  : 'Gunakan tombol kanan untuk menyinkronkan LHWBS langsung ke Temuan 5C.'}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsResultModalOpen(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg"
-                >
-                  Simpan LHWBS
-                </button>
-                {resIsFinding && !editingResult?.syncedToFindingId && (
-                  <button
-                    type="button"
-                    onClick={(e) => handleSaveResult(e, true)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-rose-700 hover:bg-rose-800 rounded-lg cursor-pointer"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                    <span>Simpan &amp; Otomatis Masuk ke Temuan 5C</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          </form>
-        </div>
+      {canManage && (
+        <WBSLhaiEditorModal
+          isOpen={isResultModalOpen}
+          onClose={() => setIsResultModalOpen(false)}
+          editingResult={editingResult}
+          prefillKka={resultPrefillKka}
+          reports={reports}
+          assignments={assignments}
+          workPapers={workPapers}
+          resultsCount={results.length}
+          selectedYear={selectedYear}
+          currentUserName={userProfile?.displayName || 'Pemeriksa WBS'}
+          institutionName={
+            branding.institutionName ||
+            'Perusahaan Umum Daerah Air Minum Tirta Saiyo Kabupaten Pasaman'
+          }
+          onSave={handleSaveResult}
+        />
       )}
 
       {/* ===================================================================== */}
@@ -3445,197 +2957,223 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
       )}
 
       {/* ===================================================================== */}
-      {/* PRINT PREVIEW MODAL (REGISTER / RESUME LAMPIRAN ST / SPT / KKA / LHWBS) */}
+      {/* PRINT PREVIEW MODAL (REGISTER / RESUME LAMPIRAN ST / SPT / KKA / LHAI) */}
       {/* ===================================================================== */}
-      {printMode && (
-        <DocumentPrintPreviewModal
-          isOpen={Boolean(printMode)}
-          onClose={() => setPrintMode(null)}
-          documentTitle={
-            printMode.kind === 'register'
-              ? `REGISTER PENGADUAN WHISTLEBLOWING SYSTEM (WBS) TAHUN ${selectedYear || 'SEMUA'}`
-              : printMode.kind === 'report_resume'
-              ? `LAMPIRAN SURAT TUGAS — RESUME LAPORAN WBS (${(printMode.item as WBSReport).ticketNumber})`
-              : printMode.kind === 'assignment'
-              ? `SURAT PERINTAH TUGAS PENANGANAN WBS (RAHASIA)`
-              : printMode.kind === 'kka'
-              ? `KERTAS KERJA PEMERIKSAAN WBS (RAHASIA)`
-              : `LAPORAN HASIL PEMERIKSAAN WBS (LHWBS)`
-          }
-          documentSubtitle={`${branding.institutionName || 'Perumda Air Minum Tirta Saiyo'} · Satuan Pengawasan Intern`}
-          documentNumber={
-            printMode.kind === 'register'
-              ? `REG-WBS/SPI/${selectedYear || new Date().getFullYear()}`
-              : printMode.kind === 'report_resume'
-              ? `LAMP-ST/${(printMode.item as WBSReport).ticketNumber}`
-              : printMode.kind === 'assignment'
-              ? (printMode.item as WBSAssignment).letterNumber
-              : printMode.kind === 'kka'
-              ? (printMode.item as WBSWorkPaper).kkaNumber
-              : (printMode.item as WBSResultReport).reportNumber
-          }
-          initialSignatory1Role="Kepala Satuan Pengawasan Intern"
-          defaultShowSignatory2={printMode.kind === 'result'}
-        >
-          {() => {
-            if (printMode.kind === 'report_resume') {
-              const rep = printMode.item as WBSReport;
-              const linkedSt = assignments.find(
-                (a) => a.id === rep.linkedAssignmentId || a.wbsReportId === rep.id
-              );
-              return <WBSReportResumePrint report={rep} linkedAssignment={linkedSt} />;
-            }
+      {printMode && (() => {
+        const isLhaiResult = printMode.kind === 'result';
+        const lhaiRes = isLhaiResult ? (printMode.item as WBSResultReport) : undefined;
+        const lhaiLinkedRep = lhaiRes
+          ? reports.find((r) => r.id === lhaiRes.wbsReportId)
+          : undefined;
+        const lhaiLinkedSt = lhaiRes
+          ? assignments.find(
+              (a) =>
+                a.id === lhaiRes.wbsAssignmentId ||
+                a.wbsReportId === lhaiRes.wbsReportId
+            )
+          : undefined;
+        const lhaiLinkedKka = lhaiRes
+          ? workPapers.find(
+              (w) =>
+                w.id === lhaiRes.wbsWorkPaperId ||
+                w.wbsReportId === lhaiRes.wbsReportId
+            )
+          : undefined;
 
-            if (printMode.kind === 'register') {
-              return (
-                <div className="space-y-4 text-xs text-slate-900">
-                  <p>
-                    Rekapitulasi Pengaduan Whistleblowing System (WBS) yang diterima dan ditindaklanjuti oleh Satuan Pengawasan Intern (SPI).
-                  </p>
-                  <table className="w-full border-collapse border border-slate-400 text-[11px]">
-                    <thead>
-                      <tr className="bg-slate-100">
-                        <th className="border border-slate-400 p-2 text-left">No.</th>
-                        <th className="border border-slate-400 p-2 text-left">No. Tiket</th>
-                        <th className="border border-slate-400 p-2 text-left">Identitas</th>
-                        <th className="border border-slate-400 p-2 text-left">Judul &amp; Unit</th>
-                        <th className="border border-slate-400 p-2 text-left">Kategori</th>
-                        <th className="border border-slate-400 p-2 text-left">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {scopedReports.map((r, idx) => (
-                        <tr key={r.id}>
-                          <td className="border border-slate-400 p-2">{idx + 1}</td>
-                          <td className="border border-slate-400 p-2 font-mono">{r.ticketNumber}</td>
-                          <td className="border border-slate-400 p-2">
-                            {r.identityMode === 'ANONIM' ? 'Anonim' : r.reporterName}
-                          </td>
-                          <td className="border border-slate-400 p-2">
-                            <span className="font-semibold block">{r.title}</span>
-                            <span>{r.reportedUnitName}</span>
-                          </td>
-                          <td className="border border-slate-400 p-2">{r.category}</td>
-                          <td className="border border-slate-400 p-2">{r.status}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              );
+        return (
+          <DocumentPrintPreviewModal
+            isOpen={Boolean(printMode)}
+            onClose={() => setPrintMode(null)}
+            hideDefaultHeader={isLhaiResult}
+            documentTitle={
+              printMode.kind === 'register'
+                ? `REGISTER PENGADUAN WHISTLEBLOWING SYSTEM (WBS) TAHUN ${selectedYear || 'SEMUA'}`
+                : printMode.kind === 'report_resume'
+                ? `LAMPIRAN SURAT TUGAS — RESUME LAPORAN WBS (${(printMode.item as WBSReport).ticketNumber})`
+                : printMode.kind === 'assignment'
+                ? `SURAT PERINTAH TUGAS PENANGANAN WBS (RAHASIA)`
+                : printMode.kind === 'kka'
+                ? `KERTAS KERJA PEMERIKSAAN WBS (RAHASIA)`
+                : `LAPORAN HASIL AUDIT INVESTIGATIF (LHAI WBS)`
             }
-
-            if (printMode.kind === 'assignment') {
-              const st = printMode.item as WBSAssignment;
-              return (
-                <div className="space-y-4 text-xs text-slate-900 leading-relaxed">
-                  <p className="font-bold text-rose-800 uppercase">
-                    KLASIFIKASI DOKUMEN: {st.confidentialityLevel.toUpperCase()}
-                  </p>
-                  <table className="w-full text-xs">
-                    <tbody>
-                      <tr>
-                        <td className="w-36 font-bold py-1 align-top">Dasar</td>
-                        <td className="py-1">: {st.basis}</td>
-                      </tr>
-                      <tr>
-                        <td className="font-bold py-1 align-top">Nomor Tiket WBS</td>
-                        <td className="py-1 font-mono">: {st.ticketNumber}</td>
-                      </tr>
-                      <tr>
-                        <td className="font-bold py-1 align-top">Menugaskan</td>
-                        <td className="py-1">
-                          : Pengendali Mutu: {st.supervisor}
-                          <br />
-                          &nbsp;&nbsp;Ketua Tim: {st.teamLeader}
-                          <br />
-                          &nbsp;&nbsp;Anggota Tim: {st.teamMembers}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="font-bold py-1 align-top">Untuk</td>
-                        <td className="py-1">: {st.assignmentTitle} pada {st.unitName}</td>
-                      </tr>
-                      <tr>
-                        <td className="font-bold py-1 align-top">Tujuan</td>
-                        <td className="py-1">: {st.objective}</td>
-                      </tr>
-                      <tr>
-                        <td className="font-bold py-1 align-top">Ruang Lingkup</td>
-                        <td className="py-1">: {st.scope}</td>
-                      </tr>
-                      <tr>
-                        <td className="font-bold py-1 align-top">Waktu Pelaksanaan</td>
-                        <td className="py-1">: {st.startDate} s.d. {st.endDate}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                  <p>
-                    Demikian Surat Perintah Tugas Penanganan WBS ini diterbitkan untuk dilaksanakan dengan menjaga kerahasiaan pelapor dan integritas pemeriksaan.
-                  </p>
-                </div>
-              );
+            documentSubtitle={`${branding.institutionName || 'Perumda Air Minum Tirta Saiyo'} · Satuan Pengawasan Intern`}
+            documentNumber={
+              printMode.kind === 'register'
+                ? `REG-WBS/SPI/${selectedYear || new Date().getFullYear()}`
+                : printMode.kind === 'report_resume'
+                ? `LAMP-ST/${(printMode.item as WBSReport).ticketNumber}`
+                : printMode.kind === 'assignment'
+                ? (printMode.item as WBSAssignment).letterNumber
+                : printMode.kind === 'kka'
+                ? (printMode.item as WBSWorkPaper).kkaNumber
+                : (printMode.item as WBSResultReport).reportNumber
             }
+            initialSignatory1Role={
+              isLhaiResult ? 'Ketua Tim Pemeriksa' : 'Kepala Satuan Pengawasan Intern'
+            }
+            initialSignatory2Role={
+              isLhaiResult ? 'Kepala Satuan Pengawasan Intern (SPI)' : undefined
+            }
+            defaultShowSignatory2={isLhaiResult}
+            afterSignatureContent={
+              isLhaiResult && lhaiRes ? (
+                <WBSLhaiAfterSignatureFooter
+                  result={lhaiRes}
+                  linkedAssignment={lhaiLinkedSt}
+                  linkedWorkPaper={lhaiLinkedKka}
+                />
+              ) : undefined
+            }
+          >
+            {() => {
+              if (printMode.kind === 'report_resume') {
+                const rep = printMode.item as WBSReport;
+                const linkedSt = assignments.find(
+                  (a) => a.id === rep.linkedAssignmentId || a.wbsReportId === rep.id
+                );
+                return <WBSReportResumePrint report={rep} linkedAssignment={linkedSt} />;
+              }
 
-            if (printMode.kind === 'kka') {
-              const kka = printMode.item as WBSWorkPaper;
-              return (
-                <div className="space-y-4 text-xs text-slate-900 leading-relaxed">
-                  <p>
-                    <strong>Nomor Tiket WBS:</strong> {kka.ticketNumber} · <strong>No. SPT WBS:</strong>{' '}
-                    {kka.wbsAssignmentNumber || '-'} · <strong>Status:</strong> {kka.status}
-                  </p>
-                  <div>
-                    <h4 className="font-bold border-b border-slate-400 pb-1 mb-1">1. Prosedur Pemeriksaan</h4>
-                    <p className="whitespace-pre-line">{kka.procedure}</p>
-                  </div>
-                  <div>
-                    <h4 className="font-bold border-b border-slate-400 pb-1 mb-1">2. Verifikasi Bukti Permulaan</h4>
-                    <p className="whitespace-pre-line">{kka.evidenceVerified}</p>
-                  </div>
-                  <div>
-                    <h4 className="font-bold border-b border-slate-400 pb-1 mb-1">3. Hasil Klarifikasi &amp; Pengujian</h4>
-                    <p className="whitespace-pre-line mb-1">{kka.interviewSummary}</p>
-                    <p className="whitespace-pre-line">{kka.testResult}</p>
-                  </div>
-                  <div>
-                    <h4 className="font-bold border-b border-slate-400 pb-1 mb-1">4. Analisis &amp; Kesimpulan</h4>
+              if (printMode.kind === 'register') {
+                return (
+                  <div className="space-y-4 text-xs text-slate-900">
                     <p>
-                      <strong>Kesimpulan:</strong> {kka.conclusion} ·{' '}
-                      <strong>Indikasi Kerugian:</strong> {formatRupiahId(kka.indicatedLoss || 0)}
+                      Rekapitulasi Pengaduan Whistleblowing System (WBS) yang diterima dan ditindaklanjuti oleh Satuan Pengawasan Intern (SPI).
                     </p>
-                    <p className="whitespace-pre-line mt-1">{kka.auditorAnalysis}</p>
+                    <table className="w-full border-collapse border border-slate-400 text-[11px]">
+                      <thead>
+                        <tr className="bg-slate-100">
+                          <th className="border border-slate-400 p-2 text-left">No.</th>
+                          <th className="border border-slate-400 p-2 text-left">No. Tiket</th>
+                          <th className="border border-slate-400 p-2 text-left">Identitas</th>
+                          <th className="border border-slate-400 p-2 text-left">Judul &amp; Unit</th>
+                          <th className="border border-slate-400 p-2 text-left">Kategori</th>
+                          <th className="border border-slate-400 p-2 text-left">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {scopedReports.map((r, idx) => (
+                          <tr key={r.id}>
+                            <td className="border border-slate-400 p-2">{idx + 1}</td>
+                            <td className="border border-slate-400 p-2 font-mono">{r.ticketNumber}</td>
+                            <td className="border border-slate-400 p-2">
+                              {r.identityMode === 'ANONIM' ? 'Anonim' : r.reporterName}
+                            </td>
+                            <td className="border border-slate-400 p-2">
+                              <span className="font-semibold block">{r.title}</span>
+                              <span>{r.reportedUnitName}</span>
+                            </td>
+                            <td className="border border-slate-400 p-2">{r.category}</td>
+                            <td className="border border-slate-400 p-2">{r.status}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
-                </div>
-              );
-            }
+                );
+              }
 
-            const res = printMode.item as WBSResultReport;
-            return (
-              <div className="space-y-4 text-xs text-slate-900 leading-relaxed">
-                <p>
-                  <strong>Nomor Tiket WBS:</strong> {res.ticketNumber} · <strong>Unit Kerja:</strong> {res.unitName} ·{' '}
-                  <strong>Kesimpulan:</strong> {res.proofConclusion}
-                  {res.syncedFindingNumber ? ` · Temuan 5C: ${res.syncedFindingNumber}` : ''}
-                </p>
-                <div>
-                  <h4 className="font-bold border-b border-slate-400 pb-1 mb-1">I. Ringkasan Eksekutif &amp; Fakta Pemeriksaan</h4>
-                  <p className="whitespace-pre-line mb-1">{res.executiveSummary}</p>
-                  <p className="whitespace-pre-line">{res.examinationFacts}</p>
-                </div>
-                <div>
-                  <h4 className="font-bold border-b border-slate-400 pb-1 mb-1">II. Rumusan Temuan Berstruktur 5C</h4>
-                  <p><strong>1. Condition (Kondisi):</strong> {res.condition}</p>
-                  <p><strong>2. Criteria (Kriteria):</strong> {res.criteria}</p>
-                  <p><strong>3. Cause (Sebab):</strong> {res.cause}</p>
-                  <p><strong>4. Consequence (Akibat):</strong> {res.consequence} (Potensi Kerugian: {formatRupiahId(res.potentialLoss || 0)})</p>
-                  <p><strong>5. Corrective Action (Rekomendasi):</strong> {res.recommendationText} (PIC: {res.recommendationPic}; Target: {res.recommendationTargetDate})</p>
-                </div>
-              </div>
-            );
-          }}
-        </DocumentPrintPreviewModal>
-      )}
+              if (printMode.kind === 'assignment') {
+                const st = printMode.item as WBSAssignment;
+                return (
+                  <div className="space-y-4 text-xs text-slate-900 leading-relaxed">
+                    <p className="font-bold text-rose-800 uppercase">
+                      KLASIFIKASI DOKUMEN: {st.confidentialityLevel.toUpperCase()}
+                    </p>
+                    <table className="w-full text-xs">
+                      <tbody>
+                        <tr>
+                          <td className="w-36 font-bold py-1 align-top">Dasar</td>
+                          <td className="py-1">: {st.basis}</td>
+                        </tr>
+                        <tr>
+                          <td className="font-bold py-1 align-top">Nomor Tiket WBS</td>
+                          <td className="py-1 font-mono">: {st.ticketNumber}</td>
+                        </tr>
+                        <tr>
+                          <td className="font-bold py-1 align-top">Menugaskan</td>
+                          <td className="py-1">
+                            : Pengendali Mutu: {st.supervisor}
+                            <br />
+                            &nbsp;&nbsp;Ketua Tim: {st.teamLeader}
+                            <br />
+                            &nbsp;&nbsp;Anggota Tim: {st.teamMembers}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="font-bold py-1 align-top">Untuk</td>
+                          <td className="py-1">: {st.assignmentTitle} pada {st.unitName}</td>
+                        </tr>
+                        <tr>
+                          <td className="font-bold py-1 align-top">Tujuan</td>
+                          <td className="py-1">: {st.objective}</td>
+                        </tr>
+                        <tr>
+                          <td className="font-bold py-1 align-top">Ruang Lingkup</td>
+                          <td className="py-1">: {st.scope}</td>
+                        </tr>
+                        <tr>
+                          <td className="font-bold py-1 align-top">Waktu Pelaksanaan</td>
+                          <td className="py-1">: {st.startDate} s.d. {st.endDate}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                    <p>
+                      Demikian Surat Perintah Tugas Penanganan WBS ini diterbitkan untuk dilaksanakan dengan menjaga kerahasiaan pelapor dan integritas pemeriksaan.
+                    </p>
+                  </div>
+                );
+              }
+
+              if (printMode.kind === 'kka') {
+                const kka = printMode.item as WBSWorkPaper;
+                return (
+                  <div className="space-y-4 text-xs text-slate-900 leading-relaxed">
+                    <p>
+                      <strong>Nomor Tiket WBS:</strong> {kka.ticketNumber} · <strong>No. SPT WBS:</strong>{' '}
+                      {kka.wbsAssignmentNumber || '-'} · <strong>Status:</strong> {kka.status}
+                    </p>
+                    <div>
+                      <h4 className="font-bold border-b border-slate-400 pb-1 mb-1">1. Prosedur Pemeriksaan</h4>
+                      <p className="whitespace-pre-line">{kka.procedure}</p>
+                    </div>
+                    <div>
+                      <h4 className="font-bold border-b border-slate-400 pb-1 mb-1">2. Verifikasi Bukti Permulaan</h4>
+                      <p className="whitespace-pre-line">{kka.evidenceVerified}</p>
+                    </div>
+                    <div>
+                      <h4 className="font-bold border-b border-slate-400 pb-1 mb-1">3. Hasil Klarifikasi &amp; Pengujian</h4>
+                      <p className="whitespace-pre-line mb-1">{kka.interviewSummary}</p>
+                      <p className="whitespace-pre-line">{kka.testResult}</p>
+                    </div>
+                    <div>
+                      <h4 className="font-bold border-b border-slate-400 pb-1 mb-1">4. Analisis &amp; Kesimpulan</h4>
+                      <p>
+                        <strong>Kesimpulan:</strong> {kka.conclusion} ·{' '}
+                        <strong>Indikasi Kerugian:</strong> {formatRupiahId(kka.indicatedLoss || 0)}
+                      </p>
+                      <p className="whitespace-pre-line mt-1">{kka.auditorAnalysis}</p>
+                    </div>
+                  </div>
+                );
+              }
+
+              return (
+                <WBSLhaiPrintDocument
+                  result={lhaiRes!}
+                  linkedReport={lhaiLinkedRep}
+                  linkedAssignment={lhaiLinkedSt}
+                  linkedWorkPaper={lhaiLinkedKka}
+                  institutionName={
+                    branding.institutionName ||
+                    'Perusahaan Umum Daerah Air Minum Tirta Saiyo Kabupaten Pasaman'
+                  }
+                />
+              );
+            }}
+          </DocumentPrintPreviewModal>
+        );
+      })()}
     </div>
   );
 };

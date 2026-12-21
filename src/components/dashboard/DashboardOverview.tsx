@@ -809,10 +809,10 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
           <button
             onClick={() => onNavigateTo('bpkp_assessment')}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-emerald-950 bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 rounded-lg shadow-2xs transition-colors cursor-pointer"
-            title="Self Assessment Kinerja BUMD Air Minum & Maturitas SPIP Terpadu"
+            title="Evaluasi Kinerja Penyelenggaraan SPAM (LHP EVKIN SPI 2 BAB & 19 Lampiran)"
           >
             <Award className="w-3.5 h-3.5 text-emerald-800" />
-            <span>{getFeatureLabel('bpkp_assessment', 'Self Assessment SPIP')}</span>
+            <span>{getFeatureLabel('bpkp_assessment', 'Evaluasi Kinerja')}</span>
           </button>
 
           <button

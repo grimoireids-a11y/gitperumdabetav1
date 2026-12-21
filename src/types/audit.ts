@@ -1,3 +1,5 @@
+import type { LegalContentTable } from './legalProduct';
+
 export type UserRole =
   | 'KEPALA_SPI'
   | 'AUDITOR'
@@ -1076,6 +1078,16 @@ export interface WBSWorkPaper {
   updatedAt: string;
 }
 
+export type WBSTextAlign = 'justify' | 'left' | 'center' | 'right';
+
+export interface WBSRecommendationRow {
+  id: string;
+  pic: string;
+  description: string;
+  legalBasis: string;
+  targetTimeline: string;
+}
+
 export interface WBSResultReport {
   id: string;
   wbsReportId: string;
@@ -1083,6 +1095,7 @@ export interface WBSResultReport {
   wbsAssignmentId?: string;
   wbsAssignmentNumber?: string;
   wbsWorkPaperId?: string;
+  wbsWorkPaperNumber?: string;
   year: number;
   reportNumber: string;
   reportDate: string;
@@ -1090,8 +1103,29 @@ export interface WBSResultReport {
   unitId: string;
   unitName: string;
   category: string;
+  // Standard LHAI WBS cover & formatting attributes
+  documentClassification?: string;
+  addressedTo?: string;
+  textAlignment?: WBSTextAlign;
+  tableCellAlignment?: 'auto' | WBSTextAlign;
+  chapterPageBreaks?: boolean;
+  sectionAlignments?: Record<string, WBSTextAlign>;
+  // BAB I: Ringkasan Eksekutif
   executiveSummary: string;
+  executiveSummaryTables?: LegalContentTable[];
+  // BAB II: Pendahuluan
+  legalBasis?: string;
+  objectiveAndScope?: string;
+  methodologyAndScopeLimitation?: string;
+  teamAndConfidentiality?: string;
+  bab2Tables?: LegalContentTable[];
+  // BAB III: Uraian Fakta, Kronologi, dan Hasil Pengujian Bukti
+  chronology5W1H?: string;
   examinationFacts: string;
+  examinationTables?: LegalContentTable[];
+  patternAnalysis?: string;
+  patternAnalysisTables?: LegalContentTable[];
+  // BAB IV: Pembahasan Temuan Audit (Kerangka 5C)
   proofConclusion:
     | 'Terbukti - Menjadi Temuan 5C'
     | 'Terbukti - Pelanggaran Administratif/Disiplin'
@@ -1104,10 +1138,20 @@ export interface WBSResultReport {
   consequence: string;
   potentialLoss: number;
   auditorAnalysis: string;
+  bab4Tables?: LegalContentTable[];
+  // BAB V: Simpulan dan Rekomendasi
+  conclusions?: string;
+  recommendationRows?: WBSRecommendationRow[];
+  bab5Tables?: LegalContentTable[];
   recommendationText: string;
   recommendationPic: string;
   recommendationTargetDate: string;
   recommendationIndicator: string;
+  // Penutup, Pengesahan, Lampiran & Tembusan
+  closingStatement?: string;
+  attachmentList?: string[];
+  ccRecipients?: string[];
+  teamLeaderName?: string;
   status: 'Draft' | 'Final / Disahkan Kepala SPI';
   syncedToFindingId?: string;
   syncedFindingNumber?: string;

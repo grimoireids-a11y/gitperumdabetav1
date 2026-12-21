@@ -103,9 +103,9 @@ export const APP_FEATURES: AppFeatureCatalogItem[] = [
   {
     id: 'bpkp_assessment',
     sectionKey: 'perencanaan_risiko',
-    defaultLabel: 'Self Assessment SPIP',
-    defaultNavbarTitle: 'Self Assessment Kinerja & Maturitas SPIP Terpadu',
-    description: 'Evaluasi kinerja BUMD Air Minum & tingkat maturitas SPIP Terpadu.',
+    defaultLabel: 'Evaluasi Kinerja',
+    defaultNavbarTitle: 'Evaluasi Kinerja (LHP EVKIN SPI)',
+    description: 'Evaluasi Kinerja Penyelenggaraan SPAM (LHP EVKIN SPI 2 BAB & 19 Lampiran) serta Maturitas SPIP.',
   },
   {
     id: 'kpi_management',

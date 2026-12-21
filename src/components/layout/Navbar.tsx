@@ -72,7 +72,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       case 'rcsa':
         return getFeatureTitle('rcsa', 'Penilaian Sendiri Risiko Unit (RCSA)');
       case 'bpkp_assessment':
-        return getFeatureTitle('bpkp_assessment', 'Self Assessment Kinerja & Maturitas SPIP Terpadu');
+        return getFeatureTitle('bpkp_assessment', 'Evaluasi Kinerja (LHP EVKIN SPI)');
       case 'kpi_management':
         return getFeatureTitle('kpi_management', 'Sistem Manajemen KPI, Cascading 5 Tingkat & Kamus Kinerja');
       case 'rka':

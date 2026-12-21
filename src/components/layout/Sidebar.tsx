@@ -156,7 +156,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         { id: 'risk_profile', label: 'Profil Risiko Korporat', icon: ShieldAlert },
         { id: 'risk_annual_report', label: 'Laporan Tahunan Risiko', icon: FileBarChart2 },
         { id: 'rcsa', label: 'Penilaian RCSA Unit', icon: ClipboardList },
-        { id: 'bpkp_assessment', label: 'Self Assessment SPIP', icon: Award },
+        { id: 'bpkp_assessment', label: 'Evaluasi Kinerja', icon: Award },
         { id: 'kpi_management', label: 'KPI & Cascading Kinerja', icon: Target },
         { id: 'rka', label: 'Input RKA Manual', icon: Wallet },
         { id: 'audit_universe', label: 'Audit Universe (Peta Objek)', icon: Compass },

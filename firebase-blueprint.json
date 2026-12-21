@@ -480,7 +480,7 @@
     },
     "WBSResultReport": {
       "title": "WBSResultReport",
-      "description": "Final WBS examination result report capable of auto-converting to a 5C Finding",
+      "description": "Final WBS Investigative Audit Report (LHAI WBS) with 5-chapter structure, custom data tables, alignment settings, and auto-conversion to a 5C Finding",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 64 },
@@ -490,6 +490,11 @@
         "reportNumber": { "type": "string", "maxLength": 128 },
         "reportDate": { "type": "string", "maxLength": 32 },
         "title": { "type": "string", "maxLength": 256 },
+        "documentClassification": { "type": "string", "maxLength": 128 },
+        "addressedTo": { "type": "string", "maxLength": 256 },
+        "textAlignment": { "type": "string", "enum": ["justify", "left", "center", "right"] },
+        "tableCellAlignment": { "type": "string", "enum": ["auto", "justify", "left", "center", "right"] },
+        "chapterPageBreaks": { "type": "boolean" },
         "isFinding": { "type": "boolean" },
         "potentialLoss": { "type": "number" },
         "syncedToFindingId": { "type": "string", "maxLength": 64 },
@@ -1298,6 +1303,24 @@
         "importedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "category", "status", "structureMode", "docNumber", "year", "titleSubject"]
+    },
+    "EvkinReport": {
+      "title": "EvkinReport",
+      "description": "Comprehensive SPI Performance Evaluation Report (LHP EVKIN SPI) with 2 chapters and 19 appendices (KemenPUPR/BPPSPAM, Kepmendagri 47/1999, FCR, Springate)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "year": { "type": "number" },
+        "periodType": { "type": "string", "enum": ["TAHUNAN", "TRIWULAN", "BULANAN"] },
+        "periodIndex": { "type": "number" },
+        "periodLabel": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Draft", "Review Kepala SPI", "Final / Disahkan"] },
+        "textAlignment": { "type": "string", "enum": ["justify", "left", "center", "right"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "year", "periodType", "periodIndex", "periodLabel", "status"]
     }
   },
   "firestore": {
@@ -1488,6 +1511,10 @@
     "/bpkp_assessments/{assessmentId}": {
       "schema": "BPKPSelfAssessment",
       "description": "Monthly and annual automated BPKP & SPIP Self Assessments synchronized across finance and supervision modules"
+    },
+    "/evkin_reports/{reportId}": {
+      "schema": "EvkinReport",
+      "description": "Comprehensive SPI Performance Evaluation Reports (LHP EVKIN SPI) covering 2 chapters and Appendices 1-19"
     },
     "/fin_monthly_report_uploads/{uploadId}": {
       "schema": "FinanceMonthlyUploadRecord",
