@@ -17,6 +17,7 @@ import { RiskAnnualReportModule } from './components/risk/RiskAnnualReportModule
 import { RCSAModule } from './components/risk/RCSAModule';
 import { EvkinSpiModule } from './components/evkin/EvkinSpiModule';
 import { KPIModule } from './components/kpi/KPIModule';
+import { BalancedScorecardModule } from './components/bsc/BalancedScorecardModule';
 import { RKAModule } from './components/pkpt/RKAModule';
 import { FinanceModule } from './components/finance/FinanceModule';
 import { FinanceStockOpnameModule } from './components/finance/FinanceStockOpnameModule';
@@ -239,6 +240,8 @@ const AppContent: React.FC = () => {
         return <EvkinSpiModule />;
       case 'kpi_management':
         return <KPIModule />;
+      case 'balanced_scorecard':
+        return <BalancedScorecardModule />;
       case 'rka':
         return (
           <RKAModule

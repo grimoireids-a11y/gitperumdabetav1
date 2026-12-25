@@ -75,6 +75,8 @@ export const Navbar: React.FC<NavbarProps> = ({
         return getFeatureTitle('bpkp_assessment', 'Evaluasi Kinerja (LHP EVKIN SPI)');
       case 'kpi_management':
         return getFeatureTitle('kpi_management', 'Sistem Manajemen KPI, Cascading 5 Tingkat & Kamus Kinerja');
+      case 'balanced_scorecard':
+        return getFeatureTitle('balanced_scorecard', 'Balanced Scorecard (BSC) & Peta Strategi Korporat');
       case 'rka':
         return getFeatureTitle('rka', 'Rencana Kerja dan Anggaran (Input Manual RKA)');
       case 'finance':

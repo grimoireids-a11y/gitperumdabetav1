@@ -1321,6 +1321,26 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "year", "periodType", "periodIndex", "periodLabel", "status"]
+    },
+    "BalancedScorecard": {
+      "title": "BalancedScorecard",
+      "description": "Corporate Balanced Scorecard with Vision/Mission, 4 Perspectives, Strategic Objectives with cause-and-effect Strategy Map links, KPI Measures, and Strategic Initiatives",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "year": { "type": "number" },
+        "periodType": { "type": "string", "enum": ["TAHUNAN", "TRIWULAN", "BULANAN"] },
+        "periodValue": { "type": "number" },
+        "periodLabel": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "vision": { "type": "string" },
+        "totalScore": { "type": "number" },
+        "overallPredicate": { "type": "string", "maxLength": 64 },
+        "approvalStatus": { "type": "string", "enum": ["Draft", "Review Direksi / SPI", "Disahkan"] },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "year", "periodType", "periodValue", "periodLabel", "title"]
     }
   },
   "firestore": {
@@ -1515,6 +1535,10 @@
     "/evkin_reports/{reportId}": {
       "schema": "EvkinReport",
       "description": "Comprehensive SPI Performance Evaluation Reports (LHP EVKIN SPI) covering 2 chapters and Appendices 1-19"
+    },
+    "/bsc_scorecards/{docId}": {
+      "schema": "BalancedScorecard",
+      "description": "Corporate Balanced Scorecard (Strategy Map, 4 Perspectives, Strategic Objectives, Measures & Initiatives)"
     },
     "/fin_monthly_report_uploads/{uploadId}": {
       "schema": "FinanceMonthlyUploadRecord",

@@ -8,6 +8,7 @@ export type AppFeatureId =
   | 'rcsa'
   | 'bpkp_assessment'
   | 'kpi_management'
+  | 'balanced_scorecard'
   | 'rka'
   | 'finance'
   | 'stock_opname'
@@ -113,6 +114,13 @@ export const APP_FEATURES: AppFeatureCatalogItem[] = [
     defaultLabel: 'KPI & Cascading Kinerja',
     defaultNavbarTitle: 'Sistem Manajemen KPI, Cascading 5 Tingkat & Kamus Kinerja',
     description: 'Kamus KPI, penurunan 5 tingkat organisasi, realisasi, verifikasi SPI & rencana aksi.',
+  },
+  {
+    id: 'balanced_scorecard',
+    sectionKey: 'perencanaan_risiko',
+    defaultLabel: 'Balanced Scorecard (BSC)',
+    defaultNavbarTitle: 'Balanced Scorecard (BSC) & Peta Strategi Korporat',
+    description: 'Peta strategi 4 perspektif (Keuangan, Pelanggan, Proses Internal, Pembelajaran), indikator kinerja, inisiatif strategis & sinkronisasi lintas modul.',
   },
   {
     id: 'rka',

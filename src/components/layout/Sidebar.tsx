@@ -29,6 +29,7 @@ import {
   Landmark,
   Scale,
   MapPin,
+  Layers,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useAppBranding } from '../../context/AppBrandingContext';
@@ -45,6 +46,7 @@ export type ActiveTab =
   | 'rcsa'
   | 'bpkp_assessment'
   | 'kpi_management'
+  | 'balanced_scorecard'
   | 'rka'
   | 'finance'
   | 'stock_opname'
@@ -158,6 +160,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         { id: 'rcsa', label: 'Penilaian RCSA Unit', icon: ClipboardList },
         { id: 'bpkp_assessment', label: 'Evaluasi Kinerja', icon: Award },
         { id: 'kpi_management', label: 'KPI & Cascading Kinerja', icon: Target },
+        { id: 'balanced_scorecard', label: 'Balanced Scorecard (BSC)', icon: Layers },
         { id: 'rka', label: 'Input RKA Manual', icon: Wallet },
         { id: 'audit_universe', label: 'Audit Universe (Peta Objek)', icon: Compass },
         { id: 'pkpt', label: 'Penyusunan PKPT', icon: CalendarCheck },

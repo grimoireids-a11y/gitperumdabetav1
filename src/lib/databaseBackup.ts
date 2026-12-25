@@ -55,6 +55,11 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'Laporan Hasil Evaluasi Kinerja SPI 2 BAB dan seluruh Lampiran 1 s.d. 19 (PUPR, Kepmendagri 47/1999, FCR, Springate)',
   },
   {
+    key: 'bsc_scorecards',
+    label: 'Balanced Scorecard (Peta Strategi & 4 Perspektif)',
+    description: 'Peta strategi sebab-akibat, sasaran strategis, indikator ukuran BSC, dan inisiatif strategis 4 perspektif',
+  },
+  {
     key: 'rka_items',
     label: 'Input RKA Manual (Pos Induk)',
     description: 'Data Rencana Kerja & Anggaran induk, pagu, realisasi, dan prioritas strategis',
