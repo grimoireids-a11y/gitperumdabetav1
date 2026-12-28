@@ -1354,6 +1354,28 @@
         "updatedBy": { "type": "string", "maxLength": 128 }
       },
       "required": ["id", "year", "updatedAt"]
+    },
+    "EmployeeClarification": {
+      "title": "EmployeeClarification",
+      "description": "End-to-end employee clarification summons (Panggilan I-III), examination Q&A records, witness statements, and official Berita Acara Klarifikasi (BAK)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "year": { "type": "number" },
+        "caseCode": { "type": "string", "maxLength": 64 },
+        "sourceType": { "type": "string", "enum": ["WBS", "AUDIT_REGULER", "AUDIT_INVESTIGATIF", "TEMUAN_5C", "DISIPLIN_SDM", "LAINNYA"] },
+        "subjectEmployeeId": { "type": "string", "maxLength": 64 },
+        "subjectName": { "type": "string", "maxLength": 128 },
+        "subjectNip": { "type": "string", "maxLength": 64 },
+        "subjectPosition": { "type": "string", "maxLength": 128 },
+        "subjectUnitName": { "type": "string", "maxLength": 128 },
+        "topicTitle": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["DRAFT", "PEMANGGILAN_1", "PEMANGGILAN_2", "PEMANGGILAN_3", "PROSES_KLARIFIKASI", "BAK_DRAFT", "BAK_FINAL", "TIDAK_HADIR_FINAL"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "year", "caseCode", "subjectName", "topicTitle", "status"]
     }
   },
   "firestore": {
@@ -1592,6 +1614,10 @@
     "/legal_products/{docId}": {
       "schema": "LegalProductDocument",
       "description": "Peraturan Direktur (Perdir), SK Direktur, and internal corporate legal products accessible by all authenticated users"
+    },
+    "/employee_clarifications/{docId}": {
+      "schema": "EmployeeClarification",
+      "description": "Employee clarification summons letters (Panggilan I-III), Q&A examination records, witness logs, and official Berita Acara Klarifikasi (BAK)"
     }
   }
 }

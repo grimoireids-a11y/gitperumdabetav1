@@ -175,6 +175,11 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'Potongan berkas dokumen/foto bukti permulaan WBS (maks. 2 MB)',
   },
   {
+    key: 'employee_clarifications',
+    label: 'Pemanggilan Karyawan & Berita Acara Klarifikasi (BAK)',
+    description: 'Register pemanggilan klarifikasi I/II/III, tanda terima, tanya-jawab, saksi & dokumen BAK resmi',
+  },
+  {
     key: 'regulations',
     label: 'Basis Data Peraturan & Hukum',
     description: 'Inventaris produk hukum, SOP, dan hasil review klausul kepatuhan',

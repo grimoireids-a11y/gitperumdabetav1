@@ -26,6 +26,7 @@ export type AppFeatureId =
   | 'follow_ups'
   | 'wbs_management'
   | 'investigations'
+  | 'employee_clarifications'
   | 'sop_management'
   | 'legal_products'
   | 'regulations'
@@ -247,6 +248,14 @@ export const APP_FEATURES: AppFeatureCatalogItem[] = [
     defaultLabel: 'Audit Investigatif & Fraud',
     defaultNavbarTitle: 'Audit Investigatif & Penanganan Indikasi Fraud',
     description: 'Penanganan khusus kasus indikasi kecurangan dan audit tujuan tertentu.',
+  },
+  {
+    id: 'employee_clarifications',
+    sectionKey: 'investigasi_regulasi',
+    defaultLabel: 'Pemanggilan & BAK Klarifikasi',
+    defaultNavbarTitle: 'Pemanggilan Karyawan & Berita Acara Klarifikasi (BAK)',
+    description:
+      'Pemanggilan karyawan (Tahap I–III), pencatatan tanya-jawab & saksi, hingga penerbitan Berita Acara Klarifikasi (BAK) resmi.',
   },
   {
     id: 'sop_management',

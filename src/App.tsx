@@ -35,6 +35,7 @@ import { FollowUpModule } from './components/findings/FollowUpModule';
 import { EmployeeAttendanceModule } from './components/hr/EmployeeAttendanceModule';
 import { InvestigationModule } from './components/investigation/InvestigationModule';
 import { WBSModule } from './components/wbs/WBSModule';
+import { ClarificationModule } from './components/clarification/ClarificationModule';
 import { SOPManagementModule } from './components/sop/SOPManagementModule';
 import { LegalProductsModule } from './components/legal/LegalProductsModule';
 import { RegulationModule } from './components/compliance/RegulationModule';
@@ -109,7 +110,7 @@ const AppContent: React.FC = () => {
 
   const getFirstAccessibleTab = React.useCallback((): ActiveTab => {
     const preferredOrder: ActiveTab[] = isEmployeeOnly
-      ? ['employee_attendance', 'my_findings', 'sop_management', 'legal_products']
+      ? ['employee_attendance', 'my_findings', 'employee_clarifications', 'sop_management', 'legal_products']
       : isExternalAuditor
       ? ['findings', 'follow_ups', 'sop_management', 'legal_products']
       : ['dashboard', 'rka', 'risk_register', 'kpi_management', 'follow_ups', 'sop_management', 'legal_products'];
@@ -359,6 +360,8 @@ const AppContent: React.FC = () => {
             onOpenAiAssistantWithContext={isFullAccess ? handleOpenAiWithContext : undefined}
           />
         );
+      case 'employee_clarifications':
+        return <ClarificationModule />;
       case 'sop_management':
         return <SOPManagementModule />;
       case 'legal_products':

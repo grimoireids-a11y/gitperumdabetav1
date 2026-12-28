@@ -30,6 +30,7 @@ import {
   Scale,
   MapPin,
   Layers,
+  FileSignature,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useAppBranding } from '../../context/AppBrandingContext';
@@ -64,6 +65,7 @@ export type ActiveTab =
   | 'follow_ups'
   | 'wbs_management'
   | 'investigations'
+  | 'employee_clarifications'
   | 'sop_management'
   | 'legal_products'
   | 'regulations'
@@ -209,6 +211,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       items: [
         { id: 'wbs_management', label: 'Manajemen WBS (Whistleblowing)', icon: ShieldAlert },
         { id: 'investigations', label: 'Audit Investigatif & Fraud', icon: Lock },
+        { id: 'employee_clarifications', label: 'Pemanggilan & BAK Klarifikasi', icon: FileSignature },
         { id: 'sop_management', label: 'SOP PermenPAN-RB 35/2012', icon: FileText },
         { id: 'legal_products', label: 'Produk Hukum (Perdir & SK)', icon: Scale },
         { id: 'regulations', label: 'Review Produk Hukum', icon: BookOpen },
