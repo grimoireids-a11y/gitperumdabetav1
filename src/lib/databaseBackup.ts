@@ -60,6 +60,11 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'Peta strategi sebab-akibat, sasaran strategis, indikator ukuran BSC, dan inisiatif strategis 4 perspektif',
   },
   {
+    key: 'swot_analyses',
+    label: 'Analisa SWOT Lintas Aspek (Dashboard)',
+    description: 'Faktor manual, penyesuaian bobot/rating IFAS-EFAS, dan catatan eksekutif analisa SWOT tahunan',
+  },
+  {
     key: 'rka_items',
     label: 'Input RKA Manual (Pos Induk)',
     description: 'Data Rencana Kerja & Anggaran induk, pagu, realisasi, dan prioritas strategis',

@@ -1341,6 +1341,19 @@
         "updatedBy": { "type": "string", "maxLength": 128 }
       },
       "required": ["id", "year", "periodType", "periodValue", "periodLabel", "title"]
+    },
+    "SwotAnalysis": {
+      "title": "SwotAnalysis",
+      "description": "Annual multi-aspect SWOT analysis custom factors, IFAS/EFAS weight and rating overrides, and executive notes",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "year": { "type": "number" },
+        "executiveNotes": { "type": "string", "maxLength": 4000 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "year", "updatedAt"]
     }
   },
   "firestore": {
@@ -1539,6 +1552,10 @@
     "/bsc_scorecards/{docId}": {
       "schema": "BalancedScorecard",
       "description": "Corporate Balanced Scorecard (Strategy Map, 4 Perspectives, Strategic Objectives, Measures & Initiatives)"
+    },
+    "/swot_analyses/{docId}": {
+      "schema": "SwotAnalysis",
+      "description": "Annual multi-aspect Dashboard SWOT analysis custom factors, IFAS/EFAS overrides, and executive notes"
     },
     "/fin_monthly_report_uploads/{uploadId}": {
       "schema": "FinanceMonthlyUploadRecord",

@@ -101,6 +101,10 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
+    match /swot_analyses/{docId} {
+      allow read, write: if true;
+    }
+
     match /risk_profiles/{profileId} {
       allow read, write: if true;
     }

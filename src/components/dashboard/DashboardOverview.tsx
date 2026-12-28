@@ -24,6 +24,7 @@ import {
   Building2,
   ExternalLink,
   BookOpen,
+  Compass,
 } from 'lucide-react';
 import { db } from '../../lib/firebase';
 import { useAuth } from '../../context/AuthContext';
@@ -31,6 +32,7 @@ import { useAppBranding } from '../../context/AppBrandingContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
 import { PKPT, Finding, Recommendation, RiskRegister, Unit, AuditAssignment } from '../../types/audit';
 import { RiskRegisterManualBookModal } from '../risk/RiskRegisterManualBookModal';
+import { DashboardSwotSection } from './DashboardSwotSection';
 
 interface DashboardOverviewProps {
   onNavigateTo: (tab: any) => void;
@@ -710,6 +712,21 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
           )}
         </div>
 
+        {/* Analisa SWOT Terpadu Lintas 11 Aspek (Read-Only untuk Pimpinan/Unit) */}
+        <DashboardSwotSection
+          selectedYear={selectedYear}
+          selectedUnit={selectedUnit}
+          unitsList={unitsList}
+          pkptList={pkptList}
+          findingsList={findingsList}
+          recommendationsList={recommendationsList}
+          risksList={risksList}
+          assignmentsList={assignmentsList}
+          onNavigateTo={onNavigateTo}
+          canEdit={false}
+          actorName={userProfile?.displayName || 'Pengguna Dashboard'}
+        />
+
         {/* Governance / Access Policy Notice */}
         <div className="p-4 bg-emerald-50/60 rounded-xl border border-emerald-200 text-xs text-emerald-900 flex items-start gap-3">
           <Info className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
@@ -813,6 +830,20 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
           >
             <Award className="w-3.5 h-3.5 text-emerald-800" />
             <span>{getFeatureLabel('bpkp_assessment', 'Evaluasi Kinerja')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              document
+                .getElementById('dashboard-swot-section')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-700 hover:text-emerald-900 bg-white hover:bg-emerald-50 border border-slate-300 hover:border-emerald-300 rounded-lg shadow-2xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            title="Lompat ke bagian Analisa SWOT Terpadu Lintas 11 Aspek"
+          >
+            <Compass className="w-3.5 h-3.5 text-emerald-700" />
+            <span>Analisa SWOT</span>
           </button>
 
           <button
@@ -1229,6 +1260,21 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Analisa SWOT Terpadu Lintas 11 Aspek */}
+      <DashboardSwotSection
+        selectedYear={selectedYear}
+        selectedUnit={selectedUnit}
+        unitsList={unitsList}
+        pkptList={pkptList}
+        findingsList={findingsList}
+        recommendationsList={recommendationsList}
+        risksList={risksList}
+        assignmentsList={assignmentsList}
+        onNavigateTo={onNavigateTo}
+        canEdit={isFullAccess}
+        actorName={userProfile?.displayName || 'Kepala SPI'}
+      />
 
       {/* Agenda Terdekat & Temuan Butuh Perhatian */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
