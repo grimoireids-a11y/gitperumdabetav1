@@ -2813,6 +2813,19 @@ export const ClarificationModule: React.FC<ClarificationModuleProps> = ({
                     <div><strong>Tempat:</strong> {activeSummon.location}</div>
                     <div><strong>Agenda:</strong> {activeSummon.agendaSummary || activeCase.allegationSummary || activeCase.topicTitle}</div>
                   </div>
+                  <div className="mt-6 flex justify-end text-xs">
+                    <div className="w-64 text-center">
+                      <div>Lubuk Sikaping, {formatIndonesianDate(activeSummon.letterDate)}</div>
+                      <div className="mt-0.5 font-bold">
+                        {activeCase.signatoryHeadPosition || 'Kepala Satuan Pengawasan Intern'}
+                      </div>
+                      <div className="h-16" aria-label="Ruang Tanda Tangan Manual" />
+                      <div className="font-bold underline">
+                        {activeCase.signatoryHeadName || 'Kepala Satuan Pengawasan Intern'}
+                      </div>
+                      <div>NIP. {activeCase.signatoryHeadNip || '-'}</div>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}

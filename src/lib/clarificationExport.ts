@@ -333,9 +333,6 @@ export function buildSummonLetterHtml(
   const headName = headSignatory?.name || item.signatoryHeadName || 'Kepala Satuan Pengawasan Intern';
   const headNip = headSignatory?.nip || item.signatoryHeadNip || '-';
   const headPos = headSignatory?.position || item.signatoryHeadPosition || 'Kepala Satuan Pengawasan Intern';
-  const sigImgHtml = headSignatory?.digitalSignatureUrl
-    ? `<img src="${escapeHtml(headSignatory.digitalSignatureUrl)}" class="sig-img" alt="TTD" />`
-    : '';
 
   const basesHtml =
     item.legalBases.length > 0
@@ -589,7 +586,7 @@ export function buildSummonLetterHtml(
         <td style="width:48%;">
           <div>${escapeHtml(city)}, ${escapeHtml(letterDateFormatted)}</div>
           <div style="font-weight:700;margin-top:2px;">${escapeHtml(headPos)}</div>
-          <div class="sig-space">${sigImgHtml}</div>
+          <div class="sig-space" style="height:76px;">&nbsp;</div>
           <div style="font-weight:700;text-decoration:underline;">${escapeHtml(headName)}</div>
           <div style="font-size:10pt;">NIP. ${escapeHtml(headNip)}</div>
         </td>
