@@ -269,6 +269,20 @@ export const InvestigationModule: React.FC<InvestigationModuleProps> = ({
                   <p>
                     <span className="font-semibold text-slate-900">Dugaan Modus:</span> {c.suspectedModus}
                   </p>
+                  {c.assignmentNumber && (
+                    <p>
+                      <span className="font-semibold text-slate-900">Dasar Surat Tugas (SPT):</span>{' '}
+                      <span className="font-mono font-semibold text-sky-800">{c.assignmentNumber}</span>
+                      {c.assignmentDate ? ` (${c.assignmentDate})` : ''}
+                    </p>
+                  )}
+                  {c.bakNumber && (
+                    <p>
+                      <span className="font-semibold text-slate-900">Berbasis BAK:</span>{' '}
+                      <span className="font-mono font-semibold text-emerald-800">{c.bakNumber}</span>
+                      {c.subjectName ? ` — ${c.subjectName}${c.subjectPosition ? ` (${c.subjectPosition})` : ''}` : ''}
+                    </p>
+                  )}
                   {c.estimatedLoss > 0 && (
                     <p className="font-bold text-rose-700">
                       Indikasi Nilai Kerugian: Rp {c.estimatedLoss.toLocaleString('id-ID')}
@@ -618,6 +632,13 @@ export const InvestigationModule: React.FC<InvestigationModuleProps> = ({
                 <div>
                   <p><span className="text-slate-500">Judul Masalah:</span> <strong>{activeCaseForPrint.title}</strong></p>
                   <p><span className="text-slate-500">Sumber Informasi:</span> <strong>{activeCaseForPrint.source}</strong></p>
+                  {activeCaseForPrint.assignmentNumber && (
+                    <p>
+                      <span className="text-slate-500">Dasar Surat Tugas (SPT):</span>{' '}
+                      <strong className="font-mono">{activeCaseForPrint.assignmentNumber}</strong>
+                      {activeCaseForPrint.assignmentDate ? ` (${activeCaseForPrint.assignmentDate})` : ''}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <p><span className="text-slate-500">Klasifikasi Risiko:</span> <strong className="text-rose-700">{activeCaseForPrint.riskLevel}</strong></p>
@@ -627,6 +648,13 @@ export const InvestigationModule: React.FC<InvestigationModuleProps> = ({
                       Rp {activeCaseForPrint.estimatedLoss.toLocaleString('id-ID')}
                     </strong>
                   </p>
+                  {activeCaseForPrint.bakNumber && (
+                    <p>
+                      <span className="text-slate-500">Berbasis BAK:</span>{' '}
+                      <strong className="font-mono">{activeCaseForPrint.bakNumber}</strong>
+                      {activeCaseForPrint.subjectName ? ` (${activeCaseForPrint.subjectName})` : ''}
+                    </p>
+                  )}
                 </div>
               </div>
 

@@ -361,7 +361,13 @@ const AppContent: React.FC = () => {
           />
         );
       case 'employee_clarifications':
-        return <ClarificationModule />;
+        return (
+          <ClarificationModule
+            onNavigateToInvestigations={
+              canAccessTab('investigations') ? () => setActiveTab('investigations') : undefined
+            }
+          />
+        );
       case 'sop_management':
         return <SOPManagementModule />;
       case 'legal_products':

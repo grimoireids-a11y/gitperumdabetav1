@@ -65,6 +65,9 @@ export interface ClarificationSummonRecord {
   receivedBy?: string;
   attendanceStatus: SummonAttendanceStatus;
   attendanceNote?: string;
+  previousSummonRefs?: string[];
+  escalationReason?: string;
+  isFinalSummon?: boolean;
   createdAt: string;
 }
 
@@ -138,6 +141,16 @@ export interface ClarificationCase {
   sourceRefId?: string;
   sourceRefNumber?: string; // e.g. WBS-2026-165638 / ST-WBS/001/SPI/2026
   sourceRefTitle?: string;
+  // Keterkaitan langsung dengan Surat Perintah Tugas (SPT)
+  assignmentId?: string;
+  assignmentSource?: 'AUDIT_ASSIGNMENT' | 'WBS_ASSIGNMENT' | 'MANUAL';
+  assignmentNumber?: string;
+  assignmentDate?: string;
+  assignmentTitle?: string;
+  assignmentSupervisor?: string;
+  assignmentTeamLeader?: string;
+  assignmentTeamMembers?: string;
+  // Identitas Karyawan yang Dipanggil / Diklarifikasi
   subjectEmployeeId?: string;
   subjectUserUid?: string;
   subjectName: string;
@@ -158,6 +171,14 @@ export interface ClarificationCase {
   signatoryHeadPosition: string;
   summons: ClarificationSummonRecord[];
   bak: ClarificationBakData;
+  // Tautan Konversi Hasil BAK menjadi Laporan Hasil Investigasi (LHI)
+  linkedInvestigationId?: string;
+  linkedInvestigationNumber?: string;
+  linkedInvestigationStatus?: string;
+  promotedToInvestigationAt?: string;
+  promotedToInvestigationBy?: string;
+  investigationEstimatedLoss?: number;
+  investigationRiskLevel?: 'Sedang' | 'Tinggi' | 'Kritis';
   status: ClarificationStatus;
   ccRecipients: string[]; // Tembusan surat pemanggilan
   createdBy: string;

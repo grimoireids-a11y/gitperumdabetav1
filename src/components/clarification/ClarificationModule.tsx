@@ -18,7 +18,9 @@ import {
   CheckCircle2,
   ClipboardList,
   Download,
+  ExternalLink,
   Eye,
+  FileBadge,
   FileCheck2,
   FileSignature,
   FileSpreadsheet,
@@ -26,8 +28,11 @@ import {
   Mail,
   Plus,
   Printer,
+  RefreshCw,
   Save,
+  Scale,
   Search,
+  ShieldAlert,
   ShieldCheck,
   Trash2,
   UserCheck,
@@ -45,6 +50,7 @@ import type {
   Investigation,
   OfficialSignatory,
   Unit,
+  WBSAssignment,
   WBSReport,
 } from '../../types/audit';
 import type { Employee } from '../../types/hr';
@@ -69,6 +75,7 @@ import {
 } from '../../types/clarification';
 import {
   exportBakDocumentWord,
+  exportBakInvestigationReportWord,
   exportClarificationRegisterExcel,
   exportSummonLetterWord,
   formatIndonesianDate,
@@ -76,6 +83,7 @@ import {
   formatLegalSpelledDate,
   getStageRoman,
   printBakDocumentPdf,
+  printBakInvestigationReportPdf,
   printSummonLetterPdf,
 } from '../../lib/clarificationExport';
 
@@ -171,7 +179,13 @@ function statusBadgeClass(tone: 'slate' | 'amber' | 'sky' | 'emerald' | 'rose'):
   }
 }
 
-export const ClarificationModule: React.FC = () => {
+interface ClarificationModuleProps {
+  onNavigateToInvestigations?: () => void;
+}
+
+export const ClarificationModule: React.FC<ClarificationModuleProps> = ({
+  onNavigateToInvestigations,
+}) => {
   const { userProfile } = useAuth();
   const { activeYear } = useFiscalYear();
   const { canEditFeature } = useRolePermissions();
@@ -190,6 +204,7 @@ export const ClarificationModule: React.FC = () => {
   const [signatories, setSignatories] = useState<OfficialSignatory[]>([]);
   const [wbsReports, setWbsReports] = useState<WBSReport[]>([]);
   const [assignments, setAssignments] = useState<AuditAssignment[]>([]);
+  const [wbsAssignments, setWbsAssignments] = useState<WBSAssignment[]>([]);
   const [findings, setFindings] = useState<Finding[]>([]);
   const [investigations, setInvestigations] = useState<Investigation[]>([]);
 
@@ -207,6 +222,33 @@ export const ClarificationModule: React.FC = () => {
   const [showSummonPreview, setShowSummonPreview] = useState(false);
   const [showBakPreview, setShowBakPreview] = useState(true);
   const [saving, setSaving] = useState(false);
+
+  // Convert BAK to Investigation Report (LHI/LHAI) modal state
+  const [showPromoteModal, setShowPromoteModal] = useState(false);
+  const [promoting, setPromoting] = useState(false);
+  const [promoteForm, setPromoteForm] = useState<{
+    caseNumber: string;
+    title: string;
+    estimatedLoss: number;
+    riskLevel: Investigation['riskLevel'];
+    status: Investigation['status'];
+    suspectedModus: string;
+    chronology: string;
+    initialAnalysis: string;
+    decision: string;
+    leadInvestigator: string;
+  }>({
+    caseNumber: '',
+    title: '',
+    estimatedLoss: 0,
+    riskLevel: 'Tinggi',
+    status: 'Audit Investigatif',
+    suspectedModus: '',
+    chronology: '',
+    initialAnalysis: '',
+    decision: '',
+    leadInvestigator: '',
+  });
 
   // Inline toast & confirmation modal (zero browser alert/confirm)
   const [toast, setToast] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
@@ -252,11 +294,12 @@ export const ClarificationModule: React.FC = () => {
 
         if (isEmployeePortal) return;
 
-        const [empSnap, unitSnap, wbsSnap, assignSnap, findSnap, invSnap] = await Promise.all([
+        const [empSnap, unitSnap, wbsSnap, assignSnap, wbsAssignSnap, findSnap, invSnap] = await Promise.all([
           getDocs(query(collection(db, 'hr_employees'), limit(300))),
           getDocs(query(collection(db, 'units'), limit(100))),
           getDocs(query(collection(db, 'wbs_reports'), limit(150))),
           getDocs(query(collection(db, 'audit_assignments'), limit(150))),
+          getDocs(query(collection(db, 'wbs_assignments'), limit(150))),
           getDocs(query(collection(db, 'findings'), limit(150))),
           getDocs(query(collection(db, 'investigations'), limit(150))),
         ]);
@@ -270,6 +313,7 @@ export const ClarificationModule: React.FC = () => {
         setUnits(unitSnap.docs.map((d) => ({ ...(d.data() as Unit), id: d.id })));
         setWbsReports(wbsSnap.docs.map((d) => ({ ...(d.data() as WBSReport), id: d.id })));
         setAssignments(assignSnap.docs.map((d) => ({ ...(d.data() as AuditAssignment), id: d.id })));
+        setWbsAssignments(wbsAssignSnap.docs.map((d) => ({ ...(d.data() as WBSAssignment), id: d.id })));
         setFindings(findSnap.docs.map((d) => ({ ...(d.data() as Finding), id: d.id })));
         setInvestigations(invSnap.docs.map((d) => ({ ...(d.data() as Investigation), id: d.id })));
       } catch (err) {
@@ -334,6 +378,8 @@ export const ClarificationModule: React.FC = () => {
         (c.subjectUnitName || '').toLowerCase().includes(q) ||
         (c.topicTitle || '').toLowerCase().includes(q) ||
         (c.sourceRefNumber || '').toLowerCase().includes(q) ||
+        (c.assignmentNumber || '').toLowerCase().includes(q) ||
+        (c.linkedInvestigationNumber || '').toLowerCase().includes(q) ||
         (c.bak?.bakNumber || '').toLowerCase().includes(q)
       );
     });
@@ -404,6 +450,14 @@ export const ClarificationModule: React.FC = () => {
       sourceRefId: '',
       sourceRefNumber: '',
       sourceRefTitle: '',
+      assignmentSource: 'MANUAL',
+      assignmentId: '',
+      assignmentNumber: '',
+      assignmentDate: '',
+      assignmentTitle: '',
+      assignmentSupervisor: '',
+      assignmentTeamLeader: '',
+      assignmentTeamMembers: '',
       subjectEmployeeId: '',
       subjectUserUid: '',
       subjectName: '',
@@ -573,7 +627,7 @@ export const ClarificationModule: React.FC = () => {
     setEmployeeSearch('');
   };
 
-  // Pick cross-module reference
+  // Pick cross-module reference (and auto-link matching Surat Perintah Tugas)
   const handleSelectCrossModuleRef = (refId: string) => {
     if (!activeCase) return;
     if (!refId) {
@@ -584,6 +638,9 @@ export const ClarificationModule: React.FC = () => {
     if (activeCase.sourceType === 'WBS') {
       const w = wbsReports.find((x) => x.id === refId);
       if (w) {
+        const matchedWbsAssign = wbsAssignments.find(
+          (wa) => wa.id === w.linkedAssignmentId || wa.wbsReportId === w.id || wa.ticketNumber === w.ticketNumber
+        );
         patchCase({
           sourceRefId: w.id,
           sourceRefNumber: w.ticketNumber,
@@ -591,6 +648,23 @@ export const ClarificationModule: React.FC = () => {
           topicTitle: activeCase.topicTitle || w.title,
           allegationSummary: activeCase.allegationSummary || w.chronology || '',
           subjectUnitName: activeCase.subjectUnitName || w.reportedUnitName || '',
+          ...(matchedWbsAssign
+            ? {
+                assignmentSource: 'WBS_ASSIGNMENT' as const,
+                assignmentId: matchedWbsAssign.id,
+                assignmentNumber: matchedWbsAssign.letterNumber,
+                assignmentDate: matchedWbsAssign.letterDate || matchedWbsAssign.startDate || '',
+                assignmentTitle: matchedWbsAssign.assignmentTitle,
+                assignmentSupervisor: matchedWbsAssign.supervisor || '',
+                assignmentTeamLeader: matchedWbsAssign.teamLeader || '',
+                assignmentTeamMembers: matchedWbsAssign.teamMembers || '',
+              }
+            : w.linkedAssignmentNumber
+            ? {
+                assignmentSource: 'MANUAL' as const,
+                assignmentNumber: w.linkedAssignmentNumber,
+              }
+            : {}),
         });
       }
     } else if (activeCase.sourceType === 'AUDIT_REGULER') {
@@ -602,11 +676,20 @@ export const ClarificationModule: React.FC = () => {
           sourceRefTitle: a.objectName,
           topicTitle: activeCase.topicTitle || `Klarifikasi Audit: ${a.objectName}`,
           subjectUnitName: activeCase.subjectUnitName || a.unitName || '',
+          assignmentSource: 'AUDIT_ASSIGNMENT',
+          assignmentId: a.id,
+          assignmentNumber: a.letterNumber,
+          assignmentDate: a.letterDate || a.startDate || '',
+          assignmentTitle: a.objectName,
+          assignmentSupervisor: a.supervisor || '',
+          assignmentTeamLeader: a.teamLeader || '',
+          assignmentTeamMembers: a.teamMembers || '',
         });
       }
     } else if (activeCase.sourceType === 'TEMUAN_5C') {
       const f = findings.find((x) => x.id === refId);
       if (f) {
+        const matchedAssign = assignments.find((a) => a.id === f.assignmentId);
         patchCase({
           sourceRefId: f.id,
           sourceRefNumber: f.findingNumber,
@@ -614,6 +697,18 @@ export const ClarificationModule: React.FC = () => {
           topicTitle: activeCase.topicTitle || f.title,
           allegationSummary: activeCase.allegationSummary || f.condition || '',
           subjectUnitName: activeCase.subjectUnitName || f.unitName || '',
+          ...(matchedAssign
+            ? {
+                assignmentSource: 'AUDIT_ASSIGNMENT' as const,
+                assignmentId: matchedAssign.id,
+                assignmentNumber: matchedAssign.letterNumber,
+                assignmentDate: matchedAssign.letterDate || matchedAssign.startDate || '',
+                assignmentTitle: matchedAssign.objectName,
+                assignmentSupervisor: matchedAssign.supervisor || '',
+                assignmentTeamLeader: matchedAssign.teamLeader || '',
+                assignmentTeamMembers: matchedAssign.teamMembers || '',
+              }
+            : {}),
         });
       }
     } else if (activeCase.sourceType === 'AUDIT_INVESTIGATIF') {
@@ -626,9 +721,142 @@ export const ClarificationModule: React.FC = () => {
           topicTitle: activeCase.topicTitle || inv.title,
           allegationSummary: activeCase.allegationSummary || inv.chronology || inv.suspectedModus || '',
           subjectUnitName: activeCase.subjectUnitName || inv.unitName || '',
+          ...(inv.assignmentNumber
+            ? {
+                assignmentSource: 'MANUAL' as const,
+                assignmentNumber: inv.assignmentNumber,
+                assignmentDate: inv.assignmentDate || '',
+              }
+            : {}),
         });
       }
     }
+  };
+
+  // Select Surat Perintah Tugas (SPT) explicitly from Audit Reguler / WBS / Manual
+  const handleSelectAssignment = (
+    source: 'AUDIT_ASSIGNMENT' | 'WBS_ASSIGNMENT' | 'MANUAL',
+    assignmentId: string
+  ) => {
+    if (!activeCase) return;
+    if (source === 'MANUAL' || !assignmentId) {
+      patchCase({
+        assignmentSource: source,
+        assignmentId: '',
+        ...(source !== 'MANUAL'
+          ? {
+              assignmentNumber: '',
+              assignmentDate: '',
+              assignmentTitle: '',
+              assignmentSupervisor: '',
+              assignmentTeamLeader: '',
+              assignmentTeamMembers: '',
+            }
+          : {}),
+      });
+      return;
+    }
+
+    if (source === 'AUDIT_ASSIGNMENT') {
+      const a = assignments.find((x) => x.id === assignmentId);
+      if (a) {
+        patchCase({
+          assignmentSource: 'AUDIT_ASSIGNMENT',
+          assignmentId: a.id,
+          assignmentNumber: a.letterNumber,
+          assignmentDate: a.letterDate || a.startDate || '',
+          assignmentTitle: a.objectName,
+          assignmentSupervisor: a.supervisor || '',
+          assignmentTeamLeader: a.teamLeader || '',
+          assignmentTeamMembers: a.teamMembers || '',
+          subjectUnitName: activeCase.subjectUnitName || a.unitName || '',
+        });
+      }
+    } else if (source === 'WBS_ASSIGNMENT') {
+      const wa = wbsAssignments.find((x) => x.id === assignmentId);
+      if (wa) {
+        patchCase({
+          assignmentSource: 'WBS_ASSIGNMENT',
+          assignmentId: wa.id,
+          assignmentNumber: wa.letterNumber,
+          assignmentDate: wa.letterDate || wa.startDate || '',
+          assignmentTitle: wa.assignmentTitle,
+          assignmentSupervisor: wa.supervisor || '',
+          assignmentTeamLeader: wa.teamLeader || '',
+          assignmentTeamMembers: wa.teamMembers || '',
+          subjectUnitName: activeCase.subjectUnitName || wa.unitName || '',
+        });
+      }
+    }
+  };
+
+  // Sync Tim Pemeriksa & Dasar Hukum from linked SPT
+  const handleSyncTeamAndLegalFromAssignment = () => {
+    if (!activeCase) return;
+    if (!activeCase.assignmentNumber?.trim()) {
+      showNotice('error', 'Pilih atau isi Nomor Surat Perintah Tugas (SPT) terlebih dahulu.');
+      return;
+    }
+
+    const sptLabel = `Surat Perintah Tugas (SPT) Nomor ${activeCase.assignmentNumber.trim()}${
+      activeCase.assignmentDate ? ` tanggal ${formatIndonesianDate(activeCase.assignmentDate)}` : ''
+    }${activeCase.assignmentTitle ? ` tentang ${activeCase.assignmentTitle}` : ''}.`;
+
+    const existingBases = activeCase.legalBases.filter(
+      (b) => !b.toLowerCase().includes(activeCase.assignmentNumber!.trim().toLowerCase())
+    );
+    const nextLegalBases = [...existingBases, sptLabel];
+
+    const findEmpNip = (name: string): { nip: string; position: string } => {
+      const lower = name.trim().toLowerCase();
+      const match = employees.find((e) => (e.fullName || '').trim().toLowerCase() === lower);
+      return { nip: match?.nip || '-', position: match?.position || 'Auditor Intern SPI' };
+    };
+
+    const syncedExaminers: ClarificationExaminer[] = [];
+    const seenNames = new Set<string>();
+    const pushExaminer = (rawName: string, roleInTeam: ClarificationExaminer['roleInTeam'], defaultPos: string) => {
+      const clean = rawName.trim();
+      if (!clean || clean === '-' || clean.toLowerCase() === 'tidak ada') return;
+      const key = clean.toLowerCase();
+      if (seenNames.has(key)) return;
+      seenNames.add(key);
+      const empInfo = findEmpNip(clean);
+      syncedExaminers.push({
+        id: `ex_spt_${Date.now()}_${syncedExaminers.length + 1}`,
+        name: clean,
+        nip: empInfo.nip,
+        position: empInfo.position || defaultPos,
+        roleInTeam,
+      });
+    };
+
+    if (activeCase.assignmentSupervisor) {
+      pushExaminer(activeCase.assignmentSupervisor, 'Pengendali Mutu', 'Pengendali Mutu SPI');
+    }
+    if (activeCase.assignmentTeamLeader) {
+      pushExaminer(activeCase.assignmentTeamLeader, 'Ketua Tim Pemeriksa', 'Ketua Tim Pemeriksa SPI');
+    }
+    if (activeCase.assignmentTeamMembers) {
+      activeCase.assignmentTeamMembers
+        .split(/[,;\n]+/)
+        .map((m) => m.trim())
+        .filter(Boolean)
+        .forEach((memberName) => {
+          pushExaminer(memberName, 'Anggota Pemeriksa', 'Auditor Intern SPI');
+        });
+    }
+
+    patchCase({
+      legalBases: nextLegalBases,
+      ...(syncedExaminers.length > 0 ? { examiners: syncedExaminers } : {}),
+    });
+    showNotice(
+      'success',
+      syncedExaminers.length > 0
+        ? `SPT & ${syncedExaminers.length} personil Tim Pemeriksa berhasil disinkronkan ke berkas BAK.`
+        : 'Dasar Surat Perintah Tugas berhasil ditambahkan ke Dasar Hukum BAK.'
+    );
   };
 
   // Issue / Update current summon status and save
@@ -667,30 +895,76 @@ export const ClarificationModule: React.FC = () => {
     );
   };
 
-  // Escalate to Panggilan II or III
-  const handleEscalateSummon = async (nextStage: 2 | 3) => {
-    if (!activeCase) return;
-    if (activeCase.summons.some((s) => s.stage === nextStage)) {
+  // Escalate to Panggilan II or Panggilan III (Terakhir) — works from both Step 2 and Register
+  const handleEscalateSummon = async (nextStage: 2 | 3, targetCase?: ClarificationCase) => {
+    const baseCase: ClarificationCase | null = targetCase
+      ? JSON.parse(JSON.stringify(targetCase))
+      : activeCase;
+    if (!baseCase) return;
+
+    if (nextStage === 3 && !baseCase.summons.some((s) => s.stage === 2)) {
+      showNotice('error', 'Terbitkan Pemanggilan II (Kedua) terlebih dahulu sebelum menerbitkan Pemanggilan Terakhir.');
+      return;
+    }
+
+    if (baseCase.summons.some((s) => s.stage === nextStage)) {
+      setActiveCase(baseCase);
+      setWorkspaceStep('pemanggilan');
       setActiveSummonStage(nextStage);
       return;
     }
-    const prevSummon = activeCase.summons[activeCase.summons.length - 1];
-    const seqMatch = /-(\d{3})$/.exec(activeCase.caseCode);
+
+    // Ensure prior stage records non-attendance if still pending when escalating
+    const updatedPriorSummons = baseCase.summons.map((s) => {
+      if (
+        s.stage === nextStage - 1 &&
+        (s.attendanceStatus === 'Menunggu Jadwal' || s.attendanceStatus === 'Diterima Karyawan')
+      ) {
+        return {
+          ...s,
+          attendanceStatus: 'Tidak Hadir (Tanpa Keterangan)' as SummonAttendanceStatus,
+          attendanceNote:
+            s.attendanceNote ||
+            `Dieskalasi ke Pemanggilan ${nextStage === 2 ? 'II (Kedua)' : 'III (Terakhir)'} karena belum memenuhi panggilan.`,
+        };
+      }
+      return s;
+    });
+
+    const prevSummon = updatedPriorSummons[updatedPriorSummons.length - 1];
+    const previousSummonRefs = updatedPriorSummons
+      .filter((s) => s.stage < nextStage)
+      .map(
+        (s) =>
+          `Panggilan ${s.stage === 1 ? 'I' : 'II'} No. ${s.letterNumber} tgl ${formatIndonesianDate(
+            s.letterDate
+          )} (Jadwal: ${formatIndonesianDate(s.scheduledDate)} — Status: ${s.attendanceStatus})`
+      );
+
+    const seqMatch = /-(\d{3})$/.exec(baseCase.caseCode);
     const seqStr = seqMatch ? seqMatch[1] : '001';
     const roman = nextStage === 2 ? 'II' : 'III';
     const today = todayIso();
+    const defaultReason =
+      nextStage === 2
+        ? `Karyawan tidak memenuhi jadwal Pemanggilan I (${prevSummon?.attendanceStatus || 'Tidak Hadir'}), sehingga diterbitkan Pemanggilan II.`
+        : `Karyawan tidak memenuhi Pemanggilan I dan Pemanggilan II (${prevSummon?.attendanceStatus || 'Tidak Hadir'}), sehingga diterbitkan Pemanggilan III (Terakhir/Final).`;
+
     const newRecord: ClarificationSummonRecord = {
       id: `sum_${Date.now()}_${nextStage}`,
       stage: nextStage,
-      letterNumber: `${seqStr}/SP-KLAR-${roman}/SPI/${activeCase.year}`,
+      letterNumber: `${seqStr}/SP-KLAR-${roman}/SPI/${baseCase.year}`,
       letterDate: today,
-      sifat: 'RAHASIA — PRIBADI',
+      sifat: nextStage === 3 ? 'SANGAT PENTING — RAHASIA — TERAKHIR' : 'PENTING — RAHASIA — PRIBADI',
       lampiran: '-',
-      perihal: `Pemanggilan Klarifikasi ${getStageRoman(nextStage)}`,
+      perihal:
+        nextStage === 2
+          ? 'Pemanggilan Klarifikasi II (Kedua)'
+          : 'Pemanggilan Klarifikasi III (Terakhir / Final)',
       scheduledDate: addDaysIso(today, 2),
       scheduledTime: prevSummon?.scheduledTime || '09:00 WIB',
       location: prevSummon?.location || 'Ruang Rapat Satuan Pengawasan Intern (SPI) Kantor Pusat',
-      agendaSummary: prevSummon?.agendaSummary || activeCase.allegationSummary || activeCase.topicTitle,
+      agendaSummary: prevSummon?.agendaSummary || baseCase.allegationSummary || baseCase.topicTitle,
       requiredDocuments: prevSummon?.requiredDocuments?.length
         ? [...prevSummon.requiredDocuments]
         : ['Kartu Identitas Pegawai / KTP Asli', 'Dokumen pendukung terkait pokok klarifikasi'],
@@ -699,17 +973,192 @@ export const ClarificationModule: React.FC = () => {
       receivedBy: '',
       attendanceStatus: 'Menunggu Jadwal',
       attendanceNote: '',
+      previousSummonRefs,
+      escalationReason: defaultReason,
+      isFinalSummon: nextStage === 3,
       createdAt: new Date().toISOString(),
     };
 
     const nextStatus: ClarificationStatus = nextStage === 2 ? 'PEMANGGILAN_2' : 'PEMANGGILAN_3';
     const updated: ClarificationCase = {
-      ...activeCase,
-      summons: [...activeCase.summons, newRecord],
+      ...baseCase,
+      summons: [...updatedPriorSummons, newRecord],
       status: nextStatus,
     };
+
+    setActiveCase(updated);
+    setWorkspaceStep('pemanggilan');
     setActiveSummonStage(nextStage);
-    await persistCase(updated, `Surat Pemanggilan ${getStageRoman(nextStage)} berhasil diterbitkan.`);
+    await persistCase(
+      updated,
+      nextStage === 2
+        ? 'Surat Pemanggilan II (Kedua) berhasil diterbitkan.'
+        : 'Surat Pemanggilan III (Terakhir / Final) berhasil diterbitkan.'
+    );
+  };
+
+  // Open modal to convert BAK result into Laporan Hasil Investigasi (LHI / LHAI)
+  const openPromoteModal = () => {
+    if (!activeCase) return;
+    const seqMatch = /-(\d{3})$/.exec(activeCase.caseCode);
+    const seqStr = seqMatch ? seqMatch[1] : pad3(investigations.length + 1);
+    const existingInv = activeCase.linkedInvestigationId
+      ? investigations.find((x) => x.id === activeCase.linkedInvestigationId)
+      : undefined;
+
+    const summonLine = activeCase.summons
+      .map(
+        (s) =>
+          `Panggilan ${s.stage === 3 ? 'III (Terakhir)' : s.stage === 2 ? 'II' : 'I'}: ${s.letterNumber} [${s.attendanceStatus}]`
+      )
+      .join('; ');
+
+    const defaultAnalysisParts = [
+      activeCase.assignmentNumber
+        ? `Dasar Penugasan: Surat Perintah Tugas (SPT) Nomor ${activeCase.assignmentNumber}${
+            activeCase.assignmentDate ? ` tanggal ${formatIndonesianDate(activeCase.assignmentDate)}` : ''
+          }.`
+        : '',
+      `Berita Acara Klarifikasi (BAK): Nomor ${activeCase.bak.bakNumber} tanggal ${formatIndonesianDate(
+        activeCase.bak.bakDate
+      )} terhadap ${activeCase.subjectName} (${activeCase.subjectPosition || '-'} — ${activeCase.subjectUnitName || '-'}).`,
+      `Riwayat Pemanggilan (${activeCase.summons.length} tahap): ${summonLine || '-'}.`,
+      `Pembuktian: ${activeCase.bak.qaItems.length} butir tanya-jawab, ${activeCase.bak.evidenceItems.length} alat bukti dikonfirmasi, ${activeCase.bak.witnesses.length} saksi/pendamping (syarat formil Pasal 59 ayat (2) Perdir No. 01/2023).`,
+      activeCase.bak.regulationAnalysis ? `Analisis Ketentuan: ${activeCase.bak.regulationAnalysis}` : '',
+      activeCase.bak.conclusionNarrative
+        ? `Simpulan BAK (${activeCase.bak.conclusionStatus}): ${activeCase.bak.conclusionNarrative}`
+        : `Status Simpulan BAK: ${activeCase.bak.conclusionStatus}.`,
+    ].filter(Boolean);
+
+    const defaultDecision =
+      activeCase.bak.recommendations.filter((r) => r.trim()).length > 0
+        ? activeCase.bak.recommendations
+            .filter((r) => r.trim())
+            .map((r, i) => `${i + 1}. ${r}`)
+            .join('\n')
+        : 'Melanjutkan ke tahap penyusunan Laporan Hasil Investigasi (LHI) dan penyampaian rekomendasi sanksi/perbaikan pengendalian kepada Direktur.';
+
+    const defaultStatus: Investigation['status'] =
+      existingInv?.status ||
+      (activeCase.status === 'BAK_FINAL' || activeCase.status === 'TIDAK_HADIR_FINAL'
+        ? 'Laporan Akhir'
+        : 'Audit Investigatif');
+
+    const defaultRisk: Investigation['riskLevel'] =
+      existingInv?.riskLevel ||
+      activeCase.investigationRiskLevel ||
+      (activeCase.bak.conclusionStatus === 'Terbukti / Diakui' ? 'Kritis' : 'Tinggi');
+
+    setPromoteForm({
+      caseNumber:
+        existingInv?.caseNumber ||
+        activeCase.linkedInvestigationNumber ||
+        `LHI-KLAR/${seqStr}/SPI/${activeCase.year}`,
+      title: existingInv?.title || activeCase.topicTitle || `Hasil Klarifikasi — ${activeCase.subjectName}`,
+      estimatedLoss: existingInv?.estimatedLoss ?? activeCase.investigationEstimatedLoss ?? 0,
+      riskLevel: defaultRisk,
+      status: defaultStatus,
+      suspectedModus:
+        existingInv?.suspectedModus ||
+        activeCase.topicTitle ||
+        `Dugaan pelanggaran oleh ${activeCase.subjectName}`,
+      chronology: existingInv?.chronology || activeCase.bak.summaryFacts || activeCase.allegationSummary || '',
+      initialAnalysis: existingInv?.initialAnalysis || defaultAnalysisParts.join('\n'),
+      decision: existingInv?.decision || defaultDecision,
+      leadInvestigator:
+        existingInv?.leadInvestigator ||
+        activeCase.examiners.find((e) => e.roleInTeam === 'Ketua Tim Pemeriksa')?.name ||
+        activeCase.examiners[0]?.name ||
+        activeCase.signatoryHeadName ||
+        'Tim Pemeriksa SPI',
+    });
+    setShowPromoteModal(true);
+  };
+
+  // Upsert Investigation record from BAK & link back to employee_clarifications
+  const handleSaveInvestigationFromBak = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeCase) return;
+    if (!promoteForm.caseNumber.trim() || !promoteForm.title.trim()) {
+      showNotice('error', 'Nomor Laporan Investigasi (LHI) dan Judul Kasus wajib diisi.');
+      return;
+    }
+
+    setPromoting(true);
+    try {
+      const invId = activeCase.linkedInvestigationId || `inv_bak_${activeCase.id}`;
+      const nowIso = new Date().toISOString();
+      const summonSummary = activeCase.summons
+        .map(
+          (s) =>
+            `Panggilan ${s.stage === 3 ? 'III (Terakhir)' : s.stage === 2 ? 'II' : 'I'}: ${
+              s.letterNumber
+            } (${s.attendanceStatus})`
+        )
+        .join(' | ');
+
+      const invPayload: Investigation = {
+        id: invId,
+        caseNumber: promoteForm.caseNumber.trim(),
+        title: promoteForm.title.trim(),
+        source:
+          activeCase.sourceType === 'WBS'
+            ? `WBS & BAK (${activeCase.sourceRefNumber || activeCase.bak.bakNumber})`
+            : `Hasil BAK (${activeCase.bak.bakNumber})`,
+        receiptDate: activeCase.bak.bakDate || todayIso(),
+        unitId: activeCase.subjectUnitId || '',
+        unitName: activeCase.subjectUnitName || '-',
+        suspectedModus: promoteForm.suspectedModus.trim() || activeCase.topicTitle,
+        estimatedLoss: Number(promoteForm.estimatedLoss) || 0,
+        riskLevel: promoteForm.riskLevel,
+        chronology: promoteForm.chronology.trim() || activeCase.allegationSummary || '-',
+        initialAnalysis: promoteForm.initialAnalysis.trim() || '-',
+        decision: promoteForm.decision.trim() || '-',
+        status: promoteForm.status,
+        isConfidential: true,
+        leadInvestigator: promoteForm.leadInvestigator.trim() || activeCase.signatoryHeadName,
+        createdAt: nowIso,
+        assignmentNumber: activeCase.assignmentNumber || '',
+        assignmentDate: activeCase.assignmentDate || '',
+        bakNumber: activeCase.bak.bakNumber || '',
+        bakDate: activeCase.bak.bakDate || '',
+        clarificationCaseId: activeCase.id,
+        clarificationCaseCode: activeCase.caseCode,
+        subjectName: activeCase.subjectName,
+        subjectPosition: activeCase.subjectPosition || '',
+        summonSummary,
+      };
+
+      await setDoc(doc(db, 'investigations', invId), invPayload, { merge: true });
+
+      const updatedCase: ClarificationCase = {
+        ...activeCase,
+        linkedInvestigationId: invId,
+        linkedInvestigationNumber: invPayload.caseNumber,
+        linkedInvestigationStatus: invPayload.status,
+        promotedToInvestigationAt: nowIso,
+        promotedToInvestigationBy: userProfile?.displayName || 'SPI',
+        investigationEstimatedLoss: invPayload.estimatedLoss,
+        investigationRiskLevel: invPayload.riskLevel,
+      };
+
+      const saved = await persistCase(
+        updatedCase,
+        `Hasil BAK berhasil dikonversi & disinkronkan ke Laporan Hasil Investigasi (${invPayload.caseNumber}).`
+      );
+      if (saved) {
+        setInvestigations((prev) => {
+          const exists = prev.some((x) => x.id === invId);
+          return exists ? prev.map((x) => (x.id === invId ? invPayload : x)) : [invPayload, ...prev];
+        });
+        setShowPromoteModal(false);
+      }
+    } catch (err) {
+      console.error('Failed to convert BAK to Investigation:', err);
+      showNotice('error', 'Gagal menyimpan Laporan Hasil Investigasi ke database.');
+    } finally {
+      setPromoting(false);
+    }
   };
 
   // Load 6 standard clarification questions
@@ -1311,6 +1760,156 @@ export const ClarificationModule: React.FC = () => {
                   </div>
                 </div>
               </div>
+
+              {/* 2B. Keterkaitan Surat Perintah Tugas (SPT) */}
+              <div className="rounded-xl border border-slate-200 bg-white p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                  <div>
+                    <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                      <FileBadge className="h-4 w-4 text-slate-700" />
+                      2B. Keterkaitan Surat Perintah Tugas (SPT)
+                    </h3>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      Tautkan Surat Tugas Audit Reguler atau Surat Tugas WBS sebagai dasar hukum Surat Pemanggilan, BAK, dan LHI.
+                    </p>
+                  </div>
+                  {canEdit && activeCase.assignmentNumber && (
+                    <button
+                      type="button"
+                      onClick={handleSyncTeamAndLegalFromAssignment}
+                      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-100"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Sinkronkan Tim &amp; Dasar Hukum dari SPT
+                    </button>
+                  )}
+                </div>
+
+                <div className="mt-4 space-y-3">
+                  <div className="flex flex-wrap gap-2">
+                    {(
+                      [
+                        { id: 'AUDIT_ASSIGNMENT', label: `Surat Tugas Audit (${assignments.length})` },
+                        { id: 'WBS_ASSIGNMENT', label: `Surat Tugas WBS (${wbsAssignments.length})` },
+                        { id: 'MANUAL', label: 'Input Manual SPT' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = (activeCase.assignmentSource || 'MANUAL') === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          disabled={!canEdit}
+                          onClick={() => handleSelectAssignment(opt.id, '')}
+                          className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                            active
+                              ? 'border-slate-900 bg-slate-900 text-white'
+                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                          } disabled:opacity-60`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {activeCase.assignmentSource === 'AUDIT_ASSIGNMENT' && (
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Pilih Surat Perintah Tugas (Audit Reguler)
+                      </label>
+                      <select
+                        disabled={!canEdit}
+                        value={activeCase.assignmentId || ''}
+                        onChange={(e) => handleSelectAssignment('AUDIT_ASSIGNMENT', e.target.value)}
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 disabled:bg-slate-50"
+                      >
+                        <option value="">-- Pilih Surat Tugas Audit --</option>
+                        {assignments.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.letterNumber} — {a.objectName} ({a.unitName})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {activeCase.assignmentSource === 'WBS_ASSIGNMENT' && (
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Pilih Surat Perintah Tugas Penanganan WBS
+                      </label>
+                      <select
+                        disabled={!canEdit}
+                        value={activeCase.assignmentId || ''}
+                        onChange={(e) => handleSelectAssignment('WBS_ASSIGNMENT', e.target.value)}
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 disabled:bg-slate-50"
+                      >
+                        <option value="">-- Pilih Surat Tugas WBS --</option>
+                        {wbsAssignments.map((wa) => (
+                          <option key={wa.id} value={wa.id}>
+                            {wa.letterNumber} — {wa.assignmentTitle} (Tiket: {wa.ticketNumber})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Nomor Surat Perintah Tugas (SPT)
+                      </label>
+                      <input
+                        type="text"
+                        disabled={!canEdit}
+                        value={activeCase.assignmentNumber || ''}
+                        onChange={(e) => patchCase({ assignmentNumber: e.target.value })}
+                        placeholder="Contoh: ST-WBS/001/SPI/2026 atau 005/ST/SPI/2026"
+                        className="w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-xs text-slate-900 disabled:bg-slate-50"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Tanggal Surat Perintah Tugas
+                      </label>
+                      <input
+                        type="date"
+                        disabled={!canEdit}
+                        value={activeCase.assignmentDate || ''}
+                        onChange={(e) => patchCase({ assignmentDate: e.target.value })}
+                        className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 tabular-nums disabled:bg-slate-50"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Judul / Objek Penugasan dalam SPT
+                      </label>
+                      <input
+                        type="text"
+                        disabled={!canEdit}
+                        value={activeCase.assignmentTitle || ''}
+                        onChange={(e) => patchCase({ assignmentTitle: e.target.value })}
+                        placeholder="Contoh: Audit Investigatif Dugaan Penahanan Dana Penagihan Unit Rao"
+                        className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 disabled:bg-slate-50"
+                      />
+                    </div>
+                  </div>
+
+                  {(activeCase.assignmentSupervisor ||
+                    activeCase.assignmentTeamLeader ||
+                    activeCase.assignmentTeamMembers) && (
+                    <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-[11px] text-slate-700">
+                      <div className="font-semibold text-slate-900">Susunan Tim dari SPT Terpilih:</div>
+                      <div className="mt-1 grid grid-cols-1 gap-1 sm:grid-cols-3">
+                        <div>Pengendali Mutu: <strong>{activeCase.assignmentSupervisor || '-'}</strong></div>
+                        <div>Ketua Tim: <strong>{activeCase.assignmentTeamLeader || '-'}</strong></div>
+                        <div>Anggota: <strong>{activeCase.assignmentTeamMembers || '-'}</strong></div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
 
             {/* Right Column: Legal Bases, Examiners, Signatory, CC */}
@@ -1618,67 +2217,17 @@ export const ClarificationModule: React.FC = () => {
         {/* =============================================================== */}
         {workspaceStep === 'pemanggilan' && activeSummon && (
           <div className="space-y-4">
-            {/* Stage Selector & Escalation Bar */}
+            {/* Always-Visible 3-Stage Summon Escalation Stepper (Panggilan I -> II -> III Terakhir) */}
             <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex flex-wrap items-center gap-2">
-                  {activeCase.summons.map((s) => {
-                    const isSelected = s.stage === activeSummon.stage;
-                    return (
-                      <button
-                        key={s.id}
-                        type="button"
-                        onClick={() => setActiveSummonStage(s.stage)}
-                        className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-semibold ${
-                          isSelected
-                            ? 'border-slate-900 bg-slate-900 text-white'
-                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                        }`}
-                      >
-                        <Mail className="h-3.5 w-3.5" />
-                        Panggilan {s.stage === 1 ? 'I' : s.stage === 2 ? 'II' : 'III'}
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] ${
-                            isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          {s.attendanceStatus}
-                        </span>
-                      </button>
-                    );
-                  })}
-
-                  {canEdit &&
-                    activeCase.summons.length === 1 &&
-                    (activeCase.summons[0].attendanceStatus === 'Tidak Hadir (Izin/Sakit)' ||
-                      activeCase.summons[0].attendanceStatus === 'Tidak Hadir (Tanpa Keterangan)' ||
-                      activeCase.summons[0].attendanceStatus === 'Menolak Hadir') && (
-                      <button
-                        type="button"
-                        onClick={() => handleEscalateSummon(2)}
-                        className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        Terbitkan Panggilan II
-                      </button>
-                    )}
-
-                  {canEdit &&
-                    activeCase.summons.length === 2 &&
-                    (activeCase.summons[1].attendanceStatus === 'Tidak Hadir (Izin/Sakit)' ||
-                      activeCase.summons[1].attendanceStatus === 'Tidak Hadir (Tanpa Keterangan)' ||
-                      activeCase.summons[1].attendanceStatus === 'Menolak Hadir') && (
-                      <button
-                        type="button"
-                        onClick={() => handleEscalateSummon(3)}
-                        className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800 hover:bg-rose-100"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        Terbitkan Panggilan III (Final)
-                      </button>
-                    )}
+              <div className="flex flex-col gap-3 border-b border-slate-200 pb-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Tahapan Eskalasi Pemanggilan Karyawan (I → II → III Terakhir)
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Kelola penerbitan Surat Pemanggilan Pertama, Kedua, hingga Pemanggilan Terakhir secara berjenjang.
+                  </p>
                 </div>
-
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
@@ -1705,6 +2254,124 @@ export const ClarificationModule: React.FC = () => {
                     Unduh Word (.doc)
                   </button>
                 </div>
+              </div>
+
+              <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+                {([1, 2, 3] as const).map((stageNum) => {
+                  const stageRecord = activeCase.summons.find((s) => s.stage === stageNum);
+                  const isSelected = activeSummon.stage === stageNum;
+                  const stage1Exists = activeCase.summons.some((s) => s.stage === 1);
+                  const stage2Exists = activeCase.summons.some((s) => s.stage === 2);
+                  const canIssueThisStage =
+                    canEdit &&
+                    !stageRecord &&
+                    ((stageNum === 2 && stage1Exists) || (stageNum === 3 && stage2Exists));
+
+                  const stageTitle =
+                    stageNum === 1
+                      ? 'Tahap I — Pemanggilan Pertama'
+                      : stageNum === 2
+                      ? 'Tahap II — Pemanggilan Kedua'
+                      : 'Tahap III — Pemanggilan Terakhir (Final)';
+
+                  return (
+                    <div
+                      key={stageNum}
+                      onClick={() => {
+                        if (stageRecord) setActiveSummonStage(stageNum);
+                      }}
+                      className={`rounded-xl border p-3.5 transition-colors ${
+                        stageRecord ? 'cursor-pointer' : ''
+                      } ${
+                        isSelected
+                          ? stageNum === 3
+                            ? 'border-rose-600 bg-rose-50/70'
+                            : stageNum === 2
+                            ? 'border-amber-500 bg-amber-50/70'
+                            : 'border-slate-900 bg-slate-900 text-white'
+                          : stageRecord
+                          ? 'border-slate-200 bg-white hover:bg-slate-50'
+                          : 'border-dashed border-slate-300 bg-slate-50/60'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div
+                            className={`text-xs font-bold ${
+                              isSelected && stageNum === 1
+                                ? 'text-white'
+                                : stageNum === 3
+                                ? 'text-rose-800'
+                                : stageNum === 2
+                                ? 'text-amber-900'
+                                : 'text-slate-900'
+                            }`}
+                          >
+                            {stageTitle}
+                          </div>
+                          {stageRecord ? (
+                            <div
+                              className={`mt-1 truncate font-mono text-[11px] tabular-nums ${
+                                isSelected && stageNum === 1 ? 'text-slate-200' : 'text-slate-600'
+                              }`}
+                            >
+                              {stageRecord.letterNumber}
+                            </div>
+                          ) : (
+                            <div className="mt-1 text-[11px] text-slate-500">Belum diterbitkan</div>
+                          )}
+                        </div>
+                        <span
+                          className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                            stageRecord
+                              ? isSelected && stageNum === 1
+                                ? 'bg-white/20 text-white'
+                                : stageNum === 3
+                                ? 'bg-rose-100 text-rose-800'
+                                : stageNum === 2
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-slate-100 text-slate-700'
+                              : 'bg-slate-200/70 text-slate-500'
+                          }`}
+                        >
+                          {stageRecord ? stageRecord.attendanceStatus : 'Belum Aktif'}
+                        </span>
+                      </div>
+
+                      {stageRecord ? (
+                        <div
+                          className={`mt-2 text-[11px] tabular-nums ${
+                            isSelected && stageNum === 1 ? 'text-slate-200' : 'text-slate-500'
+                          }`}
+                        >
+                          Jadwal: {formatIndonesianDate(stageRecord.scheduledDate)} · {stageRecord.scheduledTime}
+                        </div>
+                      ) : canIssueThisStage ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleEscalateSummon(stageNum as 2 | 3);
+                          }}
+                          className={`mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
+                            stageNum === 3
+                              ? 'border-rose-300 bg-rose-600 text-white hover:bg-rose-700'
+                              : 'border-amber-300 bg-amber-500 text-white hover:bg-amber-600'
+                          }`}
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          {stageNum === 2 ? 'Terbitkan Pemanggilan II' : 'Terbitkan Pemanggilan Terakhir'}
+                        </button>
+                      ) : (
+                        <div className="mt-2.5 text-[11px] italic text-slate-400">
+                          {stageNum === 3
+                            ? 'Terbitkan Pemanggilan II terlebih dahulu.'
+                            : 'Menunggu Pemanggilan I.'}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
@@ -1766,6 +2433,49 @@ export const ClarificationModule: React.FC = () => {
                       className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 disabled:bg-slate-50"
                     />
                   </div>
+
+                  {activeCase.assignmentNumber && (
+                    <div className="sm:col-span-2 rounded-lg border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs text-sky-900">
+                      <strong>Dasar Surat Perintah Tugas (SPT):</strong>{' '}
+                      <span className="font-mono font-semibold">{activeCase.assignmentNumber}</span>
+                      {activeCase.assignmentDate ? ` (${formatIndonesianDate(activeCase.assignmentDate)})` : ''}
+                      {activeCase.assignmentTitle ? ` — ${activeCase.assignmentTitle}` : ''}
+                    </div>
+                  )}
+
+                  {activeSummon.stage > 1 && (
+                    <div className="sm:col-span-2 space-y-2 rounded-lg border border-amber-200 bg-amber-50/60 p-3">
+                      <label className="block text-xs font-bold text-amber-900">
+                        Alasan Eskalasi / Dasar Penerbitan Pemanggilan {activeSummon.stage === 2 ? 'II (Kedua)' : 'III (Terakhir / Final)'}
+                      </label>
+                      <textarea
+                        rows={2}
+                        disabled={!canEdit}
+                        value={activeSummon.escalationReason || ''}
+                        onChange={(e) => patchActiveSummon({ escalationReason: e.target.value })}
+                        placeholder="Jelaskan ketidakhadiran / alasan penerbitan pemanggilan lanjutan ini..."
+                        className="w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs text-slate-900 disabled:bg-slate-50"
+                      />
+                      {activeSummon.previousSummonRefs && activeSummon.previousSummonRefs.length > 0 && (
+                        <div className="text-[11px] text-amber-900">
+                          <span className="font-semibold">Rujukan Pemanggilan Sebelumnya:</span>
+                          <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                            {activeSummon.previousSummonRefs.map((ref, idx) => (
+                              <li key={idx}>{ref}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {activeSummon.stage === 3 && (
+                        <div className="flex items-start gap-2 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-2 text-[11px] text-rose-800">
+                          <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            <strong>Pemanggilan Terakhir (Final):</strong> Apabila karyawan tetap tidak hadir tanpa alasan sah, SPI menerbitkan Berita Acara Ketidakhadiran dan melanjutkan pemeriksaan/LHI berdasarkan alat bukti &amp; saksi (Pasal 59 ayat (2) Perdir No. 01/2023).
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">Tanggal Jadwal Klarifikasi</label>
@@ -1980,19 +2690,51 @@ export const ClarificationModule: React.FC = () => {
                         </button>
                       )}
 
-                      {activeSummon.stage === 3 &&
-                        (activeSummon.attendanceStatus === 'Tidak Hadir (Tanpa Keterangan)' ||
+                      {activeSummon.stage === 1 &&
+                        !activeCase.summons.some((s) => s.stage === 2) &&
+                        (activeSummon.attendanceStatus === 'Tidak Hadir (Izin/Sakit)' ||
+                          activeSummon.attendanceStatus === 'Tidak Hadir (Tanpa Keterangan)' ||
                           activeSummon.attendanceStatus === 'Menolak Hadir') && (
                           <button
                             type="button"
-                            onClick={() => {
+                            onClick={() => handleEscalateSummon(2)}
+                            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-amber-500 px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-amber-600"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            Karyawan Tidak Hadir — Terbitkan Pemanggilan II →
+                          </button>
+                        )}
+
+                      {activeSummon.stage === 2 &&
+                        !activeCase.summons.some((s) => s.stage === 3) &&
+                        (activeSummon.attendanceStatus === 'Tidak Hadir (Izin/Sakit)' ||
+                          activeSummon.attendanceStatus === 'Tidak Hadir (Tanpa Keterangan)' ||
+                          activeSummon.attendanceStatus === 'Menolak Hadir') && (
+                          <button
+                            type="button"
+                            onClick={() => handleEscalateSummon(3)}
+                            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-rose-300 bg-rose-600 px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-rose-700"
+                          >
+                            <ShieldAlert className="h-3.5 w-3.5" />
+                            Tidak Hadir Panggilan II — Terbitkan Pemanggilan Terakhir (III) →
+                          </button>
+                        )}
+
+                      {activeSummon.stage === 3 &&
+                        (activeSummon.attendanceStatus === 'Tidak Hadir (Tanpa Keterangan)' ||
+                          activeSummon.attendanceStatus === 'Menolak Hadir' ||
+                          activeSummon.attendanceStatus === 'Tidak Hadir (Izin/Sakit)') && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await handleIssueOrUpdateSummon();
                               patchBak({ subjectSignatureStatus: 'Tidak Hadir (Tanpa Keterangan)' });
                               setWorkspaceStep('bak');
                             }}
                             className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800 hover:bg-rose-100"
                           >
                             <AlertTriangle className="h-3.5 w-3.5" />
-                            Lanjut Susun Berita Acara Ketidakhadiran →
+                            Lanjut Susun Berita Acara Ketidakhadiran (Final) →
                           </button>
                         )}
                     </div>
@@ -2023,12 +2765,28 @@ export const ClarificationModule: React.FC = () => {
                     <div className="text-xs font-bold uppercase">SATUAN PENGAWASAN INTERN (SPI)</div>
                     <div className="text-[11px] text-slate-600">{branding.address}</div>
                   </div>
+                  {activeSummon.stage === 2 && (
+                    <div className="mt-3 rounded border border-amber-400 bg-amber-50 px-3 py-1.5 text-center font-sans text-xs font-bold uppercase text-amber-900">
+                      PEMANGGILAN KLARIFIKASI II (KEDUA)
+                    </div>
+                  )}
+                  {activeSummon.stage === 3 && (
+                    <div className="mt-3 rounded border-2 border-rose-600 bg-rose-50 px-3 py-1.5 text-center font-sans text-xs font-bold uppercase text-rose-800">
+                      PEMANGGILAN KLARIFIKASI III (TERAKHIR / FINAL)
+                    </div>
+                  )}
                   <div className="mt-4 flex justify-between text-xs">
                     <div>
                       <div>Nomor: <strong>{activeSummon.letterNumber}</strong></div>
                       <div>Sifat: <strong>{activeSummon.sifat}</strong></div>
                       <div>Lampiran: {activeSummon.lampiran}</div>
                       <div>Hal: <strong>{activeSummon.perihal}</strong></div>
+                      {activeCase.assignmentNumber && (
+                        <div>
+                          Dasar SPT: <strong>{activeCase.assignmentNumber}</strong>
+                          {activeCase.assignmentDate ? ` (${formatIndonesianDate(activeCase.assignmentDate)})` : ''}
+                        </div>
+                      )}
                     </div>
                     <div className="text-right">Lubuk Sikaping, {formatIndonesianDate(activeSummon.letterDate)}</div>
                   </div>
@@ -2037,9 +2795,18 @@ export const ClarificationModule: React.FC = () => {
                     NIP: {activeCase.subjectNip || '-'} | {activeCase.subjectPosition || '-'} ({activeCase.subjectUnitName || '-'})
                   </div>
                   <p className="mt-4 text-justify">
-                    Sehubungan dengan pelaksanaan tugas pemeriksaan oleh Satuan Pengawasan Intern (SPI), dengan ini kami mengharap
-                    kehadiran Saudara/i secara pribadi terkait pokok permasalahan <strong>"{activeCase.topicTitle}"</strong> pada:
+                    Sehubungan dengan pelaksanaan tugas pemeriksaan oleh Satuan Pengawasan Intern (SPI)
+                    {activeCase.assignmentNumber
+                      ? ` berdasarkan Surat Perintah Tugas Nomor ${activeCase.assignmentNumber}`
+                      : ''}
+                    , dengan ini kami mengharap kehadiran Saudara/i secara pribadi terkait pokok permasalahan{' '}
+                    <strong>"{activeCase.topicTitle}"</strong> pada:
                   </p>
+                  {activeSummon.stage > 1 && activeSummon.escalationReason && (
+                    <div className="mt-2 rounded border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
+                      <strong>Dasar Pemanggilan Lanjutan:</strong> {activeSummon.escalationReason}
+                    </div>
+                  )}
                   <div className="mt-3 rounded border border-slate-300 p-3 text-xs">
                     <div><strong>Hari / Tanggal:</strong> {formatIndonesianDayName(activeSummon.scheduledDate)}, {formatIndonesianDate(activeSummon.scheduledDate)}</div>
                     <div><strong>Pukul:</strong> {activeSummon.scheduledTime} s.d. selesai</div>
@@ -2908,6 +3675,89 @@ export const ClarificationModule: React.FC = () => {
               </div>
             )}
 
+            {/* Konversi Hasil BAK menjadi Laporan Hasil Investigasi (LHI / LHAI) */}
+            {!isEmployeePortal && (
+              <div className="rounded-xl border border-slate-200 bg-white p-5">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <Scale className="h-4 w-4 text-rose-700" />
+                      <h3 className="text-sm font-bold text-slate-900">
+                        Laporan Hasil Investigasi (LHI / LHAI) dari Hasil BAK
+                      </h3>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-600">
+                      Konversikan hasil Berita Acara Klarifikasi, Surat Perintah Tugas, bukti, dan keterangan saksi menjadi
+                      dokumen Laporan Hasil Investigasi (BAB I–V standar LHAI) serta daftarkan ke Modul Audit Investigatif.
+                    </p>
+                    {activeCase.linkedInvestigationNumber ? (
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
+                        <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono font-semibold text-emerald-800">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Terhubung ke LHI: {activeCase.linkedInvestigationNumber}
+                        </span>
+                        {activeCase.linkedInvestigationStatus && (
+                          <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                            Status: {activeCase.linkedInvestigationStatus}
+                          </span>
+                        )}
+                        {(activeCase.investigationEstimatedLoss || 0) > 0 && (
+                          <span className="font-mono text-[11px] font-semibold text-rose-700 tabular-nums">
+                            Indikasi Kerugian: Rp {(activeCase.investigationEstimatedLoss || 0).toLocaleString('id-ID')}
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="mt-2 text-[11px] text-slate-500">
+                        Status: Belum didaftarkan ke Modul Audit Investigatif (LHI tetap dapat langsung dicetak dari data BAK).
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={openPromoteModal}
+                        className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-rose-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-800"
+                      >
+                        <Scale className="h-3.5 w-3.5" />
+                        {activeCase.linkedInvestigationNumber
+                          ? 'Perbarui & Sinkronkan LHI'
+                          : 'Jadikan Laporan Hasil Investigasi (LHI)'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => printBakInvestigationReportPdf(activeCase, branding, headSig)}
+                      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      <Printer className="h-3.5 w-3.5 text-rose-600" />
+                      Cetak PDF LHI
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => exportBakInvestigationReportWord(activeCase, branding, headSig)}
+                      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      <Download className="h-3.5 w-3.5 text-sky-600" />
+                      Unduh Word LHI (.doc)
+                    </button>
+                    {activeCase.linkedInvestigationNumber && onNavigateToInvestigations && (
+                      <button
+                        type="button"
+                        onClick={onNavigateToInvestigations}
+                        className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        Buka Modul Audit Investigatif
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Inline Live Official BAK Preview */}
             {(showBakPreview || isEmployeePortal) && (
               <div className="rounded-xl border border-slate-200 bg-white p-6">
@@ -2970,9 +3820,21 @@ export const ClarificationModule: React.FC = () => {
                     {formatLegalSpelledDate(activeCase.bak.bakDate)}, mulai pukul{' '}
                     <strong>{activeCase.bak.startTime || '09:00'} WIB</strong> sampai dengan pukul{' '}
                     <strong>{activeCase.bak.endTime || '11:00'} WIB</strong>, bertempat di{' '}
-                    <strong>{activeCase.bak.location}</strong>, telah dilaksanakan klarifikasi resmi oleh Tim Pemeriksa
-                    Satuan Pengawasan Intern (SPI) terkait pokok permasalahan{' '}
-                    <strong>"{activeCase.topicTitle}"</strong> terhadap:
+                    <strong>{activeCase.bak.location}</strong>,{' '}
+                    {activeCase.assignmentNumber ? (
+                      <>
+                        berdasarkan{' '}
+                        <strong>
+                          Surat Perintah Tugas (SPT) Nomor {activeCase.assignmentNumber}
+                        </strong>
+                        {activeCase.assignmentDate
+                          ? ` tanggal ${formatIndonesianDate(activeCase.assignmentDate)}`
+                          : ''}
+                        ,{' '}
+                      </>
+                    ) : null}
+                    telah dilaksanakan klarifikasi resmi oleh Tim Pemeriksa Satuan Pengawasan Intern (SPI) terkait pokok
+                    permasalahan <strong>"{activeCase.topicTitle}"</strong> terhadap:
                   </p>
 
                   <div className="mt-3 rounded border border-slate-300 p-3 text-xs">
@@ -2981,6 +3843,17 @@ export const ClarificationModule: React.FC = () => {
                       <div><strong>NIP:</strong> {activeCase.subjectNip || '-'}</div>
                       <div><strong>Jabatan:</strong> {activeCase.subjectPosition || '-'}</div>
                       <div><strong>Unit Kerja:</strong> {activeCase.subjectUnitName || '-'}</div>
+                      <div>
+                        <strong>Dasar SPT:</strong> {activeCase.assignmentNumber || '-'}
+                        {activeCase.assignmentDate ? ` (${formatIndonesianDate(activeCase.assignmentDate)})` : ''}
+                      </div>
+                      <div>
+                        <strong>Riwayat Pemanggilan:</strong> {activeCase.summons.length} tahap (
+                        {activeCase.summons
+                          .map((s) => `${s.stage === 3 ? 'III/Terakhir' : s.stage === 2 ? 'II' : 'I'}: ${s.attendanceStatus}`)
+                          .join(', ')}
+                        )
+                      </div>
                     </div>
                   </div>
 
@@ -3076,6 +3949,192 @@ export const ClarificationModule: React.FC = () => {
                 </div>
               </div>
             )}
+          </div>
+        )}
+
+        {/* Inline Modal: Convert BAK to Laporan Hasil Investigasi (LHI / LHAI) */}
+        {showPromoteModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
+            <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-slate-200 bg-white p-6">
+              <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
+                <div>
+                  <h3 className="flex items-center gap-2 text-base font-bold text-slate-900">
+                    <Scale className="h-4 w-4 text-rose-700" />
+                    Konversi Hasil BAK Menjadi Laporan Hasil Investigasi (LHI)
+                  </h3>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Data ini akan disimpan ke Modul Audit Investigatif dan terhubung langsung dengan SPT ({activeCase.assignmentNumber || '-'}) dan BAK ({activeCase.bak.bakNumber}).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPromoteModal(false)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveInvestigationFromBak} className="mt-4 space-y-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Nomor Laporan Hasil Investigasi (LHI) *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={promoteForm.caseNumber}
+                      onChange={(e) => setPromoteForm((f) => ({ ...f, caseNumber: e.target.value }))}
+                      className="w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-xs text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Lead Investigator / Ketua Tim
+                    </label>
+                    <input
+                      type="text"
+                      value={promoteForm.leadInvestigator}
+                      onChange={(e) => setPromoteForm((f) => ({ ...f, leadInvestigator: e.target.value }))}
+                      className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Judul Kasus / Laporan Hasil Investigasi *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={promoteForm.title}
+                    onChange={(e) => setPromoteForm((f) => ({ ...f, title: e.target.value }))}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Indikasi Nilai Kerugian (Rp)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={promoteForm.estimatedLoss}
+                      onChange={(e) =>
+                        setPromoteForm((f) => ({ ...f, estimatedLoss: Number(e.target.value) || 0 }))
+                      }
+                      className="w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-xs text-slate-900 tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">Tingkat Risiko</label>
+                    <select
+                      value={promoteForm.riskLevel}
+                      onChange={(e) =>
+                        setPromoteForm((f) => ({
+                          ...f,
+                          riskLevel: e.target.value as Investigation['riskLevel'],
+                        }))
+                      }
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900"
+                    >
+                      <option value="Sedang">Sedang</option>
+                      <option value="Tinggi">Tinggi</option>
+                      <option value="Kritis">Kritis</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">Status Investigasi</label>
+                    <select
+                      value={promoteForm.status}
+                      onChange={(e) =>
+                        setPromoteForm((f) => ({
+                          ...f,
+                          status: e.target.value as Investigation['status'],
+                        }))
+                      }
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900"
+                    >
+                      <option value="Registrasi">Registrasi</option>
+                      <option value="Penelaahan">Penelaahan</option>
+                      <option value="Audit Investigatif">Audit Investigatif</option>
+                      <option value="Laporan Akhir">Laporan Akhir</option>
+                      <option value="Selesai">Selesai</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Dugaan Modus Operandi / Pelanggaran
+                  </label>
+                  <input
+                    type="text"
+                    value={promoteForm.suspectedModus}
+                    onChange={(e) => setPromoteForm((f) => ({ ...f, suspectedModus: e.target.value }))}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Kronologi &amp; Uraian Fakta Klarifikasi
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={promoteForm.chronology}
+                    onChange={(e) => setPromoteForm((f) => ({ ...f, chronology: e.target.value }))}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Analisis Pembuktian (SPT, Riwayat Pemanggilan, BAK &amp; Saksi)
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={promoteForm.initialAnalysis}
+                    onChange={(e) => setPromoteForm((f) => ({ ...f, initialAnalysis: e.target.value }))}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Rekomendasi / Keputusan Tindak Lanjut
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={promoteForm.decision}
+                    onChange={(e) => setPromoteForm((f) => ({ ...f, decision: e.target.value }))}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">
+                  <button
+                    type="button"
+                    onClick={() => setShowPromoteModal(false)}
+                    className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={promoting}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-rose-700 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-50"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    {promoting ? 'Menyimpan LHI...' : 'Simpan & Tautkan ke Laporan Investigasi'}
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
         )}
       </div>
@@ -3278,6 +4337,16 @@ export const ClarificationModule: React.FC = () => {
                         <div className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
                           {item.bak?.bakNumber || '-'}
                         </div>
+                        {item.assignmentNumber && (
+                          <div className="mt-0.5 font-mono text-[10px] text-sky-700 tabular-nums">
+                            SPT: {item.assignmentNumber}
+                          </div>
+                        )}
+                        {item.linkedInvestigationNumber && (
+                          <div className="mt-0.5 font-mono text-[10px] font-semibold text-rose-700 tabular-nums">
+                            LHI: {item.linkedInvestigationNumber}
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3 align-top">
                         <div className="font-semibold text-slate-900">{item.subjectName}</div>
@@ -3300,8 +4369,20 @@ export const ClarificationModule: React.FC = () => {
                       <td className="px-4 py-3 align-top">
                         {latest ? (
                           <div>
-                            <div className="font-semibold text-slate-800">
-                              Panggilan {latest.stage === 1 ? 'I' : latest.stage === 2 ? 'II' : 'III'}
+                            <div
+                              className={`font-semibold ${
+                                latest.stage === 3
+                                  ? 'text-rose-700'
+                                  : latest.stage === 2
+                                  ? 'text-amber-800'
+                                  : 'text-slate-800'
+                              }`}
+                            >
+                              {latest.stage === 1
+                                ? 'Panggilan I'
+                                : latest.stage === 2
+                                ? 'Panggilan II'
+                                : 'Panggilan III (Terakhir)'}
                             </div>
                             <div className="text-[11px] text-slate-500 tabular-nums">
                               {formatIndonesianDate(latest.scheduledDate)} · {latest.scheduledTime}
@@ -3331,6 +4412,34 @@ export const ClarificationModule: React.FC = () => {
                             <FileText className="h-3.5 w-3.5" />
                             {isEmployeePortal ? 'Lihat' : 'Buka Berkas'}
                           </button>
+                          {canEdit &&
+                            item.status !== 'BAK_FINAL' &&
+                            item.status !== 'TIDAK_HADIR_FINAL' &&
+                            item.summons.length === 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleEscalateSummon(2, item)}
+                                title="Terbitkan Surat Pemanggilan II (Kedua)"
+                                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-amber-300 bg-amber-50 px-2 py-1.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100"
+                              >
+                                <Plus className="h-3 w-3" />
+                                Panggilan II
+                              </button>
+                            )}
+                          {canEdit &&
+                            item.status !== 'BAK_FINAL' &&
+                            item.status !== 'TIDAK_HADIR_FINAL' &&
+                            item.summons.length === 2 && (
+                              <button
+                                type="button"
+                                onClick={() => handleEscalateSummon(3, item)}
+                                title="Terbitkan Surat Pemanggilan III (Terakhir)"
+                                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-rose-300 bg-rose-50 px-2 py-1.5 text-[11px] font-semibold text-rose-800 hover:bg-rose-100"
+                              >
+                                <Plus className="h-3 w-3" />
+                                Panggilan III
+                              </button>
+                            )}
                           {latest && (
                             <button
                               type="button"
@@ -3351,6 +4460,17 @@ export const ClarificationModule: React.FC = () => {
                             >
                               <Printer className="h-3.5 w-3.5 text-emerald-600" />
                               BAK
+                            </button>
+                          )}
+                          {!isEmployeePortal && item.linkedInvestigationNumber && (
+                            <button
+                              type="button"
+                              onClick={() => printBakInvestigationReportPdf(item, branding, sig)}
+                              title="Cetak PDF Laporan Hasil Investigasi (LHI)"
+                              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-rose-200 bg-rose-50 px-2 py-1.5 text-[11px] font-semibold text-rose-800 hover:bg-rose-100"
+                            >
+                              <Printer className="h-3.5 w-3.5 text-rose-700" />
+                              LHI
                             </button>
                           )}
                           {canEdit && (

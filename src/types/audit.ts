@@ -539,6 +539,15 @@ export interface Investigation {
   isConfidential: boolean;
   leadInvestigator: string;
   createdAt: string;
+  assignmentNumber?: string;
+  assignmentDate?: string;
+  bakNumber?: string;
+  bakDate?: string;
+  clarificationCaseId?: string;
+  clarificationCaseCode?: string;
+  subjectName?: string;
+  subjectPosition?: string;
+  summonSummary?: string;
 }
 
 export interface RegulationRiskClause {
