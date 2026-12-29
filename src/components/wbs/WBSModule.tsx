@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   onSnapshot,
   setDoc,
@@ -11,6 +12,7 @@ import {
   AlertTriangle,
   ArrowRight,
   BookOpen,
+  Calculator,
   Check,
   CheckCircle2,
   Clock,
@@ -45,6 +47,7 @@ import { useFiscalYear } from '../../context/FiscalYearContext';
 import { useAppBranding } from '../../context/AppBrandingContext';
 import { AuditLegalAiCrossRefPanel } from '../audit/AuditLegalAiCrossRefPanel';
 import {
+  AssignmentRab,
   Finding,
   FindingRiskLevel,
   Recommendation,
@@ -82,6 +85,12 @@ import {
   WBSLhaiAfterSignatureFooter,
   WBSLhaiPrintDocument,
 } from './WBSLhaiPrintDocument';
+import { AssignmentRabModal } from '../audit/AssignmentRabModal';
+import {
+  computeRabGrandTotal,
+  formatRabNumber,
+  printAssignmentRabPdf,
+} from '../../lib/rabExport';
 
 interface WBSModuleProps {
   onNavigateToFindings?: () => void;
@@ -200,6 +209,8 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
     new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)
   );
   const [asStatus, setAsStatus] = useState<WBSAssignment['status']>('Diterbitkan');
+  const [asOpenRabAfterSave, setAsOpenRabAfterSave] = useState(false);
+  const [rabWbsAssignment, setRabWbsAssignment] = useState<WBSAssignment | null>(null);
 
   // Work Paper Modal (Tab 3)
   const [isKkaModalOpen, setIsKkaModalOpen] = useState(false);
@@ -701,6 +712,7 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
       setAsEndDate(new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10));
       setAsStatus('Diterbitkan');
     }
+    setAsOpenRabAfterSave(false);
     setIsAssignModalOpen(true);
   };
 
@@ -753,6 +765,7 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
       createdBy: editingAssign?.createdBy || userProfile?.displayName || 'Kepala SPI',
       createdAt: editingAssign?.createdAt || nowIso,
       updatedAt: nowIso,
+      ...(editingAssign?.rab ? { rab: editingAssign.rab } : {}),
     };
 
     try {
@@ -785,11 +798,70 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
         updatedAt: nowIso,
       });
 
+      const shouldOpenRab = asOpenRabAfterSave;
       setIsAssignModalOpen(false);
+      setAsOpenRabAfterSave(false);
       showToast('success', `Surat Tugas WBS ${payload.letterNumber} berhasil disimpan.`);
+      if (shouldOpenRab) {
+        setRabWbsAssignment(payload);
+      }
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `wbs_assignments/${id}`);
     }
+  };
+
+  const handleSaveWbsRab = async (rab: AssignmentRab) => {
+    if (!canManage || !rabWbsAssignment) return;
+    try {
+      await updateDoc(doc(db, 'wbs_assignments', rabWbsAssignment.id), {
+        rab,
+        updatedAt: new Date().toISOString(),
+      });
+      setRabWbsAssignment((prev) => (prev ? { ...prev, rab } : null));
+      showToast('success', `RAB untuk Surat Tugas WBS ${rabWbsAssignment.letterNumber} berhasil disimpan.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `wbs_assignments/${rabWbsAssignment.id}`);
+    }
+  };
+
+  const handleDeleteWbsRab = async () => {
+    if (!canManage || !rabWbsAssignment) return;
+    try {
+      await updateDoc(doc(db, 'wbs_assignments', rabWbsAssignment.id), {
+        rab: deleteField(),
+        updatedAt: new Date().toISOString(),
+      });
+      setRabWbsAssignment(null);
+      showToast('success', `Lampiran RAB berhasil dihapus dari Surat Tugas WBS ${rabWbsAssignment.letterNumber}.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `wbs_assignments/${rabWbsAssignment.id}`);
+    }
+  };
+
+  const buildWbsRabDefaultInput = (st: WBSAssignment) => {
+    const membersList = (st.teamMembers || '')
+      .split(/[,;\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const personnel = [
+      st.supervisor ? `${st.supervisor} (Pengendali Mutu)` : '',
+      st.teamLeader ? `${st.teamLeader} (Ketua Tim)` : '',
+      ...membersList,
+    ].filter(Boolean);
+
+    return {
+      activitySubtitle: `${(st.assignmentTitle || st.assignmentType || 'PENANGANAN WBS').toUpperCase()} ${(
+        branding.institutionName || 'PERUMDA AIR MINUM TIRTA SAIYO'
+      ).toUpperCase()}`,
+      letterNumber: st.letterNumber,
+      letterDate: st.letterDate,
+      basis: st.basis,
+      personnel,
+      destination: st.unitName || '',
+      departureDate: st.startDate || st.letterDate,
+      returnDate: st.endDate || st.startDate || st.letterDate,
+      preparedByName: st.teamLeader || userProfile?.displayName || '',
+    };
   };
 
   // =========================================================================
@@ -1611,9 +1683,49 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
                       {st.endDate}
                     </p>
                     <p className="text-xs text-slate-500">Dasar: {st.basis}</p>
+                    {st.rab?.enabled && (
+                      <div className="pt-1 flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 text-emerald-900 border border-emerald-200 rounded-md text-[11px] font-bold">
+                          <Calculator className="w-3.5 h-3.5 text-emerald-700" />
+                          <span>
+                            RAB Terlampir: Rp {formatRabNumber(computeRabGrandTotal(st.rab))} ({st.rab.rows.length} baris)
+                          </span>
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {(canManage || st.rab?.enabled) && (
+                      <button
+                        type="button"
+                        onClick={() => setRabWbsAssignment(st)}
+                        className={`flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg border cursor-pointer whitespace-nowrap shrink-0 ${
+                          st.rab?.enabled
+                            ? 'text-teal-900 bg-teal-50 hover:bg-teal-100 border-teal-300'
+                            : 'text-slate-700 bg-white hover:bg-emerald-50 hover:text-emerald-800 border-slate-300'
+                        }`}
+                        title="Kelola Rencana Anggaran Biaya (RAB) Surat Tugas WBS"
+                      >
+                        <Calculator className="w-3.5 h-3.5 text-teal-700" />
+                        <span>
+                          {st.rab?.enabled ? (canManage ? 'Kelola RAB' : 'Lihat RAB') : '+ Tambah RAB'}
+                        </span>
+                      </button>
+                    )}
+
+                    {st.rab?.enabled && (
+                      <button
+                        type="button"
+                        onClick={() => printAssignmentRabPdf(st.rab!, st.letterNumber)}
+                        className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                        title="Cetak PDF Lampiran RAB"
+                      >
+                        <Printer className="w-3.5 h-3.5 text-emerald-700" />
+                        <span>Cetak RAB</span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => setPrintMode({ kind: 'assignment', item: st })}
@@ -2686,6 +2798,29 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                 />
               </div>
+              <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <label className="flex items-start gap-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={asOpenRabAfterSave}
+                    onChange={(e) => setAsOpenRabAfterSave(e.target.checked)}
+                    className="mt-0.5 rounded border-emerald-400 text-emerald-700 focus:ring-emerald-500"
+                  />
+                  <span>
+                    <span className="font-bold text-emerald-950 block">
+                      Biaya Timbul — Susun / Kelola Rencana Anggaran Biaya (RAB)
+                    </span>
+                    <span className="text-[11px] text-emerald-800">
+                      Centang untuk langsung membuka editor RAB berkolom setelah Surat Tugas WBS ini disimpan.
+                    </span>
+                  </span>
+                </label>
+                {editingAssign?.rab?.enabled && (
+                  <span className="text-[11px] font-mono font-bold text-emerald-900 bg-white border border-emerald-300 px-2 py-1 rounded-md shrink-0">
+                    RAB: Rp {formatRabNumber(computeRabGrandTotal(editingAssign.rab))}
+                  </span>
+                )}
+              </div>
             </div>
             <div className="px-6 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
               <button
@@ -3116,6 +3251,15 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
                           <td className="font-bold py-1 align-top">Waktu Pelaksanaan</td>
                           <td className="py-1">: {st.startDate} s.d. {st.endDate}</td>
                         </tr>
+                        {st.rab?.enabled && (
+                          <tr>
+                            <td className="font-bold py-1 align-top">Pembiayaan / RAB</td>
+                            <td className="py-1">
+                              : Terlampir Rencana Anggaran Biaya (RAB) sebesar{' '}
+                              <strong>Rp {formatRabNumber(computeRabGrandTotal(st.rab))}</strong>
+                            </td>
+                          </tr>
+                        )}
                       </tbody>
                     </table>
                     <p>
@@ -3174,6 +3318,20 @@ export const WBSModule: React.FC<WBSModuleProps> = ({ onNavigateToFindings }) =>
           </DocumentPrintPreviewModal>
         );
       })()}
+
+      {/* RAB Editor & Print Preview Modal untuk Surat Tugas WBS */}
+      {rabWbsAssignment && (
+        <AssignmentRabModal
+          isOpen={Boolean(rabWbsAssignment)}
+          onClose={() => setRabWbsAssignment(null)}
+          letterNumber={rabWbsAssignment.letterNumber}
+          initialRab={rabWbsAssignment.rab}
+          defaultInput={buildWbsRabDefaultInput(rabWbsAssignment)}
+          canEdit={canManage}
+          onSaveRab={handleSaveWbsRab}
+          onDeleteRab={rabWbsAssignment.rab?.enabled ? handleDeleteWbsRab : undefined}
+        />
+      )}
     </div>
   );
 };

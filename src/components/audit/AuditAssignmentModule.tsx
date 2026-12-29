@@ -6,6 +6,7 @@ import {
   setDoc,
   updateDoc,
   deleteDoc,
+  deleteField,
 } from 'firebase/firestore';
 import {
   FileCheck2,
@@ -16,18 +17,24 @@ import {
   Users,
   Eye,
   Trash2,
-  CheckCircle2,
-  Clock,
   FileText,
   Edit2,
+  Calculator,
 } from 'lucide-react';
-import { db } from '../../lib/firebase';
-import { AuditAssignment, Unit } from '../../types/audit';
+import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
+import { AssignmentRab, AuditAssignment, Unit } from '../../types/audit';
 import { useAuth } from '../../context/AuthContext';
 import { useRolePermissions } from '../../context/RolePermissionsContext';
 import { useFiscalYear } from '../../context/FiscalYearContext';
+import { useAppBranding } from '../../context/AppBrandingContext';
 import { AUDIT_TYPES } from '../../data/initialData';
 import { DocumentPrintPreviewModal } from '../common/DocumentPrintPreviewModal';
+import { AssignmentRabModal } from './AssignmentRabModal';
+import {
+  computeRabGrandTotal,
+  formatRabNumber,
+  printAssignmentRabPdf,
+} from '../../lib/rabExport';
 
 interface AuditAssignmentModuleProps {
   onNavigateToLha?: (assignmentId: string) => void;
@@ -47,6 +54,7 @@ export const AuditAssignmentModule: React.FC<AuditAssignmentModuleProps> = ({
   const { userProfile } = useAuth();
   const { canEditFeature } = useRolePermissions();
   const { activeYear } = useFiscalYear();
+  const { branding } = useAppBranding();
 
   const [assignments, setAssignments] = useState<AuditAssignment[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);
@@ -54,6 +62,15 @@ export const AuditAssignmentModule: React.FC<AuditAssignmentModuleProps> = ({
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [editingAssignment, setEditingAssignment] = useState<AuditAssignment | null>(null);
   const [activeAssignment, setActiveAssignment] = useState<AuditAssignment | null>(null);
+  const [rabAssignment, setRabAssignment] = useState<AuditAssignment | null>(null);
+  const [openRabAfterSave, setOpenRabAfterSave] = useState(false);
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  const showToast = (type: 'success' | 'error', message: string) => {
+    setToast({ type, message });
+    window.setTimeout(() => setToast(null), 3500);
+  };
 
   // Form states
   const [formLetterNumber, setFormLetterNumber] = useState('');
@@ -130,6 +147,7 @@ export const AuditAssignmentModule: React.FC<AuditAssignmentModuleProps> = ({
     setFormStartDate(new Date().toISOString().slice(0, 10));
     setFormEndDate(new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10));
     setFormStatus('Diterbitkan');
+    setOpenRabAfterSave(false);
     setIsModalOpen(true);
   };
 
@@ -150,6 +168,7 @@ export const AuditAssignmentModule: React.FC<AuditAssignmentModuleProps> = ({
     setFormStartDate(a.startDate || '');
     setFormEndDate(a.endDate || '');
     setFormStatus(a.status || 'Diterbitkan');
+    setOpenRabAfterSave(false);
     setIsModalOpen(true);
   };
 
@@ -177,24 +196,54 @@ export const AuditAssignmentModule: React.FC<AuditAssignmentModuleProps> = ({
       startDate: formStartDate,
       endDate: formEndDate,
       status: formStatus,
+      ...(editingAssignment?.rab ? { rab: editingAssignment.rab } : {}),
     };
 
     try {
       await setDoc(doc(db, 'audit_assignments', id), data, { merge: true });
+      const shouldOpenRab = openRabAfterSave;
       setIsModalOpen(false);
       setEditingAssignment(null);
+      setOpenRabAfterSave(false);
+      showToast('success', `Surat Tugas ${data.letterNumber} berhasil disimpan.`);
+      if (shouldOpenRab) {
+        setRabAssignment(data);
+      }
     } catch (err) {
-      console.error('Error saving assignment:', err);
+      handleFirestoreError(err, OperationType.WRITE, `audit_assignments/${id}`);
+    }
+  };
+
+  const handleSaveRab = async (rab: AssignmentRab) => {
+    if (!canManage || !rabAssignment) return;
+    try {
+      await updateDoc(doc(db, 'audit_assignments', rabAssignment.id), { rab });
+      setRabAssignment((prev) => (prev ? { ...prev, rab } : null));
+      showToast('success', `RAB untuk Surat Tugas ${rabAssignment.letterNumber} berhasil disimpan.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `audit_assignments/${rabAssignment.id}`);
+    }
+  };
+
+  const handleDeleteRab = async () => {
+    if (!canManage || !rabAssignment) return;
+    try {
+      await updateDoc(doc(db, 'audit_assignments', rabAssignment.id), { rab: deleteField() });
+      setRabAssignment(null);
+      showToast('success', `Lampiran RAB berhasil dihapus dari Surat Tugas ${rabAssignment.letterNumber}.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `audit_assignments/${rabAssignment.id}`);
     }
   };
 
   const handleDelete = async (id: string) => {
     if (!canManage) return;
-    if (!window.confirm('Hapus surat penugasan ini?')) return;
     try {
       await deleteDoc(doc(db, 'audit_assignments', id));
+      setDeleteConfirmId(null);
+      showToast('success', 'Surat penugasan berhasil dihapus.');
     } catch (err) {
-      console.error('Error deleting assignment:', err);
+      handleFirestoreError(err, OperationType.DELETE, `audit_assignments/${id}`);
     }
   };
 
@@ -203,12 +252,45 @@ export const AuditAssignmentModule: React.FC<AuditAssignmentModuleProps> = ({
     setIsPrintModalOpen(true);
   };
 
-  const printDocument = () => {
-    window.print();
+  const buildRabDefaultInput = (a: AuditAssignment) => {
+    const membersList = (a.teamMembers || '')
+      .split(/[,;\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const personnel = [
+      a.supervisor ? `${a.supervisor} (Pengendali Mutu)` : '',
+      a.teamLeader ? `${a.teamLeader} (Ketua Tim)` : '',
+      ...membersList,
+    ].filter(Boolean);
+
+    return {
+      activitySubtitle: `${(a.objectName || a.auditType || 'PELAKSANAAN TUGAS').toUpperCase()} ${(
+        branding.institutionName || 'PERUMDA AIR MINUM TIRTA SAIYO'
+      ).toUpperCase()}`,
+      letterNumber: a.letterNumber,
+      letterDate: a.letterDate,
+      basis: a.basis,
+      personnel,
+      destination: a.unitName || '',
+      departureDate: a.startDate || a.letterDate,
+      returnDate: a.endDate || a.startDate || a.letterDate,
+      preparedByName: a.teamLeader || userProfile?.displayName || '',
+    };
   };
 
   return (
     <div className="space-y-6">
+      {toast && (
+        <div
+          className={`fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl shadow-lg border text-xs font-semibold ${
+            toast.type === 'success'
+              ? 'bg-emerald-900 text-white border-emerald-700'
+              : 'bg-rose-900 text-white border-rose-700'
+          }`}
+        >
+          {toast.message}
+        </div>
+      )}
       {/* Header */}
       <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -282,6 +364,31 @@ export const AuditAssignmentModule: React.FC<AuditAssignmentModuleProps> = ({
                     </span>
                   </p>
                 </div>
+
+                {a.rab?.enabled && (
+                  <div className="mt-2 px-2.5 py-2 bg-emerald-50/80 border border-emerald-200 rounded-lg flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Calculator className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-bold text-emerald-800 uppercase block leading-tight">
+                          RAB Terlampir ({a.rab.rows.length} baris)
+                        </span>
+                        <span className="text-xs font-extrabold text-emerald-950 font-mono truncate block">
+                          Rp {formatRabNumber(computeRabGrandTotal(a.rab))}
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => printAssignmentRabPdf(a.rab!, a.letterNumber)}
+                      className="flex items-center gap-1 px-2 py-1 text-[10px] font-bold text-emerald-900 bg-white hover:bg-emerald-100 border border-emerald-300 rounded-md shrink-0 cursor-pointer"
+                      title="Cetak PDF RAB Surat Tugas"
+                    >
+                      <Printer className="w-3 h-3" />
+                      <span>Cetak RAB</span>
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
@@ -318,10 +425,27 @@ export const AuditAssignmentModule: React.FC<AuditAssignmentModuleProps> = ({
                     <button
                       onClick={() => onNavigateToLha(a.id)}
                       className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-md border border-emerald-300 transition-colors cursor-pointer"
-                      title={isViewer ? 'Lihat Laporan Hasil Audit (LHA) untuk penugasan ini' : 'Susun Laporan Hasil Audit (LHA) dengan asistensi AI untuk penugasan ini'}
+                      title={isViewer ? 'Lihat Laporan Hasil Audit (LHA) untuk penugasan ini' : 'Susun Laporan Hasil Audit (LHA) untuk penugasan ini'}
                     >
                       <FileText className="w-3.5 h-3.5 text-emerald-700" />
                       <span>{isViewer ? 'Lihat LHA' : 'Susun LHA'}</span>
+                    </button>
+                  )}
+                  {(canManage || a.rab?.enabled) && (
+                    <button
+                      type="button"
+                      onClick={() => setRabAssignment(a)}
+                      className={`flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer ${
+                        a.rab?.enabled
+                          ? 'text-teal-900 bg-teal-50 hover:bg-teal-100 border-teal-300'
+                          : 'text-slate-700 bg-white hover:bg-emerald-50 hover:text-emerald-800 border-slate-300'
+                      }`}
+                      title="Kelola Rencana Anggaran Biaya (RAB) untuk Surat Perintah Tugas ini"
+                    >
+                      <Calculator className="w-3 h-3 text-teal-700" />
+                      <span>
+                        {a.rab?.enabled ? (canManage ? 'Kelola RAB' : 'Lihat RAB') : '+ Tambah RAB'}
+                      </span>
                     </button>
                   )}
                   <button
@@ -342,13 +466,33 @@ export const AuditAssignmentModule: React.FC<AuditAssignmentModuleProps> = ({
                         <Edit2 className="w-3 h-3 text-slate-600" />
                         <span>Edit SPT</span>
                       </button>
-                      <button
-                        onClick={() => handleDelete(a.id)}
-                        className="p-1 text-slate-400 hover:text-rose-600 rounded-md"
-                        title="Hapus"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {deleteConfirmId === a.id ? (
+                        <div className="flex items-center gap-1 bg-rose-50 border border-rose-200 rounded-md px-1.5 py-0.5">
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(a.id)}
+                            className="text-[10px] font-bold text-rose-700 hover:underline cursor-pointer"
+                          >
+                            Ya, Hapus
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteConfirmId(null)}
+                            className="text-[10px] text-slate-500 hover:text-slate-700 cursor-pointer"
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setDeleteConfirmId(a.id)}
+                          className="p-1 text-slate-400 hover:text-rose-600 rounded-md cursor-pointer"
+                          title="Hapus"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </>
                   )}
                 </div>
@@ -516,6 +660,30 @@ export const AuditAssignmentModule: React.FC<AuditAssignmentModuleProps> = ({
                 />
               </div>
 
+              <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <label className="flex items-start gap-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={openRabAfterSave}
+                    onChange={(e) => setOpenRabAfterSave(e.target.checked)}
+                    className="mt-0.5 rounded border-emerald-400 text-emerald-700 focus:ring-emerald-500"
+                  />
+                  <span>
+                    <span className="font-bold text-emerald-950 block">
+                      Biaya Timbul — Susun / Kelola Rencana Anggaran Biaya (RAB)
+                    </span>
+                    <span className="text-[11px] text-emerald-800">
+                      Centang untuk langsung membuka editor RAB berkolom setelah Surat Perintah Tugas ini disimpan.
+                    </span>
+                  </span>
+                </label>
+                {editingAssignment?.rab?.enabled && (
+                  <span className="text-[11px] font-mono font-bold text-emerald-900 bg-white border border-emerald-300 px-2 py-1 rounded-md shrink-0">
+                    RAB Saat Ini: Rp {formatRabNumber(computeRabGrandTotal(editingAssignment.rab))}
+                  </span>
+                )}
+              </div>
+
               <div className="flex justify-end gap-2 pt-4 border-t border-slate-200">
                 <button
                   type="button"
@@ -588,10 +756,30 @@ export const AuditAssignmentModule: React.FC<AuditAssignmentModuleProps> = ({
                 <p>
                   6. Melaksanakan tugas dengan penuh tanggung jawab, independen, dan mematuhi Kode Etik serta Standar Audit Intern (GIAS 2024).
                 </p>
+                {activeAssignment.rab?.enabled && (
+                  <p>
+                    7. <strong>Pembiayaan:</strong> Segala biaya yang timbul akibat pelaksanaan Surat Perintah Tugas ini dibebankan sesuai Lampiran Rencana Anggaran Biaya (RAB) sejumlah{' '}
+                    <strong>Rp {formatRabNumber(computeRabGrandTotal(activeAssignment.rab))}</strong>.
+                  </p>
+                )}
               </div>
             </div>
           )}
         </DocumentPrintPreviewModal>
+      )}
+
+      {/* RAB Editor & Print Preview Modal */}
+      {rabAssignment && (
+        <AssignmentRabModal
+          isOpen={Boolean(rabAssignment)}
+          onClose={() => setRabAssignment(null)}
+          letterNumber={rabAssignment.letterNumber}
+          initialRab={rabAssignment.rab}
+          defaultInput={buildRabDefaultInput(rabAssignment)}
+          canEdit={canManage}
+          onSaveRab={handleSaveRab}
+          onDeleteRab={rabAssignment.rab?.enabled ? handleDeleteRab : undefined}
+        />
       )}
     </div>
   );

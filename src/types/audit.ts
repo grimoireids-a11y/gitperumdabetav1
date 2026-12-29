@@ -372,6 +372,55 @@ export interface SPIProgram {
   status: 'Belum Dimulai' | 'Dalam Proses' | 'Terealisasi';
 }
 
+export type AssignmentRabCustomColumnType = 'text' | 'number' | 'multiplier';
+export type AssignmentRabCustomColumnPosition = 'before_unit_price' | 'after_total';
+
+export interface AssignmentRabCustomColumn {
+  id: string;
+  label: string;
+  type: AssignmentRabCustomColumnType;
+  position: AssignmentRabCustomColumnPosition;
+  align?: 'left' | 'center' | 'right';
+}
+
+export interface AssignmentRabRow {
+  id: string;
+  description: string;
+  unit: string;
+  volume: number;
+  unitPrice: number;
+  customValues?: Record<string, string>;
+}
+
+export interface AssignmentRabSignatory {
+  headerLabel: string;
+  position: string;
+  name: string;
+  nip?: string;
+}
+
+export interface AssignmentRab {
+  enabled: boolean;
+  title: string;
+  subtitle: string;
+  dasarList: string[];
+  personilList: string[];
+  destination: string;
+  departureDate: string;
+  returnDate: string;
+  vehicle: string;
+  customColumns: AssignmentRabCustomColumn[];
+  rows: AssignmentRabRow[];
+  terbilangOverride?: string;
+  place: string;
+  documentDate: string;
+  checkedBy: AssignmentRabSignatory;
+  preparedBy: AssignmentRabSignatory;
+  approvedBy: AssignmentRabSignatory;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
 export interface AuditAssignment {
   id: string;
   letterNumber: string;
@@ -389,6 +438,7 @@ export interface AuditAssignment {
   startDate: string;
   endDate: string;
   status: 'Diterbitkan' | 'Berlangsung' | 'Selesai';
+  rab?: AssignmentRab;
 }
 
 export interface AuditProgramStep {
@@ -1054,6 +1104,7 @@ export interface WBSAssignment {
   startDate: string;
   endDate: string;
   status: 'Diterbitkan' | 'Berlangsung' | 'Selesai';
+  rab?: AssignmentRab;
   createdBy: string;
   createdAt: string;
   updatedAt: string;

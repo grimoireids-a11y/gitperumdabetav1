@@ -177,7 +177,8 @@
         "scope": { "type": "string", "maxLength": 1000 },
         "startDate": { "type": "string", "maxLength": 32 },
         "endDate": { "type": "string", "maxLength": 32 },
-        "status": { "type": "string", "enum": ["Diterbitkan", "Berlangsung", "Selesai"] }
+        "status": { "type": "string", "enum": ["Diterbitkan", "Berlangsung", "Selesai"] },
+        "rab": { "type": "object", "description": "Optional Rencana Anggaran Biaya (RAB) attached to the assignment letter" }
       },
       "required": ["id", "letterNumber", "letterDate", "unitId", "status"]
     },
@@ -465,7 +466,8 @@
         "assignmentTitle": { "type": "string", "maxLength": 256 },
         "unitName": { "type": "string", "maxLength": 128 },
         "teamLeader": { "type": "string", "maxLength": 128 },
-        "status": { "type": "string", "enum": ["Diterbitkan", "Berlangsung", "Selesai"] }
+        "status": { "type": "string", "enum": ["Diterbitkan", "Berlangsung", "Selesai"] },
+        "rab": { "type": "object", "description": "Optional Rencana Anggaran Biaya (RAB) attached to the WBS assignment letter" }
       },
       "required": ["id", "wbsReportId", "ticketNumber", "letterNumber", "status"]
     },
