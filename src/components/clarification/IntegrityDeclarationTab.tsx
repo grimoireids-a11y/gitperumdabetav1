@@ -1941,7 +1941,7 @@ export const IntegrityDeclarationTab: React.FC<IntegrityDeclarationTabProps> = (
 
             <div className="p-5 sm:p-8 bg-slate-100 overflow-y-auto flex-1">
               <div
-                className="bg-white shadow-lg border border-slate-200 mx-auto max-w-[21cm] px-10 py-10 text-slate-900"
+                className="bg-white shadow-lg border border-slate-200 mx-auto max-w-[21cm] min-h-[29.7cm] px-10 sm:px-14 py-12 text-slate-900"
                 style={{
                   fontFamily: "'Times New Roman', Times, serif",
                   fontSize: '11pt',

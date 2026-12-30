@@ -16,6 +16,40 @@ function formatMultiline(raw?: string | null): string {
   return escapeHtml(txt).replace(/\r?\n/g, '<br/>');
 }
 
+function buildNumberedListTableHtml(
+  items: string[],
+  fontSize = '11pt',
+  indentLeftPx = 0
+): string {
+  const clean = (items || []).map((s) => s.trim()).filter(Boolean);
+  if (clean.length === 0) return '';
+
+  const rows = clean
+    .map(
+      (item, idx) => `
+      <tr>
+        <td style="width:24px;vertical-align:top;padding:2px 4px 4px 0;border:none;text-align:left;font-size:${fontSize};line-height:1.5;color:#0f172a;">
+          ${idx + 1}.
+        </td>
+        <td style="vertical-align:top;padding:2px 0 4px 0;border:none;text-align:justify;font-size:${fontSize};line-height:1.5;color:#0f172a;word-wrap:break-word;overflow-wrap:break-word;">
+          ${formatMultiline(item)}
+        </td>
+      </tr>
+    `
+    )
+    .join('');
+
+  return `
+    <div style="padding-left:${indentLeftPx}px;margin:4px 0 10px 0;">
+      <table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;border:none;table-layout:fixed;">
+        <tbody>
+          ${rows}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
 function buildKopHeaderHtml(
   branding: AppBrandingConfig,
   kopOptions: LetterKopOptions,
@@ -42,35 +76,37 @@ function buildKopHeaderHtml(
   if (branding.website) contactParts.push(`Website: ${branding.website}`);
   const contactLine = contactParts.join('  |  ');
 
-  const logoCell =
-    branding.logoType === 'image' && branding.logoUrl
-      ? `<td style="width:74px;vertical-align:middle;text-align:center;padding-right:10px;border:none;">
-          <img src="${escapeHtml(branding.logoUrl)}" alt="Logo" style="width:64px;height:64px;object-fit:contain;" />
-        </td>`
-      : '';
+  const hasLogo = branding.logoType === 'image' && Boolean(branding.logoUrl);
+  const logoCell = hasLogo
+    ? `<td style="width:76px;vertical-align:middle;text-align:center;padding:0 10px 0 0;border:none;">
+        <img src="${escapeHtml(branding.logoUrl || '')}" alt="Logo" style="width:64px;height:64px;object-fit:contain;display:block;margin:0 auto;" />
+      </td>`
+    : '';
 
   return `
-    <div style="border-bottom:3px solid #0f172a;padding-bottom:6px;margin-bottom:2px;">
-      <table style="width:100%;border-collapse:collapse;border:none;">
-        <tr>
-          ${logoCell}
-          <td style="vertical-align:middle;text-align:center;border:none;">
-            <div style="font-size:13pt;font-weight:700;letter-spacing:0.3px;line-height:1.25;color:#0f172a;">
-              ${escapeHtml(institutionName)}
-            </div>
-            <div style="font-size:11pt;font-weight:700;letter-spacing:0.4px;margin-top:2px;color:#0f172a;">
-              ${escapeHtml(subtitle)}
-            </div>
-            <div style="font-size:9pt;color:#334155;margin-top:3px;line-height:1.35;">
-              ${escapeHtml(address)}
-              ${contactLine ? `<br/>${escapeHtml(contactLine)}` : ''}
-            </div>
-          </td>
-          ${logoCell ? '<td style="width:74px;border:none;"></td>' : ''}
-        </tr>
+    <div style="border-bottom:3px solid #0f172a;padding-bottom:8px;margin-bottom:2px;">
+      <table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;border:none;">
+        <tbody>
+          <tr>
+            ${logoCell}
+            <td style="vertical-align:middle;text-align:center;border:none;padding:0;">
+              <div style="font-size:13pt;font-weight:700;letter-spacing:0.3px;line-height:1.25;color:#0f172a;">
+                ${escapeHtml(institutionName)}
+              </div>
+              <div style="font-size:11pt;font-weight:700;letter-spacing:0.4px;margin-top:2px;line-height:1.25;color:#0f172a;">
+                ${escapeHtml(subtitle)}
+              </div>
+              <div style="font-size:9pt;color:#334155;margin-top:3px;line-height:1.35;">
+                ${escapeHtml(address)}
+                ${contactLine ? `<br/>${escapeHtml(contactLine)}` : ''}
+              </div>
+            </td>
+            ${hasLogo ? '<td style="width:76px;border:none;padding:0;"></td>' : ''}
+          </tr>
+        </tbody>
       </table>
     </div>
-    <div style="border-bottom:1px solid #0f172a;margin-bottom:14px;"></div>
+    <div style="border-bottom:1px solid #0f172a;margin-bottom:16px;"></div>
   `;
 }
 
@@ -93,13 +129,14 @@ function wrapPrintableDocument(title: string, bodyHtml: string): string {
       padding: 0;
       font-family: 'Times New Roman', Times, serif;
       font-size: 11pt;
-      line-height: 1.48;
+      line-height: 1.5;
       color: #0f172a;
       background: #ffffff;
     }
     p {
-      margin: 0 0 8px 0;
+      margin: 0 0 10px 0;
       text-align: justify;
+      line-height: 1.5;
     }
     table {
       border-collapse: collapse;
@@ -112,31 +149,34 @@ function wrapPrintableDocument(title: string, bodyHtml: string): string {
     .official-table {
       width: 100%;
       border-collapse: collapse;
-      margin: 10px 0 12px 0;
-      font-size: 10pt;
+      table-layout: fixed;
+      margin: 10px 0 14px 0;
+      font-size: 9.8pt;
+      line-height: 1.4;
     }
     .official-table th,
     .official-table td {
-      border: 1px solid #1e293b;
-      padding: 5px 7px;
+      border: 1px solid #0f172a;
+      padding: 6px 7px;
       vertical-align: top;
+      word-wrap: break-word;
+      overflow-wrap: break-word;
     }
     .official-table th {
-      background-color: #f1f5f9;
+      background-color: #e2e8f0;
       font-weight: 700;
       text-align: center;
+      vertical-align: middle;
     }
     .no-break {
       page-break-inside: avoid;
       break-inside: avoid;
     }
-    ol.legal-list {
-      margin: 4px 0 10px 0;
-      padding-left: 22px;
-    }
-    ol.legal-list li {
-      margin-bottom: 4px;
-      text-align: justify;
+    @media print {
+      body {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
     }
   </style>
 </head>
@@ -225,38 +265,58 @@ export function buildWitnessRequestInnerHtml(
     basisItems.length > 0
       ? `
         <div style="margin:8px 0 10px 0;">
-          <div style="font-weight:700;margin-bottom:4px;">Dasar Pelaksanaan:</div>
-          <ol class="legal-list">
-            ${basisItems.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}
-          </ol>
+          <div style="font-weight:700;margin-bottom:4px;text-align:left;font-size:11pt;color:#0f172a;">
+            Dasar Pelaksanaan:
+          </div>
+          ${buildNumberedListTableHtml(basisItems, '11pt', 6)}
         </div>
       `
       : '';
 
+  const cellBase =
+    'border:1px solid #0f172a;padding:6px 7px;vertical-align:top;font-size:9.8pt;line-height:1.4;color:#0f172a;word-wrap:break-word;overflow-wrap:break-word;';
+  const thBase =
+    'border:1px solid #0f172a;background-color:#e2e8f0;padding:7px 6px;font-weight:700;text-align:center;vertical-align:middle;font-size:9.8pt;line-height:1.35;color:#0f172a;';
+
   const witnessRowsHtml =
     letter.witnesses && letter.witnesses.length > 0
       ? letter.witnesses
-          .map(
-            (w, idx) => `
-          <tr>
-            <td style="text-align:center;width:34px;">${idx + 1}</td>
-            <td>
-              <div style="font-weight:700;">${escapeHtml(w.name || '-')}</div>
-              ${w.nip ? `<div style="font-size:9.5pt;color:#334155;">NIP: ${escapeHtml(w.nip)}</div>` : ''}
-            </td>
-            <td>
-              <div>${escapeHtml(w.position || '-')}</div>
-              ${w.unitName ? `<div style="font-size:9.5pt;color:#334155;">${escapeHtml(w.unitName)}</div>` : ''}
-            </td>
-            <td style="text-align:center;">${escapeHtml(w.witnessRole || 'Saksi Fakta')}</td>
-            <td style="text-align:justify;">${formatMultiline(w.testimonyFocus)}</td>
-          </tr>
-        `
-          )
+          .map((w, idx) => {
+            const rowBg = idx % 2 === 1 ? 'background-color:#f8fafc;' : 'background-color:#ffffff;';
+            const jabatanUnit = [w.position?.trim(), w.unitName?.trim()]
+              .filter(Boolean)
+              .map((line, i) =>
+                i === 0
+                  ? `<div style="font-weight:600;color:#0f172a;">${escapeHtml(line)}</div>`
+                  : `<div style="font-size:9pt;color:#334155;margin-top:2px;">${escapeHtml(line)}</div>`
+              )
+              .join('');
+
+            return `
+              <tr style="${rowBg}">
+                <td style="${cellBase}text-align:center;">${idx + 1}</td>
+                <td style="${cellBase}text-align:left;font-weight:700;">
+                  ${escapeHtml(w.name || '-')}
+                </td>
+                <td style="${cellBase}text-align:center;">
+                  ${escapeHtml(w.nip?.trim() || '-')}
+                </td>
+                <td style="${cellBase}text-align:left;">
+                  ${jabatanUnit || '-'}
+                </td>
+                <td style="${cellBase}text-align:center;">
+                  ${escapeHtml(w.witnessRole || 'Saksi Fakta')}
+                </td>
+                <td style="${cellBase}text-align:justify;">
+                  ${formatMultiline(w.testimonyFocus)}
+                </td>
+              </tr>
+            `;
+          })
           .join('')
       : `
         <tr>
-          <td colspan="5" style="text-align:center;color:#64748b;font-style:italic;">
+          <td colspan="6" style="${cellBase}text-align:center;color:#64748b;font-style:italic;padding:10px;">
             Belum ada daftar saksi yang dicantumkan.
           </td>
         </tr>
@@ -266,179 +326,212 @@ export function buildWitnessRequestInnerHtml(
   const copiesHtml =
     copiesList.length > 0
       ? `
-        <div class="no-break" style="margin-top:16px;font-size:10pt;">
-          <div style="font-weight:700;text-decoration:underline;margin-bottom:4px;">Tembusan disampaikan kepada Yth.:</div>
-          <ol style="margin:0;padding-left:20px;">
-            ${copiesList.map((c) => `<li style="margin-bottom:2px;">${escapeHtml(c)}</li>`).join('')}
-          </ol>
+        <div class="no-break" style="margin-top:16px;font-size:10pt;color:#0f172a;">
+          <div style="font-weight:700;text-decoration:underline;margin-bottom:4px;text-align:left;">
+            Tembusan disampaikan kepada Yth.:
+          </div>
+          ${buildNumberedListTableHtml(copiesList, '10pt', 4)}
         </div>
       `
       : '';
 
   const dispositionBoxHtml = letter.includeDirectorDispositionBox
     ? `
-      <div class="no-break" style="margin-top:18px;border:1.5px solid #1e293b;padding:10px 12px;font-size:10pt;">
-        <div style="font-weight:700;text-align:center;text-transform:uppercase;letter-spacing:0.4px;border-bottom:1px solid #1e293b;padding-bottom:5px;margin-bottom:8px;">
+      <div class="no-break" style="margin-top:18px;border:1.5px solid #0f172a;padding:10px 12px;font-size:10pt;line-height:1.45;color:#0f172a;">
+        <div style="font-weight:700;text-align:center;text-transform:uppercase;letter-spacing:0.4px;border-bottom:1px solid #0f172a;padding-bottom:6px;margin-bottom:10px;">
           LEMBAR DISPOSISI / PERSETUJUAN DIREKTUR
         </div>
-        <table style="width:100%;border:none;">
-          <tr>
-            <td style="width:60%;vertical-align:top;border:none;padding-right:10px;">
-              <div style="margin-bottom:6px;">
-                <span style="display:inline-block;width:12px;height:12px;border:1px solid #0f172a;margin-right:6px;vertical-align:middle;"></span>
-                Disetujui untuk dihadirkan sesuai jadwal
-              </div>
-              <div style="margin-bottom:6px;">
-                <span style="display:inline-block;width:12px;height:12px;border:1px solid #0f172a;margin-right:6px;vertical-align:middle;"></span>
-                Disetujui dengan penyesuaian jadwal / saksi pengganti
-              </div>
-              <div style="margin-top:8px;font-weight:700;">Catatan Disposisi Direktur:</div>
-              <div style="min-height:38px;border-bottom:1px dotted #475569;margin-top:4px;padding-bottom:4px;">
-                ${letter.directorDispositionNote ? formatMultiline(letter.directorDispositionNote) : '&nbsp;'}
-              </div>
-            </td>
-            <td style="width:40%;vertical-align:top;text-align:center;border-left:1px solid #cbd5e1;padding-left:10px;">
-              <div>Tanggal: ${letter.directorApprovedDate ? escapeHtml(formatIndonesianDate(letter.directorApprovedDate)) : '.......................... 20....'}</div>
-              <div style="font-weight:700;margin-top:4px;">${escapeHtml(letter.recipientTitle || 'Direktur')}</div>
-              <div style="height:56px;"></div>
-              <div style="font-weight:700;text-decoration:underline;">
-                ${escapeHtml(letter.recipientName || '........................................')}
-              </div>
-            </td>
-          </tr>
+        <table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;border:none;table-layout:fixed;">
+          <tbody>
+            <tr>
+              <td style="width:58%;vertical-align:top;border:none;padding:0 12px 0 0;text-align:left;">
+                <table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;border:none;margin-bottom:8px;">
+                  <tbody>
+                    <tr>
+                      <td style="width:20px;vertical-align:top;border:none;padding:0 0 4px 0;font-size:11pt;">&#9744;</td>
+                      <td style="vertical-align:top;border:none;padding:0 0 4px 0;text-align:justify;">
+                        Disetujui untuk dihadirkan sesuai jadwal
+                      </td>
+                    </tr>
+                    <tr>
+                      <td style="width:20px;vertical-align:top;border:none;padding:0;font-size:11pt;">&#9744;</td>
+                      <td style="vertical-align:top;border:none;padding:0;text-align:justify;">
+                        Disetujui dengan penyesuaian jadwal / saksi pengganti
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+                <div style="margin-top:6px;font-weight:700;">Catatan Disposisi Direktur:</div>
+                <div style="min-height:42px;border-bottom:1px dotted #475569;margin-top:4px;padding-bottom:4px;text-align:justify;">
+                  ${letter.directorDispositionNote ? formatMultiline(letter.directorDispositionNote) : '&nbsp;'}
+                </div>
+              </td>
+              <td style="width:42%;vertical-align:top;text-align:center;border:none;border-left:1px solid #94a3b8;padding:0 0 0 12px;">
+                <div>
+                  Tanggal: ${
+                    letter.directorApprovedDate
+                      ? escapeHtml(formatIndonesianDate(letter.directorApprovedDate))
+                      : '.......................... 20....'
+                  }
+                </div>
+                <div style="font-weight:700;margin-top:4px;">
+                  ${escapeHtml(letter.recipientTitle || 'Direktur')}
+                </div>
+                <div style="height:56px;"></div>
+                <div style="font-weight:700;text-decoration:underline;">
+                  ${escapeHtml(letter.recipientName || '........................................')}
+                </div>
+              </td>
+            </tr>
+          </tbody>
         </table>
       </div>
     `
     : '';
 
   return `
-    ${kopHtml}
+    <div style="font-family:'Times New Roman', Times, serif;font-size:11pt;line-height:1.5;color:#0f172a;">
+      ${kopHtml}
 
-    <table style="width:100%;border:none;margin-bottom:12px;">
-      <tr>
-        <td style="width:60%;vertical-align:top;border:none;">
-          <table style="width:100%;border:none;font-size:11pt;">
-            <tr>
-              <td style="width:76px;border:none;padding:1px 0;">Nomor</td>
-              <td style="width:12px;border:none;padding:1px 0;">:</td>
-              <td style="border:none;padding:1px 0;font-weight:700;">${escapeHtml(letter.letterNumber || '-')}</td>
-            </tr>
-            <tr>
-              <td style="border:none;padding:1px 0;">Sifat</td>
-              <td style="border:none;padding:1px 0;">:</td>
-              <td style="border:none;padding:1px 0;"><strong>${escapeHtml(letter.classification || 'Penting / Rahasia')}</strong></td>
-            </tr>
-            <tr>
-              <td style="border:none;padding:1px 0;">Lampiran</td>
-              <td style="border:none;padding:1px 0;">:</td>
-              <td style="border:none;padding:1px 0;">${escapeHtml(letter.attachmentText || '-')}</td>
-            </tr>
-            <tr>
-              <td style="border:none;padding:1px 0;vertical-align:top;">Hal</td>
-              <td style="border:none;padding:1px 0;vertical-align:top;">:</td>
-              <td style="border:none;padding:1px 0;font-weight:700;">${escapeHtml(letter.subject || 'Permohonan Penunjukan dan Menghadirkan Saksi Pemeriksaan')}</td>
-            </tr>
-          </table>
-        </td>
-        <td style="width:40%;vertical-align:top;text-align:right;border:none;font-size:11pt;">
-          ${escapeHtml(letter.location || 'Lubuk Sikaping')}, ${escapeHtml(formattedLetterDate)}
-        </td>
-      </tr>
-    </table>
-
-    <div style="margin:10px 0 14px 0;">
-      <div>Kepada Yth.</div>
-      <div style="font-weight:700;">${escapeHtml(letter.recipientTitle || 'Direktur Perumda Air Minum Tirta Saiyo')}</div>
-      ${letter.recipientName ? `<div>u.p. ${escapeHtml(letter.recipientName)}</div>` : ''}
-      <div>di &ndash;</div>
-      <div style="padding-left:24px;font-weight:700;">${escapeHtml(letter.recipientPlace || 'Tempat')}</div>
-    </div>
-
-    <p>Dengan hormat,</p>
-
-    <p style="text-indent:28px;">
-      ${formatMultiline(letter.backgroundNarrative)}
-    </p>
-
-    ${basisHtml}
-
-    <p style="text-indent:28px;">
-      Sehubungan dengan pelaksanaan pemeriksaan / klarifikasi mengenai <strong>${escapeHtml(letter.examinationTopic || '-')}</strong>${
-        letter.linkedAssignmentNumber
-          ? ` sesuai Surat Perintah Tugas Nomor <strong>${escapeHtml(letter.linkedAssignmentNumber)}</strong>`
-          : ''
-      }, dengan ini kami mohon kiranya Bapak/Ibu Direktur berkenan memberikan izin dan menugaskan pegawai berikut untuk hadir memberikan keterangan sebagai <strong>Saksi</strong> di hadapan Tim Pemeriksa Satuan Pengawasan Intern (SPI):
-    </p>
-
-    <table class="official-table">
-      <thead>
-        <tr>
-          <th style="width:34px;">No.</th>
-          <th style="width:24%;">Nama / NIP</th>
-          <th style="width:22%;">Jabatan / Unit Kerja</th>
-          <th style="width:18%;">Peran Saksi</th>
-          <th>Materi / Fokus Keterangan</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${witnessRowsHtml}
-      </tbody>
-    </table>
-
-    <div class="no-break" style="margin:10px 0 12px 0;">
-      <p style="margin-bottom:4px;">Adapun pelaksanaan permintaan keterangan saksi tersebut direncanakan pada:</p>
-      <table style="width:100%;border:none;margin-left:18px;font-size:11pt;">
-        <tr>
-          <td style="width:140px;border:none;padding:2px 0;">Hari / Tanggal</td>
-          <td style="width:14px;border:none;padding:2px 0;">:</td>
-          <td style="border:none;padding:2px 0;font-weight:700;">${escapeHtml(scheduleDay)}, ${escapeHtml(scheduleDateFormatted)}</td>
-        </tr>
-        <tr>
-          <td style="border:none;padding:2px 0;">Waktu</td>
-          <td style="border:none;padding:2px 0;">:</td>
-          <td style="border:none;padding:2px 0;">${escapeHtml(letter.scheduleTime || '09.00 WIB s.d. Selesai')}</td>
-        </tr>
-        <tr>
-          <td style="border:none;padding:2px 0;">Tempat</td>
-          <td style="border:none;padding:2px 0;">:</td>
-          <td style="border:none;padding:2px 0;">${escapeHtml(letter.schedulePlace || 'Ruang Rapat Satuan Pengawasan Intern (SPI)')}</td>
-        </tr>
-        ${
-          letter.requiredDocuments?.trim()
-            ? `
-            <tr>
-              <td style="border:none;padding:2px 0;vertical-align:top;">Dokumen Dibawa</td>
-              <td style="border:none;padding:2px 0;vertical-align:top;">:</td>
-              <td style="border:none;padding:2px 0;">${formatMultiline(letter.requiredDocuments)}</td>
-            </tr>
-          `
-            : ''
-        }
+      <table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;border:none;margin-bottom:14px;table-layout:fixed;">
+        <tbody>
+          <tr>
+            <td style="width:62%;vertical-align:top;border:none;padding:0 12px 0 0;">
+              <table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;border:none;font-size:11pt;line-height:1.45;">
+                <tbody>
+                  <tr>
+                    <td style="width:78px;vertical-align:top;border:none;padding:2px 0;text-align:left;">Nomor</td>
+                    <td style="width:14px;vertical-align:top;border:none;padding:2px 0;text-align:center;">:</td>
+                    <td style="vertical-align:top;border:none;padding:2px 0;font-weight:700;text-align:left;">${escapeHtml(letter.letterNumber || '-')}</td>
+                  </tr>
+                  <tr>
+                    <td style="vertical-align:top;border:none;padding:2px 0;text-align:left;">Sifat</td>
+                    <td style="vertical-align:top;border:none;padding:2px 0;text-align:center;">:</td>
+                    <td style="vertical-align:top;border:none;padding:2px 0;font-weight:700;text-align:left;">${escapeHtml(letter.classification || 'Penting / Rahasia')}</td>
+                  </tr>
+                  <tr>
+                    <td style="vertical-align:top;border:none;padding:2px 0;text-align:left;">Lampiran</td>
+                    <td style="vertical-align:top;border:none;padding:2px 0;text-align:center;">:</td>
+                    <td style="vertical-align:top;border:none;padding:2px 0;text-align:left;">${escapeHtml(letter.attachmentText || '-')}</td>
+                  </tr>
+                  <tr>
+                    <td style="vertical-align:top;border:none;padding:2px 0;text-align:left;">Hal</td>
+                    <td style="vertical-align:top;border:none;padding:2px 0;text-align:center;">:</td>
+                    <td style="vertical-align:top;border:none;padding:2px 0;font-weight:700;text-align:justify;">${escapeHtml(letter.subject || 'Permohonan Penunjukan dan Menghadirkan Saksi Pemeriksaan')}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </td>
+            <td style="width:38%;vertical-align:top;text-align:right;border:none;padding:2px 0 0 0;font-size:11pt;line-height:1.45;">
+              ${escapeHtml(letter.location || 'Lubuk Sikaping')}, ${escapeHtml(formattedLetterDate)}
+            </td>
+          </tr>
+        </tbody>
       </table>
+
+      <div style="margin:10px 0 14px 0;text-align:left;line-height:1.45;">
+        <div>Kepada Yth.</div>
+        <div style="font-weight:700;">${escapeHtml(letter.recipientTitle || 'Direktur Perumda Air Minum Tirta Saiyo')}</div>
+        ${letter.recipientName ? `<div>u.p. ${escapeHtml(letter.recipientName)}</div>` : ''}
+        <div>di &ndash;</div>
+        <div style="padding-left:26px;font-weight:700;">${escapeHtml(letter.recipientPlace || 'Tempat')}</div>
+      </div>
+
+      <p style="margin:0 0 10px 0;text-align:left;line-height:1.5;">Dengan hormat,</p>
+
+      <p style="margin:0 0 10px 0;text-align:justify;text-indent:30px;line-height:1.5;">
+        ${formatMultiline(letter.backgroundNarrative)}
+      </p>
+
+      ${basisHtml}
+
+      <p style="margin:0 0 10px 0;text-align:justify;text-indent:30px;line-height:1.5;">
+        Sehubungan dengan pelaksanaan pemeriksaan / klarifikasi mengenai <strong>${escapeHtml(letter.examinationTopic || '-')}</strong>${
+          letter.linkedAssignmentNumber
+            ? ` sesuai Surat Perintah Tugas Nomor <strong>${escapeHtml(letter.linkedAssignmentNumber)}</strong>`
+            : ''
+        }, dengan ini kami mohon kiranya Bapak/Ibu Direktur berkenan memberikan izin dan menugaskan pegawai sebagaimana tercantum pada tabel berikut untuk hadir memberikan keterangan sebagai <strong>Saksi</strong> di hadapan Tim Pemeriksa Satuan Pengawasan Intern (SPI):
+      </p>
+
+      <table class="official-table" border="1" cellspacing="0" cellpadding="6" style="width:100%;border-collapse:collapse;table-layout:fixed;margin:10px 0 14px 0;border:1px solid #0f172a;">
+        <thead>
+          <tr>
+            <th style="${thBase}width:6%;">No.</th>
+            <th style="${thBase}width:21%;">Nama Saksi</th>
+            <th style="${thBase}width:13%;">NIP</th>
+            <th style="${thBase}width:22%;">Jabatan / Unit Kerja</th>
+            <th style="${thBase}width:13%;">Peran Saksi</th>
+            <th style="${thBase}width:25%;">Materi / Fokus Keterangan</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${witnessRowsHtml}
+        </tbody>
+      </table>
+
+      <div class="no-break" style="margin:10px 0 12px 0;">
+        <p style="margin:0 0 6px 0;text-align:justify;line-height:1.5;">
+          Adapun pelaksanaan permintaan keterangan saksi tersebut direncanakan pada:
+        </p>
+        <div style="padding-left:24px;">
+          <table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;border:none;font-size:11pt;line-height:1.5;table-layout:fixed;">
+            <tbody>
+              <tr>
+                <td style="width:140px;vertical-align:top;border:none;padding:2px 0;text-align:left;">Hari / Tanggal</td>
+                <td style="width:14px;vertical-align:top;border:none;padding:2px 0;text-align:center;">:</td>
+                <td style="vertical-align:top;border:none;padding:2px 0;font-weight:700;text-align:justify;">${escapeHtml(scheduleDay)}, ${escapeHtml(scheduleDateFormatted)}</td>
+              </tr>
+              <tr>
+                <td style="vertical-align:top;border:none;padding:2px 0;text-align:left;">Waktu</td>
+                <td style="vertical-align:top;border:none;padding:2px 0;text-align:center;">:</td>
+                <td style="vertical-align:top;border:none;padding:2px 0;text-align:justify;">${escapeHtml(letter.scheduleTime || '09.00 WIB s.d. Selesai')}</td>
+              </tr>
+              <tr>
+                <td style="vertical-align:top;border:none;padding:2px 0;text-align:left;">Tempat</td>
+                <td style="vertical-align:top;border:none;padding:2px 0;text-align:center;">:</td>
+                <td style="vertical-align:top;border:none;padding:2px 0;text-align:justify;">${escapeHtml(letter.schedulePlace || 'Ruang Rapat Satuan Pengawasan Intern (SPI)')}</td>
+              </tr>
+              ${
+                letter.requiredDocuments?.trim()
+                  ? `
+                  <tr>
+                    <td style="vertical-align:top;border:none;padding:2px 0;text-align:left;">Dokumen Dibawa</td>
+                    <td style="vertical-align:top;border:none;padding:2px 0;text-align:center;">:</td>
+                    <td style="vertical-align:top;border:none;padding:2px 0;text-align:justify;">${formatMultiline(letter.requiredDocuments)}</td>
+                  </tr>
+                `
+                  : ''
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <p style="margin:0 0 10px 0;text-align:justify;text-indent:30px;line-height:1.5;">
+        ${formatMultiline(
+          letter.closingNarrative ||
+            'Sebagai bentuk penerapan prinsip independensi dan tata kelola pemeriksaan yang baik, setiap saksi yang hadir akan diminta menandatangani Surat Pernyataan Tidak Ada Benturan Kepentingan serta Menjaga Kerahasiaan Pemeriksaan. Demikian permohonan ini kami sampaikan, atas perhatian dan perkenan Bapak/Ibu Direktur kami ucapkan terima kasih.'
+        )}
+      </p>
+
+      <table class="no-break" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;border:none;margin-top:22px;table-layout:fixed;">
+        <tbody>
+          <tr>
+            <td style="width:52%;border:none;padding:0;"></td>
+            <td style="width:48%;border:none;padding:0;text-align:center;vertical-align:top;line-height:1.45;">
+              <div>${escapeHtml(letter.location || 'Lubuk Sikaping')}, ${escapeHtml(formattedLetterDate)}</div>
+              <div style="font-weight:700;margin-top:2px;">${escapeHtml(letter.signatoryPosition || 'Kepala Satuan Pengawasan Intern')}</div>
+              <div style="height:68px;"></div>
+              <div style="font-weight:700;text-decoration:underline;">${escapeHtml(letter.signatoryName || '........................................')}</div>
+              ${letter.signatoryNip ? `<div style="font-size:10pt;margin-top:1px;">NIP. ${escapeHtml(letter.signatoryNip)}</div>` : ''}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      ${dispositionBoxHtml}
+      ${copiesHtml}
     </div>
-
-    <p style="text-indent:28px;">
-      ${formatMultiline(
-        letter.closingNarrative ||
-          'Sebagai bentuk penerapan prinsip independensi dan tata kelola pemeriksaan yang baik, setiap saksi yang hadir akan diminta menandatangani Surat Pernyataan Tidak Ada Benturan Kepentingan serta Menjaga Kerahasiaan Pemeriksaan. Demikian permohonan ini kami sampaikan, atas perhatian dan perkenan Bapak/Ibu Direktur kami ucapkan terima kasih.'
-      )}
-    </p>
-
-    <table class="no-break" style="width:100%;border:none;margin-top:20px;">
-      <tr>
-        <td style="width:52%;border:none;"></td>
-        <td style="width:48%;border:none;text-align:center;vertical-align:top;">
-          <div>${escapeHtml(letter.location || 'Lubuk Sikaping')}, ${escapeHtml(formattedLetterDate)}</div>
-          <div style="font-weight:700;margin-top:2px;">${escapeHtml(letter.signatoryPosition || 'Kepala Satuan Pengawasan Intern')}</div>
-          <div style="height:68px;"></div>
-          <div style="font-weight:700;text-decoration:underline;">${escapeHtml(letter.signatoryName || '........................................')}</div>
-          ${letter.signatoryNip ? `<div style="font-size:10pt;">NIP. ${escapeHtml(letter.signatoryNip)}</div>` : ''}
-        </td>
-      </tr>
-    </table>
-
-    ${dispositionBoxHtml}
-    ${copiesHtml}
   `;
 }
 
@@ -492,130 +585,157 @@ export function buildIntegrityDeclarationInnerHtml(
     (s) => s.trim().length > 0
   );
 
-  const stampBoxHtml = decl.showStampDutyBox
-    ? `<div style="display:inline-block;border:1px dashed #475569;padding:6px 12px;margin:10px auto 10px auto;font-size:8.5pt;color:#475569;line-height:1.25;">
-        Materai<br/><strong>Rp 10.000</strong>
-      </div>`
-    : `<div style="height:66px;"></div>`;
+  // Word-safe centered Materai Rp 10.000 area with identical 72px height to empty signature space
+  const stampAreaHtml = decl.showStampDutyBox
+    ? `
+      <table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;border:none;height:72px;">
+        <tbody>
+          <tr>
+            <td style="border:none;vertical-align:middle;text-align:center;padding:8px 0;">
+              <table cellspacing="0" cellpadding="0" align="center" style="margin:0 auto;border-collapse:collapse;border:1px dashed #334155;width:96px;height:48px;">
+                <tbody>
+                  <tr>
+                    <td style="border:none;text-align:center;vertical-align:middle;font-size:8.5pt;line-height:1.25;color:#334155;padding:4px 6px;">
+                      Materai<br/><strong>Rp 10.000</strong>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    `
+    : `<div style="height:72px;"></div>`;
 
   const signatureBlockHtml = decl.showSupervisorWitness
     ? `
-      <table class="no-break" style="width:100%;border:none;margin-top:22px;">
-        <tr>
-          <td style="width:50%;border:none;text-align:center;vertical-align:top;padding-right:10px;">
-            <div>Mengetahui,</div>
-            <div style="font-weight:700;margin-top:2px;">${escapeHtml(decl.supervisorPosition || 'Kepala Satuan Pengawasan Intern')}</div>
-            <div style="height:68px;"></div>
-            <div style="font-weight:700;text-decoration:underline;">${escapeHtml(decl.supervisorName || '........................................')}</div>
-            ${decl.supervisorNip ? `<div style="font-size:10pt;">NIP. ${escapeHtml(decl.supervisorNip)}</div>` : ''}
-          </td>
-          <td style="width:50%;border:none;text-align:center;vertical-align:top;padding-left:10px;">
-            <div>${escapeHtml(decl.location || 'Lubuk Sikaping')}, ${escapeHtml(formattedDate)}</div>
-            <div style="font-weight:700;margin-top:2px;">Yang Membuat Pernyataan,</div>
-            <div style="min-height:68px;display:flex;align-items:center;justify-content:center;">
-              ${stampBoxHtml}
-            </div>
-            <div style="font-weight:700;text-decoration:underline;">${escapeHtml(decl.declarantName || '........................................')}</div>
-            ${decl.declarantNip ? `<div style="font-size:10pt;">NIP. ${escapeHtml(decl.declarantNip)}</div>` : ''}
-          </td>
-        </tr>
+      <table class="no-break" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;border:none;margin-top:24px;table-layout:fixed;">
+        <tbody>
+          <tr>
+            <td style="width:50%;border:none;text-align:center;vertical-align:top;padding:0 12px 0 0;line-height:1.45;">
+              <div>Mengetahui,</div>
+              <div style="font-weight:700;margin-top:2px;">${escapeHtml(decl.supervisorPosition || 'Kepala Satuan Pengawasan Intern')}</div>
+              <div style="height:72px;"></div>
+              <div style="font-weight:700;text-decoration:underline;">${escapeHtml(decl.supervisorName || '........................................')}</div>
+              ${decl.supervisorNip ? `<div style="font-size:10pt;margin-top:1px;">NIP. ${escapeHtml(decl.supervisorNip)}</div>` : ''}
+            </td>
+            <td style="width:50%;border:none;text-align:center;vertical-align:top;padding:0 0 0 12px;line-height:1.45;">
+              <div>${escapeHtml(decl.location || 'Lubuk Sikaping')}, ${escapeHtml(formattedDate)}</div>
+              <div style="font-weight:700;margin-top:2px;">Yang Membuat Pernyataan,</div>
+              ${stampAreaHtml}
+              <div style="font-weight:700;text-decoration:underline;">${escapeHtml(decl.declarantName || '........................................')}</div>
+              ${decl.declarantNip ? `<div style="font-size:10pt;margin-top:1px;">NIP. ${escapeHtml(decl.declarantNip)}</div>` : ''}
+            </td>
+          </tr>
+        </tbody>
       </table>
     `
     : `
-      <table class="no-break" style="width:100%;border:none;margin-top:22px;">
-        <tr>
-          <td style="width:50%;border:none;"></td>
-          <td style="width:50%;border:none;text-align:center;vertical-align:top;">
-            <div>${escapeHtml(decl.location || 'Lubuk Sikaping')}, ${escapeHtml(formattedDate)}</div>
-            <div style="font-weight:700;margin-top:2px;">Yang Membuat Pernyataan,</div>
-            <div style="min-height:68px;display:flex;align-items:center;justify-content:center;">
-              ${stampBoxHtml}
-            </div>
-            <div style="font-weight:700;text-decoration:underline;">${escapeHtml(decl.declarantName || '........................................')}</div>
-            ${decl.declarantNip ? `<div style="font-size:10pt;">NIP. ${escapeHtml(decl.declarantNip)}</div>` : ''}
-          </td>
-        </tr>
+      <table class="no-break" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;border:none;margin-top:24px;table-layout:fixed;">
+        <tbody>
+          <tr>
+            <td style="width:50%;border:none;padding:0;"></td>
+            <td style="width:50%;border:none;padding:0;text-align:center;vertical-align:top;line-height:1.45;">
+              <div>${escapeHtml(decl.location || 'Lubuk Sikaping')}, ${escapeHtml(formattedDate)}</div>
+              <div style="font-weight:700;margin-top:2px;">Yang Membuat Pernyataan,</div>
+              ${stampAreaHtml}
+              <div style="font-weight:700;text-decoration:underline;">${escapeHtml(decl.declarantName || '........................................')}</div>
+              ${decl.declarantNip ? `<div style="font-size:10pt;margin-top:1px;">NIP. ${escapeHtml(decl.declarantNip)}</div>` : ''}
+            </td>
+          </tr>
+        </tbody>
       </table>
     `;
 
   return `
-    ${kopHtml}
+    <div style="font-family:'Times New Roman', Times, serif;font-size:11pt;line-height:1.5;color:#0f172a;">
+      ${kopHtml}
 
-    <div style="text-align:center;margin-bottom:14px;">
-      <div style="font-size:12.5pt;font-weight:700;text-transform:uppercase;text-decoration:underline;letter-spacing:0.4px;line-height:1.35;">
-        SURAT PERNYATAAN<br/>
-        TIDAK ADA BENTURAN KEPENTINGAN DAN MENJAGA KERAHASIAAN PEMERIKSAAN
+      <div style="text-align:center;margin-bottom:16px;">
+        <div style="font-size:12pt;font-weight:700;text-transform:uppercase;text-decoration:underline;letter-spacing:0.4px;line-height:1.35;">
+          SURAT PERNYATAAN<br/>
+          TIDAK ADA BENTURAN KEPENTINGAN DAN MENJAGA KERAHASIAAN PEMERIKSAAN
+        </div>
+        ${
+          decl.documentNumber?.trim()
+            ? `<div style="font-size:10.5pt;margin-top:4px;font-weight:600;">Nomor: ${escapeHtml(decl.documentNumber)}</div>`
+            : ''
+        }
       </div>
-      ${
-        decl.documentNumber?.trim()
-          ? `<div style="font-size:10.5pt;margin-top:4px;">Nomor: ${escapeHtml(decl.documentNumber)}</div>`
-          : ''
-      }
+
+      <p style="margin:0 0 8px 0;text-align:justify;line-height:1.5;">
+        Saya yang bertanda tangan di bawah ini:
+      </p>
+
+      <div style="padding-left:24px;margin:4px 0 12px 0;">
+        <table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;border:none;font-size:11pt;line-height:1.5;table-layout:fixed;">
+          <tbody>
+            <tr>
+              <td style="width:168px;vertical-align:top;border:none;padding:2px 0;text-align:left;">Nama Lengkap</td>
+              <td style="width:14px;vertical-align:top;border:none;padding:2px 0;text-align:center;">:</td>
+              <td style="vertical-align:top;border:none;padding:2px 0;font-weight:700;text-align:justify;">${escapeHtml(decl.declarantName || '-')}</td>
+            </tr>
+            <tr>
+              <td style="vertical-align:top;border:none;padding:2px 0;text-align:left;">NIP / Nomor Pegawai</td>
+              <td style="vertical-align:top;border:none;padding:2px 0;text-align:center;">:</td>
+              <td style="vertical-align:top;border:none;padding:2px 0;text-align:justify;">${escapeHtml(decl.declarantNip || '-')}</td>
+            </tr>
+            <tr>
+              <td style="vertical-align:top;border:none;padding:2px 0;text-align:left;">Jabatan</td>
+              <td style="vertical-align:top;border:none;padding:2px 0;text-align:center;">:</td>
+              <td style="vertical-align:top;border:none;padding:2px 0;text-align:justify;">${escapeHtml(decl.declarantPosition || '-')}</td>
+            </tr>
+            <tr>
+              <td style="vertical-align:top;border:none;padding:2px 0;text-align:left;">Unit Kerja / Bagian</td>
+              <td style="vertical-align:top;border:none;padding:2px 0;text-align:center;">:</td>
+              <td style="vertical-align:top;border:none;padding:2px 0;text-align:justify;">${escapeHtml(decl.declarantUnit || '-')}</td>
+            </tr>
+            <tr>
+              <td style="vertical-align:top;border:none;padding:2px 0;text-align:left;">Kategori / Peran</td>
+              <td style="vertical-align:top;border:none;padding:2px 0;text-align:center;">:</td>
+              <td style="vertical-align:top;border:none;padding:2px 0;text-align:justify;">
+                <strong>${escapeHtml(decl.roleInExamination || decl.declarationScope)}</strong> (${escapeHtml(decl.declarationScope)})
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p style="margin:0 0 12px 0;text-align:justify;text-indent:30px;line-height:1.5;">
+        Sehubungan dengan penugasan / pelaksanaan pemeriksaan internal pada <strong>${escapeHtml(institutionName)}</strong> mengenai <strong>${escapeHtml(decl.examinationTitle || '-')}</strong>${
+          decl.examinationUnitName ? ` pada <strong>${escapeHtml(decl.examinationUnitName)}</strong>` : ''
+        }${
+          decl.linkedAssignmentNumber
+            ? ` berdasarkan Surat Perintah Tugas Nomor <strong>${escapeHtml(decl.linkedAssignmentNumber)}</strong>${
+                decl.linkedAssignmentDate
+                  ? ` tanggal ${escapeHtml(formatIndonesianDate(decl.linkedAssignmentDate))}`
+                  : ''
+              }`
+            : ''
+        }, dengan ini saya menyatakan dengan sesungguhnya bahwa:
+      </p>
+
+      <div style="margin:10px 0 8px 0;">
+        <div style="font-weight:700;margin-bottom:4px;text-align:left;font-size:11pt;color:#0f172a;">
+          A. PERNYATAAN BEBAS BENTURAN KEPENTINGAN (INDEPENDENSI &amp; OBJEKTIVITAS)
+        </div>
+        ${buildNumberedListTableHtml(conflictItems, '11pt', 6)}
+      </div>
+
+      <div style="margin:10px 0 10px 0;">
+        <div style="font-weight:700;margin-bottom:4px;text-align:left;font-size:11pt;color:#0f172a;">
+          B. PERNYATAAN MENJAGA KERAHASIAAN PEMERIKSAAN (NON-DISCLOSURE)
+        </div>
+        ${buildNumberedListTableHtml(confidentialityItems, '11pt', 6)}
+      </div>
+
+      <p style="margin:10px 0 0 0;text-align:justify;text-indent:30px;line-height:1.5;">
+        ${formatMultiline(decl.closingStatement)}
+      </p>
+
+      ${signatureBlockHtml}
     </div>
-
-    <p>Saya yang bertanda tangan di bawah ini:</p>
-
-    <table style="width:100%;border:none;margin:6px 0 12px 18px;font-size:11pt;">
-      <tr>
-        <td style="width:165px;border:none;padding:2px 0;">Nama Lengkap</td>
-        <td style="width:14px;border:none;padding:2px 0;">:</td>
-        <td style="border:none;padding:2px 0;font-weight:700;">${escapeHtml(decl.declarantName || '-')}</td>
-      </tr>
-      <tr>
-        <td style="border:none;padding:2px 0;">NIP / Nomor Pegawai</td>
-        <td style="border:none;padding:2px 0;">:</td>
-        <td style="border:none;padding:2px 0;">${escapeHtml(decl.declarantNip || '-')}</td>
-      </tr>
-      <tr>
-        <td style="border:none;padding:2px 0;">Jabatan</td>
-        <td style="border:none;padding:2px 0;">:</td>
-        <td style="border:none;padding:2px 0;">${escapeHtml(decl.declarantPosition || '-')}</td>
-      </tr>
-      <tr>
-        <td style="border:none;padding:2px 0;">Unit Kerja / Bagian</td>
-        <td style="border:none;padding:2px 0;">:</td>
-        <td style="border:none;padding:2px 0;">${escapeHtml(decl.declarantUnit || '-')}</td>
-      </tr>
-      <tr>
-        <td style="border:none;padding:2px 0;">Kategori / Peran</td>
-        <td style="border:none;padding:2px 0;">:</td>
-        <td style="border:none;padding:2px 0;"><strong>${escapeHtml(decl.roleInExamination || decl.declarationScope)}</strong> (${escapeHtml(decl.declarationScope)})</td>
-      </tr>
-    </table>
-
-    <p>
-      Sehubungan dengan penugasan / pelaksanaan pemeriksaan internal pada <strong>${escapeHtml(institutionName)}</strong> mengenai <strong>${escapeHtml(decl.examinationTitle || '-')}</strong>${
-        decl.examinationUnitName ? ` pada <strong>${escapeHtml(decl.examinationUnitName)}</strong>` : ''
-      }${
-        decl.linkedAssignmentNumber
-          ? ` berdasarkan Surat Perintah Tugas Nomor <strong>${escapeHtml(decl.linkedAssignmentNumber)}</strong>${
-              decl.linkedAssignmentDate
-                ? ` tanggal ${escapeHtml(formatIndonesianDate(decl.linkedAssignmentDate))}`
-                : ''
-            }`
-          : ''
-      }, dengan ini saya menyatakan dengan sesungguhnya bahwa:
-    </p>
-
-    <div style="margin:10px 0 8px 0;">
-      <div style="font-weight:700;margin-bottom:4px;">A. PERNYATAAN BEBAS BENTURAN KEPENTINGAN (INDEPENDENSI &amp; OBJEKTIVITAS)</div>
-      <ol class="legal-list">
-        ${conflictItems.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}
-      </ol>
-    </div>
-
-    <div style="margin:10px 0 10px 0;">
-      <div style="font-weight:700;margin-bottom:4px;">B. PERNYATAAN MENJAGA KERAHASIAAN PEMERIKSAAN (NON-DISCLOSURE)</div>
-      <ol class="legal-list">
-        ${confidentialityItems.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}
-      </ol>
-    </div>
-
-    <p style="text-indent:28px;margin-top:10px;">
-      ${formatMultiline(decl.closingStatement)}
-    </p>
-
-    ${signatureBlockHtml}
   `;
 }
 
