@@ -1396,6 +1396,58 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "year", "caseCode", "subjectName", "topicTitle", "status"]
+    },
+    "WitnessRequestLetter": {
+      "title": "WitnessRequestLetter",
+      "description": "Official SPI request letters to the Director requesting assignment and attendance of employee witnesses for audit, clarification, WBS, or investigative examinations",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "year": { "type": "number" },
+        "letterNumber": { "type": "string", "maxLength": 128 },
+        "letterDate": { "type": "string", "maxLength": 32 },
+        "classification": { "type": "string", "enum": ["Biasa", "Penting", "Rahasia", "Sangat Rahasia"] },
+        "subject": { "type": "string", "maxLength": 300 },
+        "recipientTitle": { "type": "string", "maxLength": 200 },
+        "recipientName": { "type": "string", "maxLength": 128 },
+        "sourceType": { "type": "string", "enum": ["audit_assignment", "wbs_assignment", "clarification", "manual"] },
+        "linkedAssignmentId": { "type": "string", "maxLength": 64 },
+        "linkedAssignmentNumber": { "type": "string", "maxLength": 128 },
+        "linkedClarificationId": { "type": "string", "maxLength": 64 },
+        "examinationTopic": { "type": "string", "maxLength": 400 },
+        "scheduleDate": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["Draft", "Diajukan ke Direktur", "Disetujui Direktur", "Selesai", "Dibatalkan"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "year", "letterNumber", "letterDate", "subject", "status"]
+    },
+    "IntegrityConfidentialityDeclaration": {
+      "title": "IntegrityConfidentialityDeclaration",
+      "description": "Official conflict-of-interest independence and examination confidentiality (NDA) declarations signed by SPI auditors, witnesses, or related parties",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "year": { "type": "number" },
+        "documentNumber": { "type": "string", "maxLength": 128 },
+        "declarationDate": { "type": "string", "maxLength": 32 },
+        "declarationScope": { "type": "string", "enum": ["Tim Pemeriksa SPI", "Saksi Pemeriksaan", "Pihak Terkait / Pendamping"] },
+        "sourceType": { "type": "string", "enum": ["audit_assignment", "wbs_assignment", "clarification", "witness_request", "manual"] },
+        "linkedAssignmentId": { "type": "string", "maxLength": 64 },
+        "linkedAssignmentNumber": { "type": "string", "maxLength": 128 },
+        "examinationTitle": { "type": "string", "maxLength": 400 },
+        "declarantName": { "type": "string", "maxLength": 128 },
+        "declarantNip": { "type": "string", "maxLength": 64 },
+        "declarantPosition": { "type": "string", "maxLength": 128 },
+        "declarantUnit": { "type": "string", "maxLength": 128 },
+        "roleInExamination": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Draft", "Menunggu TTD", "Ditandatangani"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "year", "declarationDate", "declarationScope", "declarantName", "status"]
     }
   },
   "firestore": {
@@ -1638,6 +1690,14 @@
     "/employee_clarifications/{docId}": {
       "schema": "EmployeeClarification",
       "description": "Employee clarification summons letters (Panggilan I-III), Q&A examination records, witness logs, and official Berita Acara Klarifikasi (BAK)"
+    },
+    "/witness_requests/{docId}": {
+      "schema": "WitnessRequestLetter",
+      "description": "Official SPI request letters to the Director requesting assignment and attendance of employee witnesses"
+    },
+    "/integrity_declarations/{docId}": {
+      "schema": "IntegrityConfidentialityDeclaration",
+      "description": "Official declarations of no conflict of interest and examination confidentiality (NDA) for auditors, witnesses, and related parties"
     }
   }
 }

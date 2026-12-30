@@ -27,6 +27,7 @@ export type AppFeatureId =
   | 'wbs_management'
   | 'investigations'
   | 'employee_clarifications'
+  | 'witness_integrity_docs'
   | 'sop_management'
   | 'legal_products'
   | 'regulations'
@@ -256,6 +257,14 @@ export const APP_FEATURES: AppFeatureCatalogItem[] = [
     defaultNavbarTitle: 'Pemanggilan Karyawan & Berita Acara Klarifikasi (BAK)',
     description:
       'Pemanggilan karyawan (Tahap I–III), pencatatan tanya-jawab & saksi, hingga penerbitan Berita Acara Klarifikasi (BAK) resmi.',
+  },
+  {
+    id: 'witness_integrity_docs',
+    sectionKey: 'investigasi_regulasi',
+    defaultLabel: 'Permintaan Saksi & Kerahasiaan',
+    defaultNavbarTitle: 'Surat Permintaan Saksi & Pernyataan Benturan Kepentingan / Kerahasiaan',
+    description:
+      'Pembuatan surat permintaan saksi kepada Direktur serta surat pernyataan tidak ada benturan kepentingan dan menjaga kerahasiaan pemeriksaan.',
   },
   {
     id: 'sop_management',

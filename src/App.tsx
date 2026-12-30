@@ -36,6 +36,7 @@ import { EmployeeAttendanceModule } from './components/hr/EmployeeAttendanceModu
 import { InvestigationModule } from './components/investigation/InvestigationModule';
 import { WBSModule } from './components/wbs/WBSModule';
 import { ClarificationModule } from './components/clarification/ClarificationModule';
+import { WitnessAndIntegrityModule } from './components/clarification/WitnessAndIntegrityModule';
 import { SOPManagementModule } from './components/sop/SOPManagementModule';
 import { LegalProductsModule } from './components/legal/LegalProductsModule';
 import { RegulationModule } from './components/compliance/RegulationModule';
@@ -365,6 +366,16 @@ const AppContent: React.FC = () => {
           <ClarificationModule
             onNavigateToInvestigations={
               canAccessTab('investigations') ? () => setActiveTab('investigations') : undefined
+            }
+          />
+        );
+      case 'witness_integrity_docs':
+        return (
+          <WitnessAndIntegrityModule
+            onNavigateToClarifications={
+              canAccessTab('employee_clarifications')
+                ? () => setActiveTab('employee_clarifications')
+                : undefined
             }
           />
         );

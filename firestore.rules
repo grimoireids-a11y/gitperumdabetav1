@@ -261,6 +261,14 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
+    match /witness_requests/{docId} {
+      allow read, write: if true;
+    }
+
+    match /integrity_declarations/{docId} {
+      allow read, write: if true;
+    }
+
     // Catch-all
     match /{document=**} {
       allow read, write: if true;

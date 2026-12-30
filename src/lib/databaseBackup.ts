@@ -180,6 +180,16 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'Register pemanggilan klarifikasi I/II/III, tanda terima, tanya-jawab, saksi & dokumen BAK resmi',
   },
   {
+    key: 'witness_requests',
+    label: 'Surat Permintaan Saksi kepada Direktur',
+    description: 'Naskah surat permohonan penunjukan/menghadirkan saksi pemeriksaan dari SPI kepada Direktur beserta disposisi',
+  },
+  {
+    key: 'integrity_declarations',
+    label: 'Surat Pernyataan Benturan Kepentingan & Kerahasiaan',
+    description: 'Pakta independensi bebas benturan kepentingan dan menjaga kerahasiaan pemeriksaan bagi Tim SPI, saksi & pihak terkait',
+  },
+  {
     key: 'regulations',
     label: 'Basis Data Peraturan & Hukum',
     description: 'Inventaris produk hukum, SOP, dan hasil review klausul kepatuhan',
