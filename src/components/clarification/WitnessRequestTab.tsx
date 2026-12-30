@@ -458,6 +458,22 @@ export const WitnessRequestTab: React.FC<WitnessRequestTabProps> = ({
     });
   };
 
+  const stripUndefinedDeep = <T,>(value: T): T => {
+    if (Array.isArray(value)) {
+      return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
+    }
+    if (value && typeof value === 'object') {
+      const cleaned: Record<string, unknown> = {};
+      Object.entries(value as Record<string, unknown>).forEach(([k, v]) => {
+        if (v !== undefined) {
+          cleaned[k] = stripUndefinedDeep(v);
+        }
+      });
+      return cleaned as T;
+    }
+    return value;
+  };
+
   const handleSave = async () => {
     if (!editingLetter) return;
     if (!editingLetter.letterNumber.trim()) {
@@ -481,7 +497,7 @@ export const WitnessRequestTab: React.FC<WitnessRequestTabProps> = ({
     setSaving(true);
     setFormError(null);
     const now = new Date().toISOString();
-    const payload: WitnessRequestLetter = {
+    const payload: WitnessRequestLetter = stripUndefinedDeep({
       ...editingLetter,
       year:
         Number(editingLetter.letterDate?.slice(0, 4)) ||
@@ -490,7 +506,7 @@ export const WitnessRequestTab: React.FC<WitnessRequestTabProps> = ({
       legalBasis: editingLetter.legalBasis.filter((b) => b.trim().length > 0),
       copiesTo: editingLetter.copiesTo.filter((c) => c.trim().length > 0),
       updatedAt: now,
-    };
+    });
 
     try {
       await setDoc(doc(db, 'witness_requests', payload.id), payload);
@@ -509,15 +525,15 @@ export const WitnessRequestTab: React.FC<WitnessRequestTabProps> = ({
   ) => {
     if (!canEdit) return;
     const now = new Date().toISOString();
-    const updated: WitnessRequestLetter = {
+    const updated: WitnessRequestLetter = stripUndefinedDeep({
       ...letter,
       status: nextStatus,
       directorApprovedDate:
         nextStatus === 'Disetujui Direktur' && !letter.directorApprovedDate
           ? todayIso()
-          : letter.directorApprovedDate,
+          : letter.directorApprovedDate || '',
       updatedAt: now,
-    };
+    });
     try {
       await setDoc(doc(db, 'witness_requests', letter.id), updated);
       if (previewLetter?.id === letter.id) {

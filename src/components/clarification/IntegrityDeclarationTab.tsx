@@ -399,6 +399,22 @@ export const IntegrityDeclarationTab: React.FC<IntegrityDeclarationTabProps> = (
     });
   };
 
+  const stripUndefinedDeep = <T,>(value: T): T => {
+    if (Array.isArray(value)) {
+      return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
+    }
+    if (value && typeof value === 'object') {
+      const cleaned: Record<string, unknown> = {};
+      Object.entries(value as Record<string, unknown>).forEach(([k, v]) => {
+        if (v !== undefined) {
+          cleaned[k] = stripUndefinedDeep(v);
+        }
+      });
+      return cleaned as T;
+    }
+    return value;
+  };
+
   const handleSave = async () => {
     if (!editingDecl) return;
     if (!editingDecl.declarantName.trim()) {
@@ -413,7 +429,7 @@ export const IntegrityDeclarationTab: React.FC<IntegrityDeclarationTabProps> = (
     setSaving(true);
     setFormError(null);
     const now = new Date().toISOString();
-    const payload: IntegrityConfidentialityDeclaration = {
+    const payload: IntegrityConfidentialityDeclaration = stripUndefinedDeep({
       ...editingDecl,
       year:
         Number(editingDecl.declarationDate?.slice(0, 4)) ||
@@ -428,9 +444,9 @@ export const IntegrityDeclarationTab: React.FC<IntegrityDeclarationTabProps> = (
       signedAt:
         editingDecl.status === 'Ditandatangani'
           ? editingDecl.signedAt || todayIso()
-          : editingDecl.signedAt,
+          : editingDecl.signedAt || '',
       updatedAt: now,
-    };
+    });
 
     try {
       await setDoc(doc(db, 'integrity_declarations', payload.id), payload);
@@ -452,13 +468,15 @@ export const IntegrityDeclarationTab: React.FC<IntegrityDeclarationTabProps> = (
     nextStatus: IntegrityDeclarationStatus
   ) => {
     if (!canEdit) return;
-    const updated: IntegrityConfidentialityDeclaration = {
+    const updated: IntegrityConfidentialityDeclaration = stripUndefinedDeep({
       ...decl,
       status: nextStatus,
       signedAt:
-        nextStatus === 'Ditandatangani' ? decl.signedAt || todayIso() : decl.signedAt,
+        nextStatus === 'Ditandatangani'
+          ? decl.signedAt || todayIso()
+          : decl.signedAt || '',
       updatedAt: new Date().toISOString(),
-    };
+    });
     try {
       await setDoc(doc(db, 'integrity_declarations', decl.id), updated);
       if (previewDecl?.id === decl.id) {
@@ -616,7 +634,7 @@ export const IntegrityDeclarationTab: React.FC<IntegrityDeclarationTabProps> = (
       for (let i = 0; i < selected.length; i += 1) {
         const m = selected[i];
         const id = makeUid(`nda-${i}`);
-        const payload: IntegrityConfidentialityDeclaration = {
+        const payload: IntegrityConfidentialityDeclaration = stripUndefinedDeep({
           id,
           year: docYear,
           documentNumber: generateNextDocNumber(i),
@@ -644,10 +662,11 @@ export const IntegrityDeclarationTab: React.FC<IntegrityDeclarationTabProps> = (
           supervisorName: defaultKepalaSpi?.name || '',
           supervisorNip: defaultKepalaSpi?.nip || '',
           status: 'Menunggu TTD',
+          signedAt: '',
           createdBy: userDisplayName,
           createdAt: now,
           updatedAt: now,
-        };
+        });
         await setDoc(doc(db, 'integrity_declarations', id), payload);
       }
       setShowBatchModal(false);
